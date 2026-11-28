@@ -783,8 +783,16 @@ app.delete('/api/readings', needLocal, (req, res) => { readings.clear(); res.jso
 app.get('/api/bible', needAuth, (req, res) => res.json(bible.lookup(req.query.q, req.query.v)));
 app.post('/api/bible/upload', needAuth, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: '파일 없음' });
-  const name = (req.body.name || fname(req.file)).normalize('NFC').replace(/[^\w가-힣().\- ]/g, '').replace(/\.(txt|tsv)$/i, '') || 'bible';
-  fs.renameSync(req.file.path, path.join(bible.BIBLE_DIR, name + '.txt'));
+  const name = (req.body.name || fname(req.file)).normalize('NFC').replace(/[^\w가-힣().\- ]/g, '').replace(/\.(txt|tsv|json)$/i, '') || 'bible';
+  // JSON 성경 파일: 모양을 알아보고 텍스트 형식으로 바꿔 저장 (못 읽으면 저장하지 않음)
+  let head = ''; try { const fd = fs.openSync(req.file.path, 'r'), b = Buffer.alloc(64); fs.readSync(fd, b, 0, 64, 0); fs.closeSync(fd); head = b.toString('utf8').replace(/^\uFEFF/, '').trimStart(); } catch {}
+  if (/\.json$/i.test(fname(req.file)) || /^[[{]/.test(head)) {
+    let data = {};
+    try { data = bible.parseJson(fs.readFileSync(req.file.path, 'utf8')); } catch {}
+    fs.rmSync(req.file.path, { force: true });
+    if (!Object.keys(data).length) return res.json({ ok: false, name, books: 0, error: 'JSON 성경 파일의 모양을 알아보지 못했습니다. 파일의 처음 몇 줄을 만든 사람에게 보내 주세요.' });
+    fs.writeFileSync(path.join(bible.BIBLE_DIR, name + '.txt'), bible.toText(data));
+  } else fs.renameSync(req.file.path, path.join(bible.BIBLE_DIR, name + '.txt'));
   bible.loadAll(db.settings.bibleFolders);
   const v = bible.versions[name];
   res.json({ ok: !!v, name, books: v ? Object.keys(v.books).length : 0, error: v ? null : '구절을 하나도 읽지 못했습니다. 형식을 확인하세요.' });

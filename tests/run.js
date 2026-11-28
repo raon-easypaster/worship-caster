@@ -1192,6 +1192,47 @@ async function main() {
     ok(st.settings.bibleNoVer === false, '다시 켠 설정이 기억되지 않음');
     await c.eval(`(closeDlg(), 1)`); noErr();
   });
+  await check('＋ 성경 JSON 파일 가져오기: {"창1:1"} · 구절마다 {book,chapter,verse,text} · 책→장→절 · 영어 JSON(abbrev·chapters / books 배열) 모양을 알아보고 찾기 · 못 알아보면 안내하고 저장 안 함 · 운영 화면에서 .json 고를 수 있음', async () => {
+    const up = async (name, obj, file = name + '.json') => {
+      const fd = new FormData(); fd.append('file', new Blob([typeof obj === 'string' ? obj : JSON.stringify(obj)]), file); fd.append('name', name);
+      return api('POST', '/api/bible/upload', fd);
+    };
+    const tmpN = () => { try { return fs.readdirSync(path.join(DATA, 'tmp')).length; } catch { return 0; } };
+    const tmp0 = tmpN();
+    const look = async (q, v) => (await api('GET', `/api/bible?q=${encodeURIComponent(q)}&v=${encodeURIComponent(v)}`));
+    const txt = r => JSON.stringify(r);
+    const cases = [
+      ['제이슨가', { '창1:1': '제이슨 태초에', '요3:16': '제이슨 하나님이', '신6:18-19': '제이슨 합친 절' }, '요 3:16', '제이슨 하나님이'],
+      ['제이슨가', { '창1:1': '제이슨 태초에', '신6:18-19': '제이슨 합친 절' }, '신 6:18', '제이슨 합친 절'],
+      ['제이슨나', [{ book: '창세기', chapter: 1, verse: 1, text: '나 태초에' }, { book_name: 'John', chapter: 3, verse: 16, text: '나 하나님이' }], '요 3:16', '나 하나님이'],
+      ['제이슨다', { 창세기: { 1: { 1: '다 태초에' } }, 요한복음: [[], [], [...Array(15).fill('-'), '다 하나님이']] }, '요 3:16', '다 하나님이'],
+      ['JsonEn', [{ abbrev: 'gn', chapters: [['In the beginning']] }, ...Array(41).fill({ abbrev: 'x', chapters: [] }), { abbrev: 'jo', chapters: [[], [], [...Array(15).fill('-'), 'For God so loved']] }], '요 3:16', 'For God so loved'],
+      ['JsonBooks', { books: [{ name: 'Genesis', chapters: [{ chapter: 1, verses: [{ verse: 1, text: 'In the beginning B' }] }] }] }, '창 1:1', 'In the beginning B'],
+    ];
+    for (const [name, obj, q, want] of cases) {
+      const r = await up(name, obj);
+      ok(r.ok && r.books >= 1, `${name}: 읽지 못함: ` + txt(r));
+      const res = await look(q, name);
+      ok(txt(res).includes(want), `${name}: '${q}'를 찾지 못함: ` + txt(res).slice(0, 300));
+    }
+    const bad = await up('제이슨틀림', { hello: 'world' });
+    ok(!bad.ok && /알아보지 못했습니다/.test(bad.error || ''), '모양을 모르는 JSON인데 안내가 없음: ' + txt(bad));
+    const broken = await up('제이슨깨짐', '{ not json', '깨짐.json');
+    ok(!broken.ok, '깨진 JSON인데 읽었다고 함');
+    const st = await api('GET', '/api/state');
+    ok(!st.bibleVersions.includes('제이슨틀림') && !st.bibleVersions.includes('제이슨깨짐'), '못 읽은 JSON이 번역본 목록에 들어감: ' + st.bibleVersions.join(','));
+    ok(tmpN() === tmp0, '올린 임시 파일이 남음');
+    // 기존 txt 가져오기는 그대로
+    const fd = new FormData(); fd.append('file', new Blob(['창1:1 텍스트 태초에\n']), '텍스트역.txt'); fd.append('name', '텍스트역');
+    ok((await api('POST', '/api/bible/upload', fd)).ok, '텍스트 성경 가져오기가 안 됨');
+    ok(txt(await look('창 1:1', '텍스트역')).includes('텍스트 태초에'), '텍스트 성경을 찾지 못함');
+    // 운영 화면: 파일 고르기에서 .json 도 고를 수 있음
+    await openControl();
+    await c.eval(`(closeDlg(), openSettings(), 1)`); await sleep(700);
+    const acc = await c.eval(`document.querySelector('#stBFile')?.accept || ''`);
+    ok(/\.json/.test(acc) && /\.txt/.test(acc), '성경 파일 고르기에 .json 이 없음: ' + acc);
+    await c.eval(`(closeDlg(), 1)`); noErr();
+  });
   await check('자료 ✎ 편집 → 배경·추가 그림 따로', async () => {
     await c.eval(`(select(S.items.find(i => i.title === '점검 찬양').id), 1)`); await sleep(400);
     await c.eval(`(document.querySelector('#editItem').click(), 1)`); await sleep(700);
@@ -1422,6 +1463,37 @@ async function main() {
     await c.eval(`(document.querySelector('#slides .slide.hid[data-item=${JSON.stringify(it.id)}] .shide').click(), 1)`); await sleep(900);   // ↺ 다시 보이기
     st = await api('GET', '/api/state');
     ok(!st.items.find(i => i.id === it.id).slides[1].hidden && st.live.live.index === 2 && st.live.slide?.text === '셋', `다시 보이기가 안 되거나 나가던 '셋'이 바뀜: ${JSON.stringify(st.live.live.index)}`);
+    await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(500);
+    await api('POST', '/api/live', { reset: true });
+    noErr();
+  });
+  await check('슬라이드 칸 끌어서 순서 옮기기: 저장됨 · 나가던 슬라이드는 그대로 · 다른 자료 칸에는 안 놓임 · 곡 구성 순서를 쓰는 곡은 끌기 없음', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '끌기 점검', slides: [{ text: '하나' }, { text: '둘' }, { text: '셋' }], place: true });
+    const other = await api('POST', '/api/items', { type: 'text', title: '끌기 점검 다른', slides: [{ text: '가' }, { text: '나' }], place: true });
+    const arr = await api('POST', '/api/items', { type: 'song', title: '끌기 점검 구성', slides: [{ text: 'a', label: '1절' }, { text: 'b', label: '후렴' }], arr: ['1절', '후렴', '후렴'], place: true });
+    await api('POST', '/api/live', { itemId: it.id, index: 2 });   // '셋'이 나가는 중
+    await openControl();
+    await c.eval(`(S.settings.continuous || document.querySelector('#allView').click(), 1)`); await sleep(700);
+    const card = (id, i) => `#slides .slide[data-item=${JSON.stringify(id)}][data-i="${i}"]`;
+    const drag = (a, b, right) => c.eval(`(() => {
+      const A = document.querySelector(${JSON.stringify(a)}), B = document.querySelector(${JSON.stringify(b)});
+      const dt = new DataTransfer(), r = B.getBoundingClientRect(), x = ${right ? 'r.right - 5' : 'r.left + 5'}, y = r.top + r.height / 2;
+      A.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      B.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+      B.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+      A.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      return 1; })()`);
+    ok(await c.eval(`document.querySelector(${JSON.stringify(card(it.id, 0))}).draggable`), '슬라이드 칸을 끌 수 없음');
+    await drag(card(it.id, 0), card(it.id, 2), true); await sleep(900);   // '하나'를 '셋' 뒤로
+    let st = await api('GET', '/api/state');
+    const texts = st.items.find(i => i.id === it.id).slides.map(x => x.text).join();
+    ok(texts === '둘,셋,하나', '순서가 저장되지 않음: ' + texts);
+    ok(st.live.live.itemId === it.id && st.live.live.index === 1 && st.live.slide?.text === '셋', `옮긴 뒤 나가던 '셋'이 그대로가 아님: ${JSON.stringify(st.live.live)}`);
+    ok(await c.eval(`document.querySelector(${JSON.stringify(card(it.id, 0))}).textContent.includes('둘')`), '화면 칸 순서가 바뀌지 않음');
+    await drag(card(it.id, 0), card(other.id, 0), false); await sleep(700);   // 다른 자료 칸에는 안 놓임
+    st = await api('GET', '/api/state');
+    ok(st.items.find(i => i.id === it.id).slides.map(x => x.text).join() === '둘,셋,하나' && st.items.find(i => i.id === other.id).slides.map(x => x.text).join() === '가,나', '다른 자료 칸에 놓였음');
+    ok(await c.eval(`!document.querySelector(${JSON.stringify(card(arr.id, 0))}).draggable`), '곡 구성 순서를 쓰는 곡도 끌기가 됨');
     await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(500);
     await api('POST', '/api/live', { reset: true });
     noErr();

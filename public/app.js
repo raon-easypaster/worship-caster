@@ -230,7 +230,39 @@ function slideCard(it, s, i, tag) {
   h.type = 'button'; h.className = 'shide'; h.textContent = '숨기기'; h.title = '이 슬라이드만 건너뜁니다. 내용은 지우지 않습니다 (↺ 다시 보이기로 되돌림)';
   h.onclick = e => { e.stopPropagation(); setSlideHidden(it, s, true); };
   d.appendChild(h);
+  slideDragOn(d, it, s);
   return d;
+}
+// 슬라이드 칸 끌어서 순서 옮기기 (같은 자료 안에서만). 곡 구성 순서(1절·후렴 반복)를 쓰는 곡은 ✎ 편집에서
+let slideDrag = null;   // 끌고 있는 자료 id (dragover 때는 끌고 온 값을 읽을 수 없어서)
+const arrOn = it => (it.arr || []).filter(Boolean).length > 0 && it.slides.some(x => x.label);
+function slideDragOn(d, it, s) {
+  if (arrOn(it)) return;
+  d.draggable = true;
+  const clear = () => document.querySelectorAll('.slide.drop-before,.slide.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  d.addEventListener('dragstart', e => {
+    slideDrag = it.id;
+    e.dataTransfer.setData('application/x-wc-slide', it.id + '|' + it.slides.indexOf(s));
+    e.dataTransfer.effectAllowed = 'move'; d.classList.add('dragging');
+  });
+  d.addEventListener('dragend', () => { slideDrag = null; d.classList.remove('dragging'); clear(); });
+  d.addEventListener('dragover', e => {
+    if (slideDrag !== it.id) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    const r = d.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+    clear(); d.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  d.addEventListener('dragleave', e => { if (!d.contains(e.relatedTarget)) d.classList.remove('drop-before', 'drop-after'); });
+  d.addEventListener('drop', async e => {
+    const [id, f] = String(e.dataTransfer.getData('application/x-wc-slide') || '').split('|');
+    if (id !== it.id) return;
+    e.preventDefault(); e.stopPropagation();
+    const after = d.classList.contains('drop-after'); clear();
+    const from = +f, slides = moveIdx(it.slides, from, it.slides.indexOf(s) + (after ? 1 : 0));
+    if (!Number.isInteger(from) || slides.every((x, k) => x === it.slides[k])) return;
+    try { const u = await api('PUT', '/api/items/' + it.id, { slides }); Object.assign(it, u); renderSlides(); toast('슬라이드 순서를 바꿨습니다'); }
+    catch (err) { toast(err.message || '바꾸지 못했습니다'); }
+  });
 }
 // 숨긴 슬라이드 칸: 흐리게 맨 뒤에, [↺ 다시 보이기]만 (눌러도 송출하지 않음)
 function hiddenCard(it, s) {
@@ -1720,8 +1752,9 @@ function openSettings() {
         <p class="muted small">하위 폴더마다 번역본 하나: "한글 (개역개정)/43-요한복음(John) - 개역개정.md" 형식, 절은 "**3:16** 본문". 원본 파일은 읽기만 합니다.</p></div>
       <label>기본 번역본</label><div class="muted">${esc(S.bibleDefault || '-')} (개역개정이 있으면 자동 선택)</div>
       <label>성경 텍스트 가져오기</label><div>
-        <div class="row"><input id="stBName" placeholder="번역본 이름 (예: 개역한글)"><label class="btn">파일 선택<input type="file" id="stBFile" accept=".txt,.tsv" hidden></label></div>
-        <p class="muted small">형식: 한 줄에 한 절. "창1:1 본문…" 또는 "창세기[탭]1[탭]1[탭]본문". UTF-8 또는 EUC-KR.
+        <div class="row"><input id="stBName" placeholder="번역본 이름 (예: 개역한글)"><label class="btn">파일 선택<input type="file" id="stBFile" accept=".txt,.tsv,.json,text/plain,application/json" hidden></label></div>
+        <p class="muted small">텍스트(.txt): 한 줄에 한 절. "창1:1 본문…" 또는 "창세기[탭]1[탭]1[탭]본문". UTF-8 또는 EUC-KR.
+        JSON(.json): {"창1:1": "본문"}, 책 → 장 → 절 묶음, 구절마다 {"book", "chapter", "verse", "text"} 같은 흔한 모양을 저절로 알아봅니다.
         현재 번역본: ${S.bibleVersions.map(esc).join(', ')}</p></div>
     </div>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
