@@ -1097,7 +1097,7 @@ function ytCommand(c) {
   else if (c.step !== undefined && Number.isFinite(+c.step)) setPos(now + +c.step);
   if (c.playing !== undefined && c.open === undefined) {
     if (!c.playing && y.playing) { y.pos = now; y.at = Date.now(); }
-    if (c.playing && !y.playing) { if (y.ended) y.pos = 0; y.at = Date.now(); y.ended = false; }
+    if (c.playing && !y.playing) { if (y.ended) y.pos = 0; y.at = Date.now(); y.ended = false; delete y.error; }   // ▶ 다시: 한 번 더 시도
     y.playing = !!c.playing;
   }
   for (const k of ['tv', 'obs', 'stage']) if (c[k] !== undefined) y[k] = !!c[k];
@@ -1196,6 +1196,10 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'camErr') { const msg = String(m.msg || '').slice(0, 300); for (const c of controls) sendTo(c, { type: 'camErr', msg }); return; }   // 예배당 화면이 OBS 화면(카메라)을 못 엶   // 예배당 화면이 소리 재생을 막힘
     // 유튜브 영상: 화면이 알려 주는 길이·끝남
     if (m.type === 'ytInfo' && live.yt && m.id === live.yt.id && +m.dur > 0 && !live.yt.dur) { live.yt.dur = Math.round(+m.dur); pushLive(); return; }
+    // 예배당 화면이 영상을 못 틀었음 (막힌 영상·끝난 생방송·열 수 없는 파일): 멈추고 표시 → 운영 화면에 알림, 화면에서는 내림
+    if (m.type === 'ytError' && live.yt && m.id === live.yt.id && !live.yt.error) {
+      Object.assign(live.yt, { error: String(m.code || '?').replace(/[^\w]/g, '').slice(0, 12) || '?', playing: false, pos: ytPos(live.yt), at: Date.now() }); pushLive(); return;
+    }
     if (m.type === 'ytEnded' && live.yt && m.id === live.yt.id && live.yt.playing) {
       Object.assign(live.yt, { playing: false, ended: true, pos: live.yt.dur || ytPos(live.yt), at: Date.now() }); pushLive(); return;
     }

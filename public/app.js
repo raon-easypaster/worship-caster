@@ -2323,6 +2323,16 @@ const ytNow = () => {
   const now = snap.now + (Date.now() - (snap._recv || Date.now()));
   return Math.max(0, y.pos + (y.playing ? (now - y.at) / 1000 : 0));
 };
+// 예배당 화면이 영상을 못 틀면 한 번 알림 (같은 영상·같은 오류는 다시 알리지 않음)
+const YT_WHY = { '2': '유튜브 주소가 잘못되었습니다', '5': '이 화면에서 재생할 수 없는 영상입니다', '100': '없거나 비공개인 영상입니다', '101': '유튜브 밖에서는 재생할 수 없는 영상입니다 (퍼가기 막힘·끝난 생방송 등)', '150': '유튜브 밖에서는 재생할 수 없는 영상입니다 (퍼가기 막힘·끝난 생방송 등)', stuck: '영상이 시작되지 않습니다 (끝난 생방송·연령 제한 영상 등)', file: '영상 파일을 열 수 없습니다 (mp4 파일을 권합니다)' };
+let ytErrSeen = '';
+function ytErrToast(y) {
+  const k = y.error ? y.id + '|' + y.error : '';
+  if (k === ytErrSeen) return;
+  ytErrSeen = k; if (!k) return;
+  toast(`⚠ 예배당 화면에서 영상을 틀지 못했습니다 · ${YT_WHY[y.error] || '알 수 없는 오류'} · 화면에서는 영상을 내렸습니다`);
+  clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000);
+}
 function tickTools() {
   if (!snap || !$('#tmLeft')) return;
   const y = snap.live.yt;
@@ -2331,7 +2341,8 @@ function tickTools() {
     $('#ytTime').textContent = WC.fmt(Math.round(t)).replace(/^-/, '') + (y.dur ? ' / ' + WC.fmt(y.dur) : '');
     seek.disabled = !y.dur; seek.max = y.dur || 100;
     if (!seek._drag) seek.value = Math.round(t);
-    $('#ytState').textContent = y.ended ? '끝남' : y.playing ? '재생 중' : '일시정지';
+    $('#ytState').textContent = y.error ? '⚠ 틀 수 없는 영상' : y.ended ? '끝남' : y.playing ? '재생 중' : '일시정지';
+    ytErrToast(y);
   } else $('#ytState').textContent = '';
   const t = snap.live.timer;
   if (!t) { $('#tmLeft').textContent = ''; return; }

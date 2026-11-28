@@ -337,7 +337,7 @@
     '보이는 곳': 'Show on', '📺 예배당': '📺 Sanctuary', '🎥 유튜브 방송': '🎥 YouTube stream', '🎤 프롬프터': '🎤 Prompter', '소리': 'Sound',
     '예배당 화면에서': 'From the sanctuary screen', '방송(OBS)에서': 'From the stream (OBS)', '둘 다': 'Both', '소리 없음': 'No sound',
     '인터넷이 연결되어 있어야 합니다. 영상에 따라 광고가 나오거나, 다른 곳에서 틀 수 없게 막힌 영상도 있습니다.': 'Needs an internet connection. Some videos show ads, and some cannot be played outside YouTube.',
-    '재생 중': 'Playing', '일시정지': 'Paused', '끝남': 'Ended', '유튜브 주소를 붙여 넣으세요': 'Paste a YouTube link', '유튜브 주소를 알아보지 못했습니다': 'Could not read that YouTube link',
+    '재생 중': 'Playing', '⚠ 틀 수 없는 영상': '⚠ Cannot play', '⚠ 예배당 화면에서 영상을 틀지 못했습니다': '⚠ The sanctuary screen could not play the video', '화면에서는 영상을 내렸습니다': 'It was taken off the screens', '유튜브 주소가 잘못되었습니다': 'The YouTube link is wrong', '이 화면에서 재생할 수 없는 영상입니다': 'This video cannot be played here', '없거나 비공개인 영상입니다': 'The video does not exist or is private', '유튜브 밖에서는 재생할 수 없는 영상입니다 (퍼가기 막힘·끝난 생방송 등)': 'This video cannot be played outside YouTube (embedding blocked, ended live stream, etc.)', '영상이 시작되지 않습니다 (끝난 생방송·연령 제한 영상 등)': 'The video does not start (ended live stream, age-restricted, etc.)', '영상 파일을 열 수 없습니다 (mp4 파일을 권합니다)': 'Cannot open the video file (mp4 recommended)', '알 수 없는 오류': 'Unknown error', '일시정지': 'Paused', '끝남': 'Ended', '유튜브 주소를 붙여 넣으세요': 'Paste a YouTube link', '유튜브 주소를 알아보지 못했습니다': 'Could not read that YouTube link',
     '유튜브 영상을 띄웠습니다': 'YouTube video is on', '⏮': '⏮',
     // ── 교독문 ──
     '＋ 교독문': '＋ Responsive reading', '교독문 넣기': 'Add responsive reading', '📖 교독문': '📖 Responsive readings',
@@ -426,7 +426,7 @@
     [/^'(.+)' 백업으로 되살릴까요\?\n지금 찬양·예배 순서·설정이 백업 내용으로 바뀝니다\.$/, "Restore from '$1'?\nCurrent songs, services and settings will be replaced."],
     [/^되살렸습니다 — 자료 (\d+)개, 예배 순서 (\d+)개, 파일 (\d+)개$/, 'Restored — $1 items, $2 services, $3 files'],
     [/^번역본 (\d+)개를 읽었습니다$/, 'Read $1 versions'], [/^'(.+)' (\d+)권을 읽었습니다$/, "Read '$1' ($2 books)"],
-    [/^빠른 수정 — (.+)$/, 'Quick edit — $1'], [/^숨김 (\d+)$/, 'Hidden $1'], [/^'(.+)'을\(를\) 순서에서 뺐습니다 · 자료실에 보관됨$/, "Removed '$1' from the order · kept in the library"], [/^📋 콘티 — (.*)$/, '📋 Setlist — $1'], [/^(.*) 콘티$/, '$1 setlist'],
+    [/^빠른 수정 — (.+)$/, 'Quick edit — $1'], [/^(.) 내 영상 ([\d:]+(?: \/ [\d:]+)?)$/, '$1 My video $2'], [/^⚠ (YouTube|내 영상) — 틀 수 없음$/, '⚠ Cannot play'], [/^숨김 (\d+)$/, 'Hidden $1'], [/^'(.+)'을\(를\) 순서에서 뺐습니다 · 자료실에 보관됨$/, "Removed '$1' from the order · kept in the library"], [/^📋 콘티 — (.*)$/, '📋 Setlist — $1'], [/^(.*) 콘티$/, '$1 setlist'],
     [/^🔔 새 버전 v([\d.]+)$/, '🔔 New version v$1'], [/^지금 v([\d.]+) → 새 버전 v([\d.]+)\. 받아서 앱\(폴더\)만 바꾸면 자료는 그대로 남습니다$/, 'You have v$1 → new v$2. Replace just the app (folder); your data stays.'],
     [/^글자 크기 ([\d.]+) \(기본 ([\d.]+)\)$/, 'Text size $1 (default $2)'], [/^보내는 중: ([\s\S]+)$/, 'Showing: $1'], [/^⏩ 자동 넘김 중 \((\d+)초\)$/, '⏩ Auto advancing ($1 s)'],
     [/^● 배경: (.+)$/, '● Background: $1'], [/^(.+) — 누르면 예배당 화면 배경으로$/, '$1 — click to use as the main-screen background'],

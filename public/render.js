@@ -551,14 +551,15 @@
     }
     {
       // 유튜브 영상: 예배당 화면·방송·프롬프터 맨 위에 (운영 화면 미리보기는 그림만)
-      const y = L0.yt, on = ytShown(L0, xm), real = !!window.WC_YT_PLAYER && !opts.still;
-      const key = on ? (real ? 'p:' + y.id : 't:' + y.id + ':' + (y.playing ? 1 : 0)) : '';
+      // 틀지 못한 영상(y.error)은 예배당·방송·프롬프터에서 내림 (운영 화면 미리보기에는 ⚠ 로 남김)
+      const real = !!window.WC_YT_PLAYER && !opts.still, y = L0.yt, on = ytShown(L0, xm) && !(real && y.error);
+      const key = on ? (real ? 'p:' + y.id : 't:' + y.id + ':' + (y.playing ? 1 : 0) + (y.error ? 'e' : '')) : '';
       const st = mode === 'stage' ? ' st' : '';
       persist(container, 'wc-yt', key, () => real
         ? (y.file ? `<div class="wc-yt-in${st}"><video disablepictureinpicture class="wc-yt-p wc-yt-v" src="${esc(y.file)}" playsinline preload="auto" muted></video></div>`
           : `<div class="wc-yt-in${st}"><div class="wc-yt-p"></div></div>`)
-        : y.file ? `<div class="wc-yt-in${st}"><video disablepictureinpicture class="wc-yt-p wc-yt-v" src="${esc(y.file)}#t=${Math.max(0.5, Math.floor(y.pos || 0))}" muted preload="metadata"></video><div class="wc-yt-thumb" style="background:none"><span class="mine">${y.playing ? '▶' : '⏸'} 내 영상</span></div></div>`
-        : `<div class="wc-yt-in${st}"><div class="wc-yt-thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(y.id)}/hqdefault.jpg')"><span>${y.playing ? '▶' : '⏸'} YouTube</span></div></div>`, true, fade);
+        : y.file ? `<div class="wc-yt-in${st}"><video disablepictureinpicture class="wc-yt-p wc-yt-v" src="${esc(y.file)}#t=${Math.max(0.5, Math.floor(y.pos || 0))}" muted preload="metadata"></video><div class="wc-yt-thumb" style="background:none"><span class="mine">${esc(ytLabel(y, snap))}</span></div></div>`
+        : `<div class="wc-yt-in${st}"><div class="wc-yt-thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(y.id)}/hqdefault.jpg')"><span>${esc(ytLabel(y, snap))}</span></div></div>`, true, fade);
       if (on && real) ytSync(container, snap, xm);
     }
     if (mode === 'main') {
@@ -725,6 +726,15 @@
     if (mode === 'stage') return !!y.stage;
     return false;
   }
+  // 운영 화면 미리보기 그림 위 글자: ▶ YouTube 0:32 / 22:24 (1초마다 tick 에서 바꿈) · 못 틀면 ⚠
+  function ytLabel(y, snap) {
+    const name = y.file ? '내 영상' : 'YouTube';
+    if (y.error) return '⚠ ' + name + ' — 틀 수 없음';
+    const t = Math.round(Math.min(ytTarget(snap), y.dur || Infinity));
+    return (y.ended ? '■' : y.playing ? '▶' : '⏸') + ' ' + name + ' ' + fmt(t) + (y.dur ? ' / ' + fmt(y.dur) : '');
+  }
+  // 예배당 화면이 영상을 못 틀었음을 운영 화면에 알림 (code: 유튜브 오류 번호 · stuck · file)
+  const ytFail = (el, code) => { if (el._failSent) return; el._failSent = true; window.WC_report?.({ type: 'ytError', id: el._snap.live.yt?.id, code: String(code) }); };
   let ytApi = null;
   function ytLoad() {
     if (window.YT?.Player) return Promise.resolve();
@@ -762,6 +772,7 @@
             ytApply(el);
           },
           onStateChange: e => { if (e.data === 0) window.WC_report?.({ type: 'ytEnded', id: el._snap.live.yt?.id }); },
+          onError: e => ytFail(el, e.data),   // 2 주소 · 5 재생기 · 100 없음·비공개 · 101·150 퍼가기 막힘
         },
       });
     }).catch(() => {});
@@ -775,6 +786,7 @@
     v.addEventListener('pause', () => { if (st !== 0) st = 2; });
     v.addEventListener('waiting', () => (st = 3));
     v.addEventListener('ended', () => { st = 0; window.WC_report?.({ type: 'ytEnded', id: el._snap.live.yt?.id }); });
+    v.addEventListener('error', () => ytFail(el, 'file'));
     el._player = {
       getPlayerState: () => st,
       getCurrentTime: () => v.currentTime,
@@ -802,6 +814,8 @@
     if (y.playing) {
       if (y.dur > 0 && Math.abs(cur - want) > 2) p.seekTo(want, true);   // 생방송(길이 없음)은 건드리지 않음
       if (st !== 1 && st !== 3) p.playVideo();
+      // 오류 없이 시작조차 안 되는 영상 (끝난 생방송 등): 15초 동안 처음 그대로면 못 튼 것으로
+      if (st === -1 && cur === 0) { el._stuck ||= Date.now(); if (Date.now() - el._stuck > 15000) ytFail(el, 'stuck'); } else el._stuck = 0;
       // 브라우저가 소리 재생을 막으면 소리 없이라도 재생하고 운영 화면에 알림
       if (sound && !el._checked) {
         el._checked = true;
@@ -818,6 +832,8 @@
     if (!snap || !container) return;   // 화면 칸이 아직(또는 더 이상) 없으면 건너뜀 (운영 화면이 열리거나 닫히는 순간)
     const ytEl = container.querySelector(':scope > .wc-yt');
     if (ytEl?._ready && snap.live?.yt) { ytEl._snap = snap; ytApply(ytEl); }
+    const ytTag = !ytEl?._ready && snap.live?.yt && ytEl?.querySelector('.wc-yt-thumb > span');   // 미리보기 그림의 재생 시간
+    if (ytTag) { const s = ytLabel(snap.live.yt, snap); if (ytTag.textContent !== s) ytTag.textContent = s; }
     if (snap.live?.timer?.tv === 'over' && mode !== 'stage') render(container, snap, mode, { fade: true });   // 0이 되는 순간 슬라이드로 돌아옴
     extras(container, snap, mode);
   }

@@ -1660,6 +1660,44 @@ async function main() {
     st = await api('GET', '/api/state'); ok(st.live.live.yt === null, '⏹ 끄기 안 됨');
     ok(await c.eval(`document.querySelector('#ytCtl').classList.contains('hidden')`), '끈 뒤에도 조작판이 보임');
   });
+  await check('▶ 영상 미리보기에 재생 시간 · 예배당 화면이 못 틀면 운영 화면에 ⚠ 알림 · 화면에서는 내림 · ▶ 다시 누르면 다시 시도', async () => {
+    const vid = (await api('GET', '/api/media')).find(m => /\.mp4$/i.test(m.url));
+    await api('POST', '/api/live', { yt: { file: vid.url } });
+    await api('POST', '/api/live', { yt: { playing: false } }); await api('POST', '/api/live', { yt: { seek: 65 } });
+    await openControl(); await sleep(1500);
+    const tag = () => c.eval(`document.querySelector('#pvMain .wc-yt-thumb > span')?.textContent || ''`);
+    let t = await tag();
+    ok(/^⏸ 내 영상 1:05( \/ [\d:]+)?$/.test(t), '미리보기에 재생 시간이 없음: ' + t);
+    await api('POST', '/api/live', { yt: { playing: true } }); await sleep(2600);
+    t = await tag();
+    ok(/^▶ 내 영상 1:0[6-9]/.test(t), '재생 중인데 미리보기 시간이 흐르지 않음: ' + t);
+    await api('POST', '/api/live', { yt: null });
+    // 열 수 없는 영상 파일 → 예배당 화면이 알려 줌
+    const fd = new FormData(); fd.append('files', new Blob([new Uint8Array(4000).fill(7)], { type: 'video/mp4' }), '깨진영상.mp4');
+    const up = await (await fetch(BASE + '/api/media', { method: 'POST', body: fd, headers: { Origin: BASE } })).json();
+    const bad = up[0].url;
+    await api('POST', '/api/live', { yt: { file: bad } });
+    const out = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-yterr-')), 9342);
+    try {
+    await out.go(BASE + '/output?nohint', 800);
+    let y = null;
+    for (let i = 0; i < 20; i++) { await sleep(300); y = (await api('GET', '/api/state')).live.live.yt; if (y?.error) break; }
+    ok(y?.error === 'file' && !y.playing, '못 튼 영상이 표시되지 않음: ' + JSON.stringify(y));
+    await sleep(500);
+    ok(!(await out.eval(`!!document.querySelector('#screen > .wc-yt')`)), '못 튼 영상이 예배당 화면에 남아 있음');
+    ok((await c.eval(`document.querySelector('#ytState').textContent`)).includes('⚠'), '운영 화면 상태에 ⚠ 가 없음');
+    ok((await c.eval(`document.querySelector('#toast').textContent`)).includes('영상 파일을 열 수 없습니다'), '운영 화면 알림이 없음: ' + await c.eval(`document.querySelector('#toast').textContent`));
+    ok((await tag()).startsWith('⚠'), '미리보기에 ⚠ 가 없음: ' + await tag());
+    // ▶ 다시: 오류 지우고 한 번 더 시도 → 또 못 틀면 다시 알림
+    await api('POST', '/api/live', { yt: { playing: true } });
+    let y2 = (await api('GET', '/api/state')).live.live.yt;
+    ok(!y2.error && y2.playing, '▶ 다시 눌러도 오류가 남아 있음: ' + JSON.stringify(y2));
+    for (let i = 0; i < 20; i++) { await sleep(300); y2 = (await api('GET', '/api/state')).live.live.yt; if (y2?.error) break; }
+    ok(y2?.error === 'file', '다시 시도한 뒤 못 튼 것을 다시 알리지 않음');
+    } finally { out.close(); }
+    await api('POST', '/api/live', { yt: null });
+    await api('DELETE', '/api/media/' + encodeURIComponent(up[0].name));
+  });
   await check('PDF·악보 나누기: 세로 악보는 위·아래로 나누고, 가로 사진·그림(가로가 더 긴 것)은 나누지 않음 · 사진(세로 포스터 포함)은 언제나 한 장 그대로 · 고른 나누기 방식을 기억', async () => {
     await openControl();
     const r = await c.eval(`(() => { const mk = (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; };
