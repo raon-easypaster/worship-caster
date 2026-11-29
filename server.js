@@ -1,4 +1,4 @@
-// 예배송출 (Worship Caster) — 로컬 서버
+// 라온예배송출 (Raon Worship Caster) — 로컬 서버
 // 만든 사람: 쉬운목사 이광복
 // 예배당 화면(/output), OBS 투명 자막(/overlay), 프롬프터(/stage), 운영(/control), 웹 편집기(/editor)
 
@@ -597,7 +597,7 @@ app.put('/api/settings', needLocal, (req, res) => {
   }
   if (req.body.logo != null) db.settings.logo = LOGO_RE.test(req.body.logo) ? req.body.logo : '';
   if (req.body.logoStyle) db.settings.logoStyle = cleanLogoStyle(req.body.logoStyle, db.settings.logoStyle);
-  // 운영 화면 맨 위 '예배송출' 앞에 붙는 교회 로고 (비우면 ✝)
+  // 운영 화면 맨 위 '라온예배송출' 앞에 붙는 교회 로고 (비우면 ✝)
   if (req.body.titleLogo != null) db.settings.titleLogo = TITLE_LOGO_RE.test(req.body.titleLogo) ? req.body.titleLogo : '';
   if (req.body.remote !== undefined) db.settings.remote = !!req.body.remote;   // 휴대폰 리모컨 허용
   if (req.body.continuous !== undefined) { db.settings.continuous = !!req.body.continuous; pushLive(); }   // 전체 이어 보기 (자료 끝에서 다음 자료로 이어 넘김)
@@ -646,7 +646,7 @@ const UPDATE_ASSET = updater.UPDATE_ASSET;
 const upd = { at: 0, latest: null, notes: '', page: '', pkg: '', sums: '', sig: '' };
 const isNewer = updater.isNewer;
 // 배포 설명에서 '받기' 표 앞까지만 (무엇이 바뀌었는지)
-const releaseNotes = body => String(body || '').split(/\n#{2,3}\s*받기/)[0].replace(/^##\s*예배송출 v[\d.]+\s*\n/, '').trim().slice(0, 4000);
+const releaseNotes = body => String(body || '').split(/\n#{2,3}\s*받기/)[0].replace(/^##\s*(?:라온)?예배송출 v[\d.]+\s*\n/, '').trim().slice(0, 4000);
 // 받는 주소는 깃허브 배포 파일만 (다른 곳으로 받지 않음)
 const okAsset = u => { try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === 'github.com' && x.pathname.startsWith('/raon-easypaster/worship-caster/releases/download/'); } catch { return false; } };
 async function fetchRelease() {
@@ -875,7 +875,7 @@ app.get('/api/backup', needLocal, (req, res) => {
   const JSZip = require('jszip');
   const zip = new JSZip();
   zip.file('db.json', JSON.stringify(db, null, 2));
-  zip.file('예배송출-백업.txt', `예배송출 백업 — 가져온 성경·찬송가·교독문이 들어 있을 수 있으니 이 파일은 남에게 나누지 마세요 (${new Date().toLocaleString('ko-KR')})\n⚙︎ 설정 → 백업·복원 → 백업 파일로 되살리기 에서 이 zip 파일을 고르세요.\n`);
+  zip.file('라온예배송출-백업.txt', `라온예배송출 백업 — 가져온 성경·찬송가·교독문이 들어 있을 수 있으니 이 파일은 남에게 나누지 마세요 (${new Date().toLocaleString('ko-KR')})\n⚙︎ 설정 → 백업·복원 → 백업 파일로 되살리기 에서 이 zip 파일을 고르세요.\n`);
   // 가져온 찬송가·교독문 (교회가 가진 파일에서 가져온 것 — 이 컴퓨터 밖에 나누지 않음)
   for (const f of [hymns.FILE, readings.FILE]) if (fs.existsSync(f)) zip.file('data/' + path.basename(f), fs.readFileSync(f));
   for (const [dir, sub] of [[MEDIA_DIR, 'media'], [SLIDES_DIR, 'slides'], [bible.BIBLE_DIR, 'bible'], [FONTS_DIR, 'fonts']]) {
@@ -887,7 +887,7 @@ app.get('/api/backup', needLocal, (req, res) => {
   }
   const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="worship-caster-backup-${day}.zip"; filename*=UTF-8''${encodeURIComponent(`예배송출-백업-${day}.zip`)}`);
+  res.setHeader('Content-Disposition', `attachment; filename="worship-caster-backup-${day}.zip"; filename*=UTF-8''${encodeURIComponent(`라온예배송출-백업-${day}.zip`)}`);
   zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'DEFLATE', compressionOptions: { level: 6 } })
     .on('error', e => { console.log('  백업 실패:', e.message); res.destroy(e); })
     .pipe(res);
@@ -949,9 +949,9 @@ app.post('/api/restore', needLocal, upload.single('file'), async (req, res) => {
     const JSZip = require('jszip');
     const zip = await JSZip.loadAsync(fs.readFileSync(tmp)).catch(() => { throw new Error('zip 파일이 아니거나 깨졌습니다'); });
     const dbf = zip.file('db.json');
-    if (!dbf) throw new Error('예배송출 백업 파일이 아닙니다 (db.json 없음)');
+    if (!dbf) throw new Error('라온예배송출 백업 파일이 아닙니다 (db.json 없음)');
     const next = JSON.parse(await dbf.async('string'));
-    if (!Array.isArray(next?.items) || !Array.isArray(next?.services)) throw new Error('예배송출 백업 파일이 아닙니다');
+    if (!Array.isArray(next?.items) || !Array.isArray(next?.services)) throw new Error('라온예배송출 백업 파일이 아닙니다');
     // 되살리기 전 지금 자료를 한 벌 남겨 둠
     fs.copyFileSync(store.DB_FILE, store.DB_FILE.replace(/\.json$/, `.before-restore-${Date.now()}.json`));
     let files = 0;
@@ -1219,10 +1219,10 @@ wss.on('connection', (ws, req) => {
 wss.on('error', () => {}); // 포트 문제는 아래 server.on('error') 에서 처리
 
 // 이미 열린 운영 창이 있으면 그 창을 앞으로, 없을 때만 새 창
-// 운영 화면 창(제목 '예배송출', 크롬이 ' - 프로필' 을 붙이기도 함)을 맨 앞으로
+// 운영 화면 창(제목 '라온예배송출', 크롬이 ' - 프로필' 을 붙이기도 함)을 맨 앞으로
 const RAISE_SCRIPT = [
   'tell application "System Events"', 'tell process "Google Chrome"',
-  'set ws to (every window whose name is "예배송출" or name starts with "예배송출 - " or name is "Worship Caster" or name starts with "Worship Caster - ")',
+  'set ws to (every window whose name is "라온예배송출" or name starts with "라온예배송출 - " or name is "Raon Worship Caster" or name starts with "Raon Worship Caster - " or name is "예배송출" or name starts with "예배송출 - " or name is "Worship Caster" or name starts with "Worship Caster - ")',
   'if (count of ws) is 0 then return "none"', 'set w to item 1 of ws',
   'try', 'if value of attribute "AXMinimized" of w then set value of attribute "AXMinimized" of w to false', 'end try',
   'perform action "AXRaise" of w', 'set frontmost to true', 'end tell', 'end tell', 'return "raised"',
@@ -1240,13 +1240,13 @@ function showUI(raised = false) {
     const { execFile } = require('child_process');
     execFile('osascript', ['-e', RAISE_SCRIPT], (err, out, errOut) => {
       if (err || String(out).trim() !== 'raised') {
-        if (err) console.log('운영 화면 창을 앞으로 가져오지 못해 크롬만 앞으로 가져옵니다 (맥 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 예배송출 허용):', String(errOut || err.message).trim().split('\n').pop());
+        if (err) console.log('운영 화면 창을 앞으로 가져오지 못해 크롬만 앞으로 가져옵니다 (맥 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 라온예배송출 허용):', String(errOut || err.message).trim().split('\n').pop());
         exec('open -a "Google Chrome"');
         if (err && !showUI.hinted) { showUI.hinted = true; open.forEach(c => sendTo(c, { type: 'raiseHint' })); }   // 한 번만 안내
       }
     });
   }
-  else if (process.platform === 'win32') exec(`powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).AppActivate('예배송출')"`);
+  else if (process.platform === 'win32') exec(`powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).AppActivate('라온예배송출')"`);
   return 'focused';
 }
 
@@ -1292,7 +1292,7 @@ server.on('error', e => {
 if (process.env.WC_RESTARTED === '1' && process.send) { try { process.send('ready'); } catch {} }   // 자료를 다 읽었음 → 앞의 본체가 꺼져도 됨
 server.listen(PORT, () => {
   const lan = lanAddresses();
-  console.log('\n  ✝  예배송출 (Worship Caster) 실행 중 — 만든 사람: 쉬운목사 이광복\n');
+  console.log('\n  ✝  라온예배송출 (Raon Worship Caster) 실행 중 — 만든 사람: 쉬운목사 이광복\n');
   console.log(`  자료 저장 위치 ${store.DATA_DIR}`);
   console.log(`  운영 화면     http://localhost:${PORT}/control`);
   console.log(`  예배당 화면   http://localhost:${PORT}/output   (TV로 옮긴 뒤 F 키 = 전체화면)`);

@@ -1,4 +1,4 @@
-# 예배송출 (Worship Caster)
+# 라온예배송출 (Raon Worship Caster)
 
 **노트북 한 대**(맥·윈도우)로 **예배당 TV·프로젝터(HDMI)** 와 **유튜브 생중계 자막(OBS)** 을 함께 송출하는 무료 교회 자막 프로그램입니다.
 
@@ -40,8 +40,8 @@
 ## 설치 (따로 설치할 프로그램 없음)
 | 컴퓨터 | 방법 |
 |---|---|
-| 맥 (애플 칩 M1~ · 인텔) | 압축 풀기 → `예배송출.app` 을 응용 프로그램 폴더로 → 더블클릭. 처음 한 번 "확인할 수 없습니다"가 뜨면 **시스템 설정 → 개인정보 보호 및 보안 → [그래도 열기]**. "손상되었기 때문에 열 수 없습니다"가 뜨면 터미널에서 `xattr -cr /Applications/예배송출.app` |
-| 윈도우 10·11 (64비트) | 압축 풀기 → `예배송출 실행.cmd` 더블클릭. "Windows의 PC 보호"가 뜨면 **[추가 정보] → [실행]** |
+| 맥 (애플 칩 M1~ · 인텔) | 압축 풀기 → `라온예배송출.app` 을 응용 프로그램 폴더로 → 더블클릭. 처음 한 번 "확인할 수 없습니다"가 뜨면 **시스템 설정 → 개인정보 보호 및 보안 → [그래도 열기]**. "손상되었기 때문에 열 수 없습니다"가 뜨면 터미널에서 `xattr -cr /Applications/라온예배송출.app` |
+| 윈도우 10·11 (64비트) | 압축 풀기 → `라온예배송출 실행.cmd` 더블클릭. "Windows의 PC 보호"가 뜨면 **[추가 정보] → [실행]** |
 
 방화벽·로컬 네트워크 질문에는 **[허용]** 하세요 (OBS 자막·웹 편집기에 필요). 자세한 내용은 [사용설명서](docs/사용설명서.md#2-설치하기)를 보세요.
 
@@ -52,7 +52,7 @@
 ## 개발자용
 ```bash
 npm install && npm start      # 개발 모드 (자료는 ./data)
-bash build-dist.sh            # 배포 파일 만들기 → dist/예배송출-mac.zip, dist/예배송출-windows.zip
+bash build-dist.sh            # 배포 파일 만들기 → dist/라온예배송출-mac.zip, dist/라온예배송출-windows.zip
 bash build-dist.sh --install  # + 이 맥의 ~/Applications 에 설치
 ```
 - 배포 파일에는 공식 Node.js 24 LTS(체크섬 확인)가 함께 들어갑니다.
@@ -71,4 +71,4 @@ bash build-dist.sh --install  # + 이 맥의 ~/Applications 에 설치
 - **smdjoo-stack** 님 — [worship-caster-on](https://github.com/smdjoo-stack/worship-caster-on)에서 미디어 배경 칸, 방송 화면 일부, 색 카드 패널, 모니터 고르기, HTML 발표 파일 가져오기, OBS 투명·옛 OBS 글자 크기·검은 화면 수정을 만들어 주셨고, 0.5.0에 함께 담았습니다. 바뀐 내용은 [CHANGELOG.md](CHANGELOG.md).
 
 ---
-만든 사람: **쉬운목사 이광복** · 예배송출은 무료로 나눕니다.
+만든 사람: **쉬운목사 이광복** · 라온예배송출은 무료로 나눕니다.

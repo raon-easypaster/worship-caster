@@ -1,5 +1,5 @@
--- 예배송출 맥 앱 (만든 사람: 쉬운목사 이광복)
--- 켜져 있는 동안 독에 머묾. 독 아이콘을 누르면 운영 화면을 앞으로(꺼져 있으면 다시 켬), 독에서 종료하면 예배송출도 끔.
+-- 라온예배송출 맥 앱 (만든 사람: 쉬운목사 이광복)
+-- 켜져 있는 동안 독에 머묾. 독 아이콘을 누르면 운영 화면을 앞으로(꺼져 있으면 다시 켬), 독에서 종료하면 라온예배송출도 끔.
 -- build-dist.sh 가 __PORT__ 를 바꿔 넣고 osacompile -s 로 '계속 열려 있는 앱'으로 만듦
 -- 주의: 알림 창(display alert)처럼 앱을 붙잡는 것은 쓰지 않음 — 붙잡히면 독 아이콘·종료가 안 먹힘
 property PORT : "__PORT__"
@@ -40,7 +40,7 @@ on startServer()
 	set missCount to 0
 end startServer
 
--- 운영 화면을 앞으로: 독 앱이 직접 창 이름으로 찾아 올림 (맥 '손쉬운 사용'에서 예배송출을 허용해야 함)
+-- 운영 화면을 앞으로: 독 앱이 직접 창 이름으로 찾아 올림 (맥 '손쉬운 사용'에서 라온예배송출을 허용해야 함)
 -- 운영 화면은 주소창 없는 크롬 '앱 창'이라 크롬 스크립트의 창 목록에는 안 나옴
 on showUI()
 	set raised to my raiseUI()
@@ -59,7 +59,7 @@ on raiseUI()
 			tell application "System Events"
 				if not (exists process "Google Chrome") then return false
 				tell process "Google Chrome"
-					set ws to (every window whose name is "예배송출" or name starts with "예배송출 - " or name is "Worship Caster" or name starts with "Worship Caster - ")
+					set ws to (every window whose name is "라온예배송출" or name starts with "라온예배송출 - " or name is "Raon Worship Caster" or name starts with "Raon Worship Caster - " or name is "예배송출" or name starts with "예배송출 - " or name is "Worship Caster" or name starts with "Worship Caster - ")
 					if (count of ws) is 0 then return false
 					set w to item 1 of ws
 					try
@@ -102,14 +102,14 @@ on idle
 	else if (my nowSec()) - startedAt > 90 then
 		set missCount to missCount + 1
 		if missCount ≥ 2 then
-			if not everAlive then display notification "프로그램을 시작하지 못했습니다. 기록 파일: ~/Library/Logs/WorshipCaster.log" with title "예배송출"
+			if not everAlive then display notification "프로그램을 시작하지 못했습니다. 기록 파일: ~/Library/Logs/WorshipCaster.log" with title "라온예배송출"
 			quit
 		end if
 	end if
 	return 3
 end idle
 
--- 독에서 종료 → 예배송출도 끔 (창이 함께 닫힘)
+-- 독에서 종료 → 라온예배송출도 끔 (창이 함께 닫힘)
 on quit
 	try
 		if my alive() then do shell script "curl -s -m 3 -X POST -H 'Content-Type: application/json' -H 'Origin: " & my base() & "' " & my base() & "/api/quit > /dev/null"

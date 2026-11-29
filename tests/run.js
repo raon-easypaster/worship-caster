@@ -1,4 +1,4 @@
-// 예배송출 자동 점검 (하네스) — 업데이트 때 '되던 기능이 안 되는' 일을 막기 위해
+// 라온예배송출 자동 점검 (하네스) — 업데이트 때 '되던 기능이 안 되는' 일을 막기 위해
 //   node tests/run.js         → 빈 자료로 시험 서버를 따로 띄워 기능을 하나씩 눌러 봄 (실제 자료·5300번은 건드리지 않음)
 //   하나라도 실패하면 끝 코드 1 → build-dist.sh 가 배포 파일을 만들지 않음
 // 새 기능을 넣거나 버그를 고치면 여기에 점검을 하나씩 더해 주세요.
@@ -51,7 +51,7 @@ function makePdf(n = 2) {
 const TEST_PDF = path.join(DATA, '..', path.basename(DATA) + '-ppt.pdf');
 
 async function main() {
-  console.log(`\n예배송출 자동 점검 — 시험 서버 ${BASE}, 시험 자료 ${DATA}\n`);
+  console.log(`\n라온예배송출 자동 점검 — 시험 서버 ${BASE}, 시험 자료 ${DATA}\n`);
   fs.writeFileSync(TEST_PDF, makePdf(2));   // 실제 리브레오피스·키노트·파워포인트는 켜지 않음
   srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => (log += d)); srv.stderr.on('data', d => (log += d));
@@ -98,6 +98,16 @@ async function main() {
     const as = fs.readFileSync(path.join(ROOT, 'assets', 'mac-app.applescript'), 'utf8');
     ok(/on raiseUI\(\)[\s\S]*AXRaise/.test(as) && as.includes(`name is "${title}"`), '독 앱이 직접 창을 올리지 않음 (맥 권한은 독 앱에 주어짐)');
     ok(/with timeout of \d+ seconds/.test(as.slice(as.indexOf('on raiseUI'))), '창 올리기가 독 앱을 오래 붙잡을 수 있음');
+    // 이름 바꾸기(예배송출 → 라온예배송출): 새 이름 · 영어 이름 · 옛 이름 창도 모두 찾음 (옛 버전 독 앱·영어 메뉴)
+    const i18nSrc = fs.readFileSync(path.join(ROOT, 'public', 'i18n.js'), 'utf8');
+    const en = (i18nSrc.match(new RegExp(`'${title}': '([^']+)'`)) || [])[1];
+    ok(title === '라온예배송출' && en === 'Raon Worship Caster', `프로그램 이름이 다름: ${title} / ${en}`);
+    for (const nm of [title, en, '예배송출', 'Worship Caster'])
+      ok(script.includes(`name is "${nm}"`) && as.includes(`name is "${nm}"`), `운영 화면 창 찾기에 '${nm}' 이 빠짐`);
+    const rn = src.match(/const releaseNotes = (body => [^\n]+);/);
+    ok(rn, 'releaseNotes 가 없음');
+    const notes = eval(rn[1]);
+    ok(notes('## 라온예배송출 v1.0.0\n- 새것') === '- 새것' && notes('## 예배송출 v0.9.0\n- 옛것') === '- 옛것', '새 버전 안내에 버전 머리글이 그대로 나옴');
     if (process.platform === 'darwin') {
       const out = path.join(DATA, 'raise.scpt');
       require('child_process').execFileSync('osacompile', ['-o', out, '-e', script]);   // 문법만 확인 (실행하지 않음)
@@ -821,6 +831,12 @@ async function main() {
         document.body.click(); return JSON.stringify({ big, asked }); })()`));
       ok(d.big, '예배당 화면에 "한 번 누르면 전체화면" 안내가 없음');
       ok(d.asked === 1, '한 번 눌러도 전체화면을 하지 않음: ' + d.asked);
+      // F 키: 영문 입력(f)·한글 입력(ㄹ, 키 자리 KeyF) 모두 전체화면 · ⌘F 는 건드리지 않음
+      const k = JSON.parse(await c.eval(`(() => { let asked = 0; document.documentElement.requestFullscreen = () => { asked++; return Promise.resolve(); };
+        const press = (key, code, meta) => dispatchEvent(new KeyboardEvent('keydown', { key, code, metaKey: !!meta }));
+        const r = {}; press('f', 'KeyF'); r.en = asked; press('ㄹ', 'KeyF'); r.ko = asked; press('Process', 'KeyF'); r.ime = asked; press('f', 'KeyF', true); r.cmd = asked;
+        return JSON.stringify(r); })()`));
+      ok(k.en === 1 && k.ko === 2 && k.ime === 3 && k.cmd === 3, 'F 키(한글 입력 상태 포함)로 전체화면이 안 됨: ' + JSON.stringify(k));
       // 그냥 연 예배당 화면은 예전처럼 작은 안내, OBS 화면은 안내 없음·눌러도 전체화면 안 함
       await c.go(BASE + '/output', 1200);
       const plain = await c.eval(`(() => { const h = document.getElementById('hint'); return !!h && !h.classList.contains('big'); })()`);
@@ -1850,7 +1866,7 @@ async function main() {
       const http = require('http');
       const mock = http.createServer((q, r) => {
         const M = `http://localhost:${mock.address().port}`;
-        if (q.url === '/release') return r.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/x', body: '## 예배송출 v99.0.0\n\n### 새로 생긴 것\n- **점검용 새 기능**\n\n### 받기\n| 표 |',
+        if (q.url === '/release') return r.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/x', body: '## 라온예배송출 v99.0.0\n\n### 새로 생긴 것\n- **점검용 새 기능**\n\n### 받기\n| 표 |',
           assets: [{ name: 'WorshipCaster-update.wcu', browser_download_url: M + '/pkg' }, { name: 'SHA256SUMS.txt', browser_download_url: M + '/sums' },
             ...(noSig ? [] : [{ name: 'SHA256SUMS.txt.sig', browser_download_url: M + '/sig' }])] }));
         if (q.url === '/pkg') return r.end(pkg);

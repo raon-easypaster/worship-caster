@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>예배송출 화면</title>
+<title>라온예배송출 화면</title>
 <link rel="stylesheet" href="/render.css">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; cursor: none; }
@@ -54,7 +54,7 @@
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
     ws.onopen = () => {
       document.getElementById('offline').style.display = 'none'; wsNow = ws; reportOBS();
-      // 예배송출이 다시 켜졌으면(업데이트·재시작) 새 화면 코드를 받도록 새로고침
+      // 라온예배송출이 다시 켜졌으면(업데이트·재시작) 새 화면 코드를 받도록 새로고침
       fetch('/api/boot', { cache: 'no-store' }).then(r => r.json()).then(({ boot, lang }) => {
         if (lang !== I18N.lang) { I18N.setLang(lang); if (snap) WC.render(screen, snap, mode, { fade: false }); }
         if (window._wcBoot && window._wcBoot !== boot) location.reload();
@@ -64,14 +64,14 @@
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       if (m.type === 'live') { m._off = m.now - Date.now(); snap = m; WC.render(screen, snap, mode, { audio: location.pathname === '/output' }); syncScene(); checkSound(); }
-      // 예배송출을 끄면 예배당 화면·프롬프터 창도 닫힘 (OBS 자막은 OBS 안이라 화면만 비움)
+      // 라온예배송출을 끄면 예배당 화면·프롬프터 창도 닫힘 (OBS 자막은 OBS 안이라 화면만 비움)
       if (m.type === 'lang' && m.lang !== I18N.lang) return location.reload();
       if (m.type === 'quit') {
         window._wcQuit = true;
         screen.innerHTML = '';
         if (mode !== 'overlay') {
           window.close();
-          setTimeout(() => { document.body.innerHTML = '<div style="color:#666;font:16px sans-serif;margin:auto">예배송출이 종료되었습니다. 이 창은 닫으셔도 됩니다.</div>'; }, 400);
+          setTimeout(() => { document.body.innerHTML = '<div style="color:#666;font:16px sans-serif;margin:auto">라온예배송출이 종료되었습니다. 이 창은 닫으셔도 됩니다.</div>'; }, 400);
         }
       }
     };
@@ -121,7 +121,11 @@
   }
 
   const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-  addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fs(); });
+  // 한글 입력 상태에서는 F 키가 'ㄹ'로 들어오므로 글자 대신 키 자리(KeyF)로도 알아봄
+  const isF = e => e.code === 'KeyF' || e.key === 'f' || e.key === 'F' || e.key === 'ㄹ';
+  addEventListener('keydown', e => { if (isF(e) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) fs(); });
+  // 유튜브 영상 칸(iframe)을 누르면 키가 그쪽으로 가서 F 키가 안 먹음 → 초점을 화면으로 되돌림
+  addEventListener('blur', () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') { document.activeElement.blur(); window.focus(); } }, 0));
   // 한 번 눌러 전체화면이 된 직후의 두 번째 누름(더블클릭)으로 다시 풀리지 않게
   let fsAt = 0; document.addEventListener('fullscreenchange', () => (fsAt = Date.now()));
   addEventListener('dblclick', () => { if (Date.now() - fsAt > 800) fs(); });

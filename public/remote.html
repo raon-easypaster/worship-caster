@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14171d">
-<title>예배송출 리모컨</title>
+<title>라온예배송출 리모컨</title>
 <style>
   :root { --bg: #14171d; --panel: #1f2430; --line: #2f3646; --text: #eef1f6; --muted: #8b94a6; --accent: #2f6df6; --live: #e5383b; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -72,7 +72,7 @@
 </head>
 <body>
 <div id="off" title="연결 끊김"></div>
-<h1>✝ 예배송출 리모컨 <small id="svc"></small></h1>
+<h1>✝ 라온예배송출 리모컨 <small id="svc"></small></h1>
 <div id="app"><p class="msg">불러오는 중…</p></div>
 <script src="/i18n.js"></script>
 <script>
@@ -173,7 +173,7 @@ function connect() {
     if (m.type === 'live') { snap = m; draw(); }
     if (m.type === 'data') api('GET', '/api/state').then(j => { S = j; draw(); }).catch(() => {});
     if (m.type === 'lang' && m.lang !== I18N.lang) return location.reload();
-    if (m.type === 'quit') $('#app').innerHTML = '<p class="msg">예배송출이 종료되었습니다.</p>';
+    if (m.type === 'quit') $('#app').innerHTML = '<p class="msg">라온예배송출이 종료되었습니다.</p>';
   };
   ws.onclose = () => { $('#off').style.display = 'block'; setTimeout(connect, 1500); };
 }

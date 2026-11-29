@@ -4,7 +4,7 @@
 (function () {
   const EN = {
     // ── 맨 위 · 공통 ──
-    '예배송출': 'Worship Caster', '운영 · 송출': 'Operator', '웹 편집기 · 준비 전용': 'Web editor · prep only',
+    '라온예배송출': 'Raon Worship Caster', '운영 · 송출': 'Operator', '웹 편집기 · 준비 전용': 'Web editor · prep only',
     '📺 예배당 화면 열기': '📺 Open Main Screen', '🎤 프롬프터 열기': '🎤 Open Prompter', '🎥 OBS 자막 주소': '🎥 OBS Caption URL',
     '🎨 자막 스타일': '🎨 Caption Style', '🖼 미디어': '🖼 Media', '⚙︎ 설정': '⚙︎ Settings', '⏻ 종료': '⏻ Quit', '프로그램 종료': 'Quit the program',
     '설정': 'Settings', '닫기': 'Close', '취소': 'Cancel', '저장': 'Save', '적용': 'Apply', '삭제': 'Delete', '추가': 'Add', '빼기': 'Remove',
@@ -14,10 +14,10 @@
     '연결 끊김': 'Disconnected', '서버 연결 끊김 — 재연결 중': 'Server disconnected — reconnecting', '파일 선택': 'Choose file', '파일 없음': 'No file',
     '파일을 고르세요': 'Choose a file', '파일': 'File', '이름': 'Name', '날짜': 'Date', '제목': 'Title', '종류': 'Type', '크기': 'Size', '위치': 'Position',
     '시작': 'Start', '정지': 'Stop', '보내기': 'Send', '지우기': 'Clear', '위로': 'Up', '아래로': 'Down', '또는': 'or', '까지': 'until', '분': 'min',
-    '쉬운목사 이광복': 'Easy Pastor Lee Kwangbok', '예배송출 · 만든 사람: 쉬운목사 이광복': 'Worship Caster · made by Easy Pastor Lee Kwangbok',
+    '쉬운목사 이광복': 'Easy Pastor Lee Kwangbok', '라온예배송출 · 만든 사람: 쉬운목사 이광복': 'Raon Worship Caster · made by Easy Pastor Lee Kwangbok',
     '· 무료로 나눕니다': '· free to share',
     // ── 새 버전 안내 · 자동 업데이트 ──
-    '독 아이콘으로 이 창을 앞으로 가져오려면: 맥 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 예배송출 켜기': 'To bring this window forward from the Dock icon: Mac System Settings → Privacy & Security → Accessibility → turn on Worship Caster',
+    '독 아이콘으로 이 창을 앞으로 가져오려면: 맥 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 라온예배송출 켜기': 'To bring this window forward from the Dock icon: Mac System Settings → Privacy & Security → Accessibility → turn on Raon Worship Caster',
     '새 버전 안내 보기': 'See what is new', '새 버전이 있습니다': 'A new version is available', '업데이트 내용': "What's new",
     '설명이 없습니다': 'No description', 'GitHub에서 전체 보기': 'See it all on GitHub', '지금 업데이트': 'Update now', '받는 곳 열기': 'Open download page', '나중에': 'Later',
     '자료(예배 순서·찬양·설정)는 그대로 남습니다. 받은 뒤 프로그램이 잠깐 꺼졌다가 새 버전으로 다시 켜집니다. 예배 중에는 하지 마세요.': 'Your data (services, songs, settings) stays. After the download the program closes for a moment and restarts in the new version. Do not do this during a service.',
@@ -28,9 +28,9 @@
     '새 버전을 받는 중입니다… (인터넷에 따라 1~3분)': 'Downloading the new version… (1–3 min depending on your internet)',
     '설치했습니다. 프로그램을 껐다 켜면 새 버전입니다.': 'Installed. Restart the program to use the new version.',
     '설치했습니다. 새 버전으로 다시 켜는 중…': 'Installed. Restarting in the new version…', '새 버전으로 다시 켜는 중…': 'Restarting in the new version…',
-    '다시 켜지지 않았습니다. 예배송출을 껐다가 다시 켜 주세요.': 'It did not restart. Please quit Worship Caster and open it again.',
+    '다시 켜지지 않았습니다. 라온예배송출을 껐다가 다시 켜 주세요.': 'It did not restart. Please quit Raon Worship Caster and open it again.',
     // ── 로그인 ──
-    '예배송출 웹 편집기': 'Worship Caster Web Editor', '운영 랩탑에서 정한 PIN을 입력하세요.': 'Enter the PIN set on the operator computer.', '운영 노트북에서 정한 PIN을 입력하세요.': 'Enter the PIN set on the operator computer.',
+    '라온예배송출 웹 편집기': 'Raon Worship Caster Web Editor', '운영 랩탑에서 정한 PIN을 입력하세요.': 'Enter the PIN set on the operator computer.', '운영 노트북에서 정한 PIN을 입력하세요.': 'Enter the PIN set on the operator computer.',
     'PIN이 맞지 않습니다': 'Wrong PIN', 'PIN 로그인이 필요합니다': 'PIN login required',
     // ── 왼쪽: 예배 순서 · 자료실 ──
     '새 예배 순서': 'New service', '이름·날짜 변경': 'Rename / change date', '예배 순서 삭제': 'Delete service',
@@ -223,7 +223,7 @@
     '로고 설정을 저장했습니다': 'Logo settings saved', '로고 화면 (✝ 로고 버튼 · L 키)': 'Logo screen (✝ Logo button · L key)', '항상 작게 띄우기 (워터마크)': 'Always show small (watermark)',
     '진하기': 'Opacity', '유튜브에도': 'Also on YouTube', '교회 로고 그림(png 권장, 배경이 투명하면 더 좋음)을 고르면 위치·크기를 정할 수 있습니다.':
       'Choose your church logo (PNG recommended, transparent is best) to set its position and size.',
-    '타이틀 로고': 'Title logo', '✝ (기본)': '✝ (default)', '✝ 로 되돌리기': 'Back to ✝', "운영 화면 맨 위 '예배송출' 앞에 붙는 작은 로고": "Small logo before 'Worship Caster' at the top",
+    '타이틀 로고': 'Title logo', '✝ (기본)': '✝ (default)', '✝ 로 되돌리기': 'Back to ✝', "운영 화면 맨 위 '라온예배송출' 앞에 붙는 작은 로고": "Small logo before 'Raon Worship Caster' at the top",
     '타이틀 로고는 사진 파일(png·jpg)만 됩니다': 'The title logo must be an image (png, jpg)',
     '📱 휴대폰 리모컨': '📱 Phone Remote', '휴대폰에서 자막 넘기기 허용': 'Allow advancing slides from a phone',
     '같은 와이파이의 휴대폰 브라우저에서 이 주소 → PIN 입력': 'Open this address on a phone on the same Wi-Fi → enter PIN',
@@ -232,7 +232,7 @@
     '찬양·예배 순서·모양·설정·사진·영상을 파일 하나로 내려받습니다. 컴퓨터를 바꿀 때나 고장에 대비해 가끔 USB에 받아 두세요. 되살리면 지금 자료가 백업 내용으로 바뀝니다(바뀌기 전 자료도 data 폴더에 한 벌 남깁니다).':
       'Downloads songs, services, styles, settings, photos and videos as one file. Keep a copy on USB now and then. Restoring replaces current data (a copy of the old data is kept in the data folder).',
     '되살리는 중…': 'Restoring…', '되살리지 못했습니다': 'Could not restore', 'zip 파일이 아니거나 깨졌습니다': 'Not a zip file, or the file is damaged',
-    '예배송출 백업 파일이 아닙니다': 'Not a Worship Caster backup', '예배송출 백업 파일이 아닙니다 (db.json 없음)': 'Not a Worship Caster backup (no db.json)',
+    '라온예배송출 백업 파일이 아닙니다': 'Not a Raon Worship Caster backup', '라온예배송출 백업 파일이 아닙니다 (db.json 없음)': 'Not a Raon Worship Caster backup (no db.json)',
     '백업 파일(zip)을 고르세요': 'Choose a backup file (zip)',
     '성경 폴더': 'Bible folder', '폴더 경로 (Finder에서 폴더를 이 칸으로 끌어다 놓아도 됩니다)': 'Folder path (you can drag a folder here)', '추가된 폴더 없음': 'No folders added',
     '하위 폴더마다 번역본 하나: "한글 (개역개정)/43-요한복음(John) - 개역개정.md" 형식, 절은 "**3:16** 본문". 원본 파일은 읽기만 합니다.':
@@ -278,9 +278,9 @@
     '운영 화면이 이미 열려 있습니다': 'The operator screen is already open', '다른 창에서 운영 중입니다': 'Another window is operating',
     '먼저 열린 창을 쓰시거나, 이 창에서 계속하세요.': 'Use the first window, or continue here.', '이 창은 닫으셔도 됩니다.': 'You can close this window.',
     '이 창에서 계속': 'Continue here', '이 창 닫기': 'Close this window', '이 창에서 운영합니다': 'Operating from this window',
-    '예배송출 프로그램을 끌까요?\n(예배당 화면·프롬프터 창도 함께 닫히고, OBS 자막도 꺼집니다)': 'Quit Worship Caster?\n(The main screen and prompter windows close, and OBS captions stop.)',
-    '예배송출을 종료했습니다. 이 창은 닫으셔도 됩니다.': 'Worship Caster has quit. You can close this window.', '예배송출이 종료되었습니다. 이 창은 닫으셔도 됩니다.': 'Worship Caster has quit. You can close this window.',
-    '예배송출이 종료되었습니다.': 'Worship Caster has quit.', '창이 닫히지 않으면 창 왼쪽 위(윈도우는 오른쪽 위) 닫기 단추를 눌러 주세요.': "If the window doesn't close, use its close button.",
+    '라온예배송출 프로그램을 끌까요?\n(예배당 화면·프롬프터 창도 함께 닫히고, OBS 자막도 꺼집니다)': 'Quit Raon Worship Caster?\n(The main screen and prompter windows close, and OBS captions stop.)',
+    '라온예배송출을 종료했습니다. 이 창은 닫으셔도 됩니다.': 'Raon Worship Caster has quit. You can close this window.', '라온예배송출이 종료되었습니다. 이 창은 닫으셔도 됩니다.': 'Raon Worship Caster has quit. You can close this window.',
+    '라온예배송출이 종료되었습니다.': 'Raon Worship Caster has quit.', '창이 닫히지 않으면 창 왼쪽 위(윈도우는 오른쪽 위) 닫기 단추를 눌러 주세요.': "If the window doesn't close, use its close button.",
     // ── 화면 · 프롬프터 · 리모컨 ──
     'F 키 또는 더블클릭 = 전체화면': 'F key or double-click = full screen',
     '화면을 한 번 누르면 전체화면': 'Click the screen once for full screen',
@@ -288,7 +288,7 @@
     '그 모니터에 전체화면으로 열립니다. 위에 바가 남아 있으면 그 화면을 한 번 누르세요 (F 키도 됩니다).': 'It opens full screen on that monitor. If a bar is still at the top, click that screen once (the F key works too).', '프롬프터': 'Prompter', '방송 자막(OBS)': 'Stream captions (OBS)',
     '대기': 'Standby', '● 송출 중': '● Live', '· 방송 자막 꺼짐': '· stream captions off', '· 검은 화면': '· black screen', '· 글자 지움': '· text cleared',
     '👤 사람 화면': '👤 Camera only', '(OBS 장면 전환)': '(OBS scene switch)',
-    '✝ 예배송출 리모컨': '✝ Worship Caster Remote', '예배송출 리모컨': 'Worship Caster Remote', '운영 컴퓨터의': 'Enter the', '⚙︎ 설정 → 웹 편집기 PIN': '⚙︎ Settings → Web editor PIN',
+    '✝ 라온예배송출 리모컨': '✝ Raon Worship Caster Remote', '라온예배송출 리모컨': 'Raon Worship Caster Remote', '운영 컴퓨터의': 'Enter the', '⚙︎ 설정 → 웹 편집기 PIN': '⚙︎ Settings → Web editor PIN',
     '을 넣으세요.': 'from the operator computer.', '휴대폰 리모컨이 꺼져 있습니다.': 'The phone remote is off.', '⚙︎ 설정 → 📱 휴대폰 리모컨': '⚙︎ Settings → 📱 Phone Remote',
     '을 켠 뒤 새로고침하세요.': 'on the operator computer, then reload.', '예배 순서': 'Service',
     '구절': 'Reference', '예배당 화면 (HDMI)': 'Main screen (HDMI)', '분류에 맞게 자동': 'Auto by category', '성찬': 'Communion', '배경': 'Background',
@@ -447,7 +447,7 @@
     [/^찬송가 (\d+)장은 아직 내 찬송가에 없습니다\. .*$/, 'Hymn $1 is not in your hymns yet. Search by title or lyrics and enter its number once; next time the number works.'],
     [/^(.*) \(개역개정이 있으면 자동 선택\)$/, '$1 (chosen automatically)'],
     [/^텍스트\(\.txt\): 한 줄에 한 절\. .*현재 번역본: ?(.*)$/s, 'Text (.txt): one verse per line, "Gen1:1 text…" or "Genesis[tab]1[tab]1[tab]text". UTF-8 or EUC-KR. JSON (.json): common layouts such as {"Gen1:1": "text"}, book → chapter → verse, or {"book", "chapter", "verse", "text"} per verse are recognized automatically. Current versions: $1'],
-    [/^예배송출 v([\d.]+) · 만든 사람:$/, 'Worship Caster v$1 · made by'],
+    [/^라온예배송출 v([\d.]+) · 만든 사람:$/, 'Raon Worship Caster v$1 · made by'],
   ];
   // 미얀마 자우기 안내 (여러 줄)
   EN['이 미얀마어 글은 옛 방식(자우기, Zawgyi)으로 쓴 것 같습니다.\n화면에서 글자 순서가 뒤섞여 보일 수 있습니다.\n\n휴대폰이나 인터넷의 "Zawgyi → Unicode" 변환기로 유니코드로 바꾼 뒤 다시 붙여넣어 주세요.\n(설명서 11장 참고)'] =

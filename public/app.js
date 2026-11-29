@@ -57,7 +57,7 @@ function showRecovered(r) {
 
 // ── 화면 그리기 ─────────────────────────────────
 function renderAll() { renderBrand(); renderServices(); renderLib(); renderSlides(); renderLive(); }
-// 맨 위 '예배송출' 앞 로고: ⚙︎ 설정 → 타이틀 로고 (없으면 ✝)
+// 맨 위 '라온예배송출' 앞 로고: ⚙︎ 설정 → 타이틀 로고 (없으면 ✝)
 function renderBrand() {
   const url = S?.settings?.titleLogo || '', old = $('#brandMark');
   if (!old || (old.dataset.url || '') === url) return;
@@ -524,15 +524,15 @@ function connectWS() {
       }
     }
     if (m.type === 'data') reload().catch(() => {});
-    if (m.type === 'focus') { window.focus(); toast('예배송출 운영 화면입니다'); }
+    if (m.type === 'focus') { window.focus(); toast('라온예배송출 운영 화면입니다'); }
     if (m.type === 'obs') { obsInfo = m; document.dispatchEvent(new Event('obsinfo')); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');
     if (m.type === 'dup' || m.type === 'replaced') showWindowNotice(m.type);
-    if (m.type === 'raiseHint') { toast('독 아이콘으로 이 창을 앞으로 가져오려면: 맥 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 예배송출 켜기'); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
+    if (m.type === 'raiseHint') { toast('독 아이콘으로 이 창을 앞으로 가져오려면: 맥 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 라온예배송출 켜기'); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
     if (m.type === 'restart') { restarting = true; toast('새 버전으로 다시 켜는 중…'); }
     if (m.type === 'quit') { stopped = true; ws.close(); closeOpenedWins(); setTimeout(() => window.close(), 800); }
-    if (m.type === 'quit') document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;font-size:18px">예배송출이 종료되었습니다.</div>';
+    if (m.type === 'quit') document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;font-size:18px">라온예배송출이 종료되었습니다.</div>';
   };
   ws.onclose = () => { if (!stopped) setTimeout(connectWS, 1000); };
 }
@@ -1684,7 +1684,7 @@ function openSettings() {
           <button class="btn" id="stLogo">로고 선택</button>${S.settings.logo ? '<button class="btn" id="stLogoDel">빼기</button>' : ''}</div>
         <div class="row" style="margin-top:8px"><b class="small">타이틀 로고</b> ${S.settings.titleLogo ? `<img src="${esc(S.settings.titleLogo)}" style="height:26px">` : '<span class="muted">✝ (기본)</span>'}
           <button class="btn sm" id="stTitleLogo">고르기</button>${S.settings.titleLogo ? '<button class="btn sm" id="stTitleLogoOff">✝ 로 되돌리기</button>' : ''}
-          <span class="muted small">운영 화면 맨 위 '예배송출' 앞에 붙는 작은 로고</span></div>
+          <span class="muted small">운영 화면 맨 위 '라온예배송출' 앞에 붙는 작은 로고</span></div>
         ${S.settings.logo ? `<div class="two">
           <div><b class="small">로고 화면 (✝ 로고 버튼 · L 키)</b><div class="form narrow">
             <label>바탕</label><select id="lgSBg" title="'배경 위에 로고만'은 미디어 배경(영상·사진)을 그대로 두고 글자 대신 로고만 띄웁니다">
@@ -1759,7 +1759,7 @@ function openSettings() {
     </div>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
       <a class="btn sm" href="https://raon-easypaster.github.io/worship-caster/" target="_blank" rel="noopener">받는 곳 열기</a></div>
-    <p class="muted small" style="margin-top:8px">예배송출 v0.15.1 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
+    <p class="muted small" style="margin-top:8px">라온예배송출 v0.15.1 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
     <div class="dlg-foot"><button class="btn" data-x>닫기</button></div>`);
   const folders = [...(S.settings.bibleFolders || [])];
   const saveFolders = async list => { const r = await api('PUT', '/api/bible/folders', { folders: list }); toast(`번역본 ${r.versions.length}개를 읽었습니다`); await reload(); openSettings(); };
@@ -2622,11 +2622,11 @@ function bind() {
   $('#obsBtn').onclick = openOBS;
   $('#settingsBtn').onclick = openSettings;
   $('#quitBtn').onclick = async () => {
-    if (!confirm('예배송출 프로그램을 끌까요?\n(예배당 화면·프롬프터 창도 함께 닫히고, OBS 자막도 꺼집니다)')) return;
+    if (!confirm('라온예배송출 프로그램을 끌까요?\n(예배당 화면·프롬프터 창도 함께 닫히고, OBS 자막도 꺼집니다)')) return;
     stopped = true;
     await api('POST', '/api/quit');   // 서버가 모든 화면에 '종료'를 알림 → 예배당 화면·프롬프터 창이 스스로 닫힘
     closeOpenedWins();
-    document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;font-size:18px">예배송출을 종료했습니다. 이 창은 닫으셔도 됩니다.</div>';
+    document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;font-size:18px">라온예배송출을 종료했습니다. 이 창은 닫으셔도 됩니다.</div>';
     setTimeout(() => window.close(), 800);
   };
   $('#prev').onclick = () => goLive({ step: -1 });
@@ -2771,7 +2771,7 @@ function showUpdate(u) {
       const b = await fetch('/api/boot', { cache: 'no-store' }).then(r => r.json()).then(j => j.boot).catch(() => null);
       if (b && b !== boot0) { location.reload(); return; }
     }
-    msg.textContent = '다시 켜지지 않았습니다. 예배송출을 껐다가 다시 켜 주세요.';
+    msg.textContent = '다시 켜지지 않았습니다. 라온예배송출을 껐다가 다시 켜 주세요.';
   };
   if (!d.open) d.showModal();
 }
