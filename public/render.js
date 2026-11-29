@@ -763,19 +763,27 @@
       const y = el._snap.live.yt;
       el._player = new YT.Player(el.querySelector('.wc-yt-p'), {
         videoId: y.id, width: '100%', height: '100%',
-        playerVars: { autoplay: y.playing ? 1 : 0, mute: 1, start: Math.floor(ytTarget(el._snap)), controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 0, disablekb: 1 },
+        playerVars: { autoplay: y.playing ? 1 : 0, mute: 1, start: Math.floor(ytTarget(el._snap)), controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 0, disablekb: 1, cc_load_policy: 0 },   // cc_load_policy 0: 유튜브 자막(CC) 기본은 끔
         events: {
           onReady: () => {
             el._ready = true;
             const d = el._player.getDuration?.() || 0;
             if (d > 0) window.WC_report?.({ type: 'ytInfo', id: y.id, dur: d });
             ytApply(el);
+            ytNoCC(el._player);
           },
-          onStateChange: e => { if (e.data === 0) window.WC_report?.({ type: 'ytEnded', id: el._snap.live.yt?.id }); },
+          // 유튜브 자막(CC)·자동 생성 자막이 예배당 화면에 나오지 않게: 자막 기능이 불려 오면 바로 내림
+          // (유튜브는 보는 사람 설정이나 영상 설정으로 자막을 켜서 열기도 함 → cc_load_policy 만으로는 안 꺼짐)
+          onApiChange: () => ytNoCC(el._player),
+          onStateChange: e => { if (e.data === 1) ytNoCC(el._player); if (e.data === 0) window.WC_report?.({ type: 'ytEnded', id: el._snap.live.yt?.id }); },
           onError: e => ytFail(el, e.data),   // 2 주소 · 5 재생기 · 100 없음·비공개 · 101·150 퍼가기 막힘
         },
       });
     }).catch(() => {});
+  }
+  function ytNoCC(p) {
+    for (const m of ['captions', 'cc']) { try { p?.unloadModule?.(m); } catch {} }
+    try { p?.setOption?.('captions', 'track', {}); } catch {}
   }
   // 내 영상(파일): <video> 를 유튜브 플레이어와 같은 모양으로 감싸 같은 맞추기(ytApply)를 씀
   function fileSync(el) {

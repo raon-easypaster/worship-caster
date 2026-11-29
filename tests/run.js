@@ -1676,7 +1676,26 @@ async function main() {
     st = await api('GET', '/api/state'); ok(st.live.live.yt === null, '⏹ 끄기 안 됨');
     ok(await c.eval(`document.querySelector('#ytCtl').classList.contains('hidden')`), '끈 뒤에도 조작판이 보임');
   });
-  await check('▶ 영상 미리보기에 재생 시간 · 예배당 화면이 못 틀면 운영 화면에 ⚠ 알림 · 화면에서는 내림 · ▶ 다시 누르면 다시 시도', async () => {
+  await check('▶ 유튜브 영상: 예배당 화면에 유튜브 자막(CC·자동 생성 자막)이 나오지 않음', async () => {
+    await api('POST', '/api/live', { yt: null });
+    await c.go(BASE + '/output?nohint', 1200);
+    // 진짜 유튜브 대신 가짜 플레이어: 무엇으로 만들고, 자막 기능을 내리는지 기록
+    await c.eval(`(window.__yt = { vars: null, unload: [], ev: null }, window.YT = { Player: function (el, o) {
+      __yt.vars = o.playerVars; __yt.ev = o.events;
+      Object.assign(this, { unloadModule: m => __yt.unload.push(m), setOption() {}, getDuration: () => 60, getPlayerState: () => -1, getCurrentTime: () => 0,
+        playVideo() {}, pauseVideo() {}, seekTo() {}, mute() {}, unMute() {}, isMuted: () => true, setVolume() {}, destroy() {} });
+    } }, 1)`);
+    await api('POST', '/api/live', { yt: { open: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' } });
+    await sleep(1200);
+    const r = JSON.parse(await c.eval(`(() => { const e = __yt.ev; if (!e) return JSON.stringify({ none: true });
+      e.onReady?.(); const a = __yt.unload.length; __yt.unload = []; e.onApiChange?.(); const b = __yt.unload.length;
+      return JSON.stringify({ cc: __yt.vars?.cc_load_policy, ready: a, api: b, hasApi: typeof e.onApiChange }); })()`));
+    ok(!r.none, '예배당 화면이 유튜브 플레이어를 만들지 않음');
+    ok(r.cc === 0, '유튜브 자막을 기본으로 끄지 않음: ' + JSON.stringify(r));
+    ok(r.ready > 0 && r.hasApi === 'function' && r.api > 0, '자막 기능이 불려 와도 내리지 않음: ' + JSON.stringify(r));
+    await api('POST', '/api/live', { yt: null }); noErr();
+  });
+  await check('▶ 영상 미리보기에 재생 시간 ·예배당 화면이 못 틀면 운영 화면에 ⚠ 알림 · 화면에서는 내림 · ▶ 다시 누르면 다시 시도', async () => {
     const vid = (await api('GET', '/api/media')).find(m => /\.mp4$/i.test(m.url));
     await api('POST', '/api/live', { yt: { file: vid.url } });
     await api('POST', '/api/live', { yt: { playing: false } }); await api('POST', '/api/live', { yt: { seek: 65 } });
