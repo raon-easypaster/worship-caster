@@ -526,7 +526,7 @@ function connectWS() {
     if (m.type === 'data') reload().catch(() => {});
     if (m.type === 'focus') { window.focus(); toast('라온예배송출 운영 화면입니다'); }
     if (m.type === 'obs') { obsInfo = m; document.dispatchEvent(new Event('obsinfo')); }
-    if (m.type === 'undo') showUndo(m);
+    if (m.type === 'undo') api('GET', '/api/undo').then(showUndo).catch(() => {});
     if (m.type === 'obsws') { if (S?.settings) S.settings.obsWs = m; const el = document.getElementById('owState'); if (el) el.innerHTML = obsWsText(m); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');

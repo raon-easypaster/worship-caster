@@ -285,6 +285,7 @@
     'F 키 또는 더블클릭 = 전체화면': 'F key or double-click = full screen',
     '화면을 한 번 누르면 전체화면': 'Click the screen once for full screen',
     '↶ 되돌리기': '↶ Undo',
+    '모양(테마) 되돌리기는 운영 컴퓨터에서만 할 수 있습니다': 'Theme changes can only be undone on the operator computer',
     '되돌릴 것이 없습니다': 'Nothing to undo',
     '다시 할 것이 없습니다': 'Nothing to redo',
     '자료 복제': 'Duplicate item',

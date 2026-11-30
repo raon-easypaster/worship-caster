@@ -1721,7 +1721,13 @@ async function main() {
     const it = await api('POST', '/api/items', { type: 'song', title: '되돌리기 점검', slides: [{ text: '하나' }, { text: '둘' }] });
     const title = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id)?.title;
     try {
+      // 화면(예배당·OBS 등)으로 가는 알림에는 자료 제목을 싣지 않음 (운영 화면이 GET /api/undo 로 받음)
+      const WS = require('ws'); const got = [];
+      const sock = new WS(BASE.replace('http', 'ws') + '/ws'); sock.on('message', d => { try { const m = JSON.parse(d); if (m.type === 'undo') got.push(m); } catch {} });
+      await new Promise(r => sock.on('open', r));
       await api('PUT', '/api/items/' + it.id, { title: '바꾼 제목' });
+      await sleep(300); sock.close();
+      ok(got.length && got.every(m => !JSON.stringify(m).includes('되돌리기 점검') && !('undoLabel' in m)), '되돌리기 알림에 자료 제목이 실림: ' + JSON.stringify(got));
       let u = await api('GET', '/api/undo');
       ok(u.undo > 0 && /자료 고치기/.test(u.undoLabel), '고친 것이 되돌리기에 없음: ' + JSON.stringify(u));
       let r = await api('POST', '/api/undo');

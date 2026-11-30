@@ -299,30 +299,35 @@ app.use((req, res, next) => {
     const key = req.method + ' ' + req.path, top = undoStack.at(-1), now = Date.now();
     // 같은 자료를 잇달아 고치면(2초 안) 한 번으로 묶음 (글자 고치며 저장할 때 한 글자씩 되돌리지 않게)
     if (top && top.key === key && req.method === 'PUT' && now - top.at < 2000) top.at = now;
-    else undoStack.push({ key, at: now, label: undoLabel(req, title || (req.body && req.body.title) || ''), state: before });
+    // theme: 모양(테마)은 이 컴퓨터에서만 바꿀 수 있으므로 되돌리기·다시 하기도 이 컴퓨터에서만
+    else undoStack.push({ key, at: now, theme: /^\/api\/themes/.test(req.path), label: undoLabel(req, title || (req.body && req.body.title) || ''), state: before });
     if (undoStack.length > 50) undoStack.shift();
     redoStack.length = 0;
-    broadcast({ type: 'undo', ...undoInfo() });
+    broadcast({ type: 'undo' });   // 제목 등은 보내지 않음 — 운영 화면·웹 편집기가 GET /api/undo 로 받음
   });
   next();
 });
-function undoApply(json) {
+function undoApply(json, theme) {
   const s = JSON.parse(json);
   Object.assign(db, { items: s.items, services: s.services, currentServiceId: s.currentServiceId, style: s.style });
   if ('phrases' in s) db.phrases = s.phrases;
-  db.settings.themes = s.themes; db.settings.themeDefaults = s.themeDefaults;
-  changed(); pushLive(); broadcast({ type: 'undo', ...undoInfo() });
+  if (theme) { db.settings.themes = s.themes; db.settings.themeDefaults = s.themeDefaults; }   // 모양(테마)은 그 되돌리기일 때만 (설정에서 바꾼 기본 모양은 건드리지 않음)
+  changed(); pushLive(); broadcast({ type: 'undo' });
 }
 app.get('/api/undo', needAuth, (req, res) => res.json(undoInfo()));
 app.post('/api/undo', needAuth, (req, res) => {
-  const e = undoStack.pop(); if (!e) return res.status(400).json({ error: '되돌릴 것이 없습니다' });
-  redoStack.push({ label: e.label, state: undoState() });
-  undoApply(e.state); res.json({ ok: true, label: e.label, ...undoInfo() });
+  const e = undoStack.at(-1); if (!e) return res.status(400).json({ error: '되돌릴 것이 없습니다' });
+  if (e.theme && !isLocal(req)) return res.status(403).json({ error: '모양(테마) 되돌리기는 운영 컴퓨터에서만 할 수 있습니다' });
+  undoStack.pop();
+  redoStack.push({ label: e.label, theme: e.theme, state: undoState() });
+  undoApply(e.state, e.theme); res.json({ ok: true, label: e.label, ...undoInfo() });
 });
 app.post('/api/redo', needAuth, (req, res) => {
-  const e = redoStack.pop(); if (!e) return res.status(400).json({ error: '다시 할 것이 없습니다' });
-  undoStack.push({ key: 'redo', at: 0, label: e.label, state: undoState() });
-  undoApply(e.state); res.json({ ok: true, label: e.label, ...undoInfo() });
+  const e = redoStack.at(-1); if (!e) return res.status(400).json({ error: '다시 할 것이 없습니다' });
+  if (e.theme && !isLocal(req)) return res.status(403).json({ error: '모양(테마) 되돌리기는 운영 컴퓨터에서만 할 수 있습니다' });
+  redoStack.pop();
+  undoStack.push({ key: 'redo', at: 0, theme: e.theme, label: e.label, state: undoState() });
+  undoApply(e.state, e.theme); res.json({ ok: true, label: e.label, ...undoInfo() });
 });
 const upload = multer({ dest: path.join(store.DATA_DIR, 'tmp'), limits: { fileSize: 2 * 1024 * 1024 * 1024 } });
 // 브라우저는 파일 이름을 UTF-8 로 보내는데 multer 는 latin1 로 읽음 → 한글 이름이 깨지지 않게 되돌림
