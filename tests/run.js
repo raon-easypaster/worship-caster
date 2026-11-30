@@ -832,6 +832,19 @@ async function main() {
       ok(has('--start-fullscreen') && has('--window-position=1440,0') && has('--window-size=1920,1080'), '2번 모니터에 전체화면으로 띄우지 않음: ' + L.join(' '));
       ok(has(`--app=${BASE}/output?nohint&dw=1`), '예배당 화면 주소가 다름(안내 없이): ' + L.join(' '));
       ok(L.some(a => a === '--user-data-dir=' + path.join(DATA, 'display-window')) && has('--autoplay-policy=no-user-gesture-required'), '전용 프로필·소리 바로 재생이 아님: ' + L.join(' '));
+      // 모니터가 하나여도 창(흰 제목 줄)이 아니라 이 화면에 전체화면 전용 창
+      fs.rmSync(FAKE_LAUNCH, { force: true });
+      const one = JSON.parse(await c.eval(`(async () => {
+        const S1 = [{ left: 0, top: 0, width: 1440, height: 900, availLeft: 0, availTop: 25, availWidth: 1440, availHeight: 875, label: '노트북', isPrimary: true }];
+        const keep = { gsd: window.getScreenDetails, open: window.open }; let got = null;
+        window.getScreenDetails = async () => ({ screens: S1, currentScreen: S1[0] });
+        window.open = (u, n, f) => { got = { u, n, f }; return { close() {} }; };
+        try { await openOnScreen('/output'); return JSON.stringify({ got, dlg: !!dlg.open }); }
+        finally { window.getScreenDetails = keep.gsd; window.open = keep.open; }
+      })()`));
+      ok(!one.got && !one.dlg, '모니터 하나일 때 창으로 열었음(흰 제목 줄): ' + JSON.stringify(one));
+      const L1 = fs.existsSync(FAKE_LAUNCH) ? JSON.parse(fs.readFileSync(FAKE_LAUNCH, 'utf8')).args : [];
+      ok(L1.includes('--start-fullscreen') && L1.includes(`--app=${BASE}/output?nohint&dw=1`), '모니터 하나일 때 전체화면 전용 창이 아님: ' + L1.join(' '));
       // 전용 창으로 연 예배당 화면: 안내 문구 없음
       await c.go(BASE + '/output?nohint&dw=1', 1200);
       ok(await c.eval(`!document.getElementById('hint')`), '전용 창 예배당 화면에 안내 문구가 나옴');
@@ -1703,6 +1716,37 @@ async function main() {
     await c.eval(`(document.querySelector('#ytStop').click(), 1)`); await sleep(600);
     st = await api('GET', '/api/state'); ok(st.live.live.yt === null, '⏹ 끄기 안 됨');
     ok(await c.eval(`document.querySelector('#ytCtl').classList.contains('hidden')`), '끈 뒤에도 조작판이 보임');
+  });
+  await check('↶ 되돌리기·↷ 다시 하기: 자료 고치기·지우기를 되돌림 · 운영 화면 ⌘Z · 다시 하기 · 2초 안의 잇단 고치기는 한 번으로 · 송출은 되돌리기에 안 쌓임', async () => {
+    const it = await api('POST', '/api/items', { type: 'song', title: '되돌리기 점검', slides: [{ text: '하나' }, { text: '둘' }] });
+    const title = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id)?.title;
+    try {
+      await api('PUT', '/api/items/' + it.id, { title: '바꾼 제목' });
+      let u = await api('GET', '/api/undo');
+      ok(u.undo > 0 && /자료 고치기/.test(u.undoLabel), '고친 것이 되돌리기에 없음: ' + JSON.stringify(u));
+      let r = await api('POST', '/api/undo');
+      ok(r.ok && await title() === '되돌리기 점검', '되돌리기가 안 됨: ' + await title());
+      r = await api('POST', '/api/redo');
+      ok(r.ok && await title() === '바꾼 제목', '다시 하기가 안 됨: ' + await title());
+      // 지우기 → 운영 화면에서 ⌘Z
+      await api('DELETE', '/api/items/' + it.id);
+      ok(await title() === undefined, '지우기가 안 됨');
+      await openControl();
+      ok(await c.eval(`!!document.querySelector('#undoBtn') && !document.querySelector('#undoBtn').disabled`), '↶ 되돌리기 단추가 없거나 꺼져 있음');
+      await c.eval(`(document.activeElement && document.activeElement.blur && document.activeElement.blur(), dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, bubbles: true })), 1)`);
+      for (let i = 0; i < 15 && await title() === undefined; i++) await sleep(200);
+      ok(await title() === '바꾼 제목', '⌘Z 로 지운 자료가 돌아오지 않음');
+      // 송출은 되돌리기에 안 쌓임
+      const n0 = (await api('GET', '/api/undo')).undo;
+      await api('POST', '/api/live', { itemId: it.id, index: 1 });
+      ok((await api('GET', '/api/undo')).undo === n0, '송출이 되돌리기에 쌓임');
+      // 2초 안에 같은 자료를 잇달아 고치면 한 번
+      await api('PUT', '/api/items/' + it.id, { title: '가' }); await api('PUT', '/api/items/' + it.id, { title: '가나' });
+      ok((await api('GET', '/api/undo')).undo === n0 + 1, '잇단 고치기가 여러 번으로 쌓임');
+      await api('POST', '/api/undo');
+      ok(await title() === '바꾼 제목', '잇단 고치기를 한 번에 되돌리지 못함: ' + await title());
+    } finally { await api('DELETE', '/api/items/' + it.id, undefined, { allowFail: true }); }
+    noErr();
   });
   await check('🔄 OBS 자막 새로고침: 화면 파일은 캐시에 안 남김 · 단추를 누르면 방송 자막 화면이 새로고침 · OBS WebSocket 을 켜면 연결될 때마다 이 프로그램 자막 소스만 캐시 없이 새로고침 · 틀린 비밀번호 안내 · 비밀번호는 화면에 안 보냄', async () => {
     for (const u of ['/overlay', '/output', '/render.js', '/render.css', '/app.js']) {

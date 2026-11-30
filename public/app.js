@@ -526,6 +526,7 @@ function connectWS() {
     if (m.type === 'data') reload().catch(() => {});
     if (m.type === 'focus') { window.focus(); toast('라온예배송출 운영 화면입니다'); }
     if (m.type === 'obs') { obsInfo = m; document.dispatchEvent(new Event('obsinfo')); }
+    if (m.type === 'undo') showUndo(m);
     if (m.type === 'obsws') { if (S?.settings) S.settings.obsWs = m; const el = document.getElementById('owState'); if (el) el.innerHTML = obsWsText(m); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');
@@ -1642,6 +1643,17 @@ function openOBS() {
   D.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
 }
 
+// ↶ 되돌리기 · ↷ 다시 하기
+function showUndo(u) {
+  const b = $('#undoBtn'), r = $('#redoBtn'); if (!b || !u) return;
+  b.disabled = !u.undo; b.title = u.undo ? `되돌리기: ${u.undoLabel} (⌘Z)` : '되돌릴 것이 없습니다';
+  r.disabled = !u.redo; r.title = u.redo ? `다시 하기: ${u.redoLabel} (⌘⇧Z)` : '다시 할 것이 없습니다';
+}
+async function doUndo(redo) {
+  try { const r = await api('POST', redo ? '/api/redo' : '/api/undo'); showUndo(r); toast((redo ? '↷ 다시 했습니다: ' : '↶ 되돌렸습니다: ') + r.label); }
+  catch (e) { toast(e.message || (redo ? '다시 할 것이 없습니다' : '되돌릴 것이 없습니다')); }
+}
+
 // OBS WebSocket 상태 한 줄
 function obsWsText(w) {
   if (!w || !w.on) return `<span class="muted">${'꺼짐'}</span>`;
@@ -2199,11 +2211,18 @@ function closeOpenedWins() { openedWins.forEach(w => { try { w.close(); } catch 
 async function openOnScreen(url) {
   const name = url === '/output' ? '📺 예배당 화면' : '🎤 프롬프터';
   // 예배당 화면은 안내 문구 없이 (?nohint)
-  const plain = () => track(window.open(url === '/output' ? '/output?nohint' : url, url, 'width=1280,height=720'));
+  const plainWin = () => track(window.open(url === '/output' ? '/output?nohint' : url, url, 'width=1280,height=720'));
+  // 📺 예배당 화면은 모니터가 하나여도(창 관리 권한이 없어도) 이 화면에 처음부터 전체화면 전용 창 — 제목 줄(흰 줄)·안내 없음
+  const here = () => ({ x: screen.availLeft || 0, y: screen.availTop || 0, w: screen.width, h: screen.height });
+  const fullAt = async b => (await api('POST', '/api/display/open', b).catch(() => null))?.ok;
+  const plain = async () => {
+    if (url === '/output' && await fullAt(here())) return toast(`${name}을 전체화면으로 열었습니다 (풀기: 맥 ⌃⌘F · 윈도우 F11)`);
+    return plainWin();
+  };
   if (!('getScreenDetails' in window)) return plain();
   let det;
   try { det = await window.getScreenDetails(); } catch {
-    toast('창 관리 권한이 없어 기본 창으로 엽니다 (주소창 왼쪽 자물쇠 → 창 관리 허용)');
+    if (url !== '/output') toast('창 관리 권한이 없어 기본 창으로 엽니다 (주소창 왼쪽 자물쇠 → 창 관리 허용)');
     return plain();
   }
   const screens = det.screens;
@@ -2232,15 +2251,14 @@ async function openOnScreen(url) {
     <div class="dlg-foot"><button class="btn" id="scrPlain">그냥 창으로 열기</button><button class="btn" data-x>취소</button></div>`);
   const body = $('#dlgBody');
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
-  body.querySelector('#scrPlain').onclick = () => { closeDlg(); plain(); };
+  body.querySelector('#scrPlain').onclick = () => { closeDlg(); plainWin(); };
   body.querySelectorAll('[data-scr]').forEach(b => b.onclick = async () => {
     const s = screens[+b.dataset.scr];
     try { localStorage.setItem(key, id(s)); } catch {}
     closeDlg();
     // 📺 예배당 화면: 라온예배송출이 그 모니터에 '전체화면으로 시작하는' 전용 창을 띄움 → 누르거나 F 키 없이 바로 꽉 찬 화면, 안내 문구 없음
     if (url === '/output') {
-      const r = await api('POST', '/api/display/open', { x: s.left, y: s.top, w: s.width, h: s.height }).catch(() => null);
-      if (r?.ok) return toast(`${name}을 ${+b.dataset.scr + 1}번 모니터에 전체화면으로 열었습니다`);
+      if (await fullAt({ x: s.left, y: s.top, w: s.width, h: s.height })) return toast(`${name}을 ${+b.dataset.scr + 1}번 모니터에 전체화면으로 열었습니다`);
     }
     // 처음부터 전체화면: 크롬·엣지가 '창 관리' 권한으로 전체화면 창 열기를 지원하면 바로 전체화면 (지원하지 않으면 이 낱말은 무시됨)
     // → 안 되면 새 창에 '한 번 누르면 전체화면' 안내가 크게 뜨고, 아무 곳이나 한 번 누르면 전체화면 (?fs=1)
@@ -2655,6 +2673,10 @@ function bind() {
   };
   initSplits();
   $('#addBlank').onclick = () => addBlankSlide().catch(e => toast(e.message));
+  // ↶ 되돌리기 · ↷ 다시 하기 (⌘Z · ⌘⇧Z, 윈도우 Ctrl+Z · Ctrl+Y)
+  $('#undoBtn').onclick = () => doUndo(false);
+  $('#redoBtn').onclick = () => doUndo(true);
+  api('GET', '/api/undo').then(showUndo).catch(() => {});
   $('#styleBtn').onclick = () => openStyle();   // 클릭 정보가 '고치던 스타일'로 넘어가지 않게
   $('#mediaBtn').onclick = () => openMediaPicker(null, null);
   if (IS_EDITOR) return;
@@ -2695,6 +2717,8 @@ function bind() {
     if (dlg.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     const k = e.key;
     if ((e.metaKey || e.ctrlKey) && /^[a-z]$/i.test(k)) {   // ⌘C · ⌘V: 예배 순서 항목 복사·붙여넣기 (⌘ 를 누른 채로는 B·C·L 같은 한 글자 단축키가 눌리지 않게)
+      if (e.code === 'KeyZ' || k === 'z' || k === 'Z') { e.preventDefault(); doUndo(e.shiftKey); return; }   // ⌘Z 되돌리기 · ⌘⇧Z 다시 하기
+      if ((e.code === 'KeyY' || k === 'y' || k === 'Y') && e.ctrlKey) { e.preventDefault(); doUndo(true); return; }   // 윈도우 Ctrl+Y 다시 하기
       if (String(window.getSelection?.() || '')) return;   // 글자를 고른 채면 보통 복사
       const inSvc = id => !!service()?.itemIds.includes(id);
       if ((k === 'c' || k === 'C') && selId && inSvc(selId)) { e.preventDefault(); clipId = selId; toast(`'${item(selId)?.title}' 복사 — ⌘V(Ctrl+V)로 붙여넣기`); }

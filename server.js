@@ -269,6 +269,61 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '20mb' }));
+
+// ── ↶ 되돌리기 · ↷ 다시 하기 ──────────────────────────────
+// 자료·예배 순서·자막 스타일·문구·모양(테마)을 바꾸는 요청마다 바꾸기 전 모습을 기억해 두고(최근 50번), ⌘Z 로 되돌림
+// (송출 단추·미디어 파일·설정은 되돌리지 않음. 지운 사진·영상 파일은 되살리지 못함). 프로그램을 끄면 기억도 지워짐
+const UNDO_RE = /^\/api\/(items|services|style|phrases|themes|templates)(\/|$)/;
+const undoStack = [], redoStack = [];
+const undoState = () => JSON.stringify({ items: db.items, services: db.services, currentServiceId: db.currentServiceId, style: db.style, phrases: db.phrases,
+  themes: db.settings.themes, themeDefaults: db.settings.themeDefaults });
+function undoLabel(req, title) {
+  const p = req.path, m = req.method, t = title ? ` '${title}'` : '';
+  if (/^\/api\/items\/[^/]+\/copy$/.test(p)) return '자료 복제' + t;
+  if (/^\/api\/items\/delete$/.test(p)) return '자료 지우기';
+  if (/^\/api\/items/.test(p)) return (m === 'DELETE' ? '자료 지우기' : m === 'POST' ? '자료 만들기' : '자료 고치기') + t;
+  if (/^\/api\/services/.test(p)) return m === 'DELETE' ? '예배 순서 지우기' : m === 'POST' ? '예배 순서 만들기' : '예배 순서 고치기';
+  if (/^\/api\/style/.test(p)) return '자막 스타일';
+  if (/^\/api\/phrases/.test(p)) return '문구';
+  if (/^\/api\/themes/.test(p)) return '모양(테마)';
+  return '자료 바꾸기';
+}
+const undoInfo = () => ({ undo: undoStack.length, redo: redoStack.length, undoLabel: undoStack.at(-1)?.label || '', redoLabel: redoStack.at(-1)?.label || '' });
+app.use((req, res, next) => {
+  if (req.method === 'GET' || !UNDO_RE.test(req.path)) return next();
+  const before = undoState();
+  const id = (req.path.match(/^\/api\/items\/([a-f0-9]{6,})/) || [])[1];
+  const title = id ? db.items.find(i => i.id === id)?.title : '';
+  res.on('finish', () => {
+    if (res.statusCode >= 400 || undoState() === before) return;
+    const key = req.method + ' ' + req.path, top = undoStack.at(-1), now = Date.now();
+    // 같은 자료를 잇달아 고치면(2초 안) 한 번으로 묶음 (글자 고치며 저장할 때 한 글자씩 되돌리지 않게)
+    if (top && top.key === key && req.method === 'PUT' && now - top.at < 2000) top.at = now;
+    else undoStack.push({ key, at: now, label: undoLabel(req, title || (req.body && req.body.title) || ''), state: before });
+    if (undoStack.length > 50) undoStack.shift();
+    redoStack.length = 0;
+    broadcast({ type: 'undo', ...undoInfo() });
+  });
+  next();
+});
+function undoApply(json) {
+  const s = JSON.parse(json);
+  Object.assign(db, { items: s.items, services: s.services, currentServiceId: s.currentServiceId, style: s.style });
+  if ('phrases' in s) db.phrases = s.phrases;
+  db.settings.themes = s.themes; db.settings.themeDefaults = s.themeDefaults;
+  changed(); pushLive(); broadcast({ type: 'undo', ...undoInfo() });
+}
+app.get('/api/undo', needAuth, (req, res) => res.json(undoInfo()));
+app.post('/api/undo', needAuth, (req, res) => {
+  const e = undoStack.pop(); if (!e) return res.status(400).json({ error: '되돌릴 것이 없습니다' });
+  redoStack.push({ label: e.label, state: undoState() });
+  undoApply(e.state); res.json({ ok: true, label: e.label, ...undoInfo() });
+});
+app.post('/api/redo', needAuth, (req, res) => {
+  const e = redoStack.pop(); if (!e) return res.status(400).json({ error: '다시 할 것이 없습니다' });
+  undoStack.push({ key: 'redo', at: 0, label: e.label, state: undoState() });
+  undoApply(e.state); res.json({ ok: true, label: e.label, ...undoInfo() });
+});
 const upload = multer({ dest: path.join(store.DATA_DIR, 'tmp'), limits: { fileSize: 2 * 1024 * 1024 * 1024 } });
 // 브라우저는 파일 이름을 UTF-8 로 보내는데 multer 는 latin1 로 읽음 → 한글 이름이 깨지지 않게 되돌림
 const fname = f => { const n = f?.originalname || ''; try { const u = Buffer.from(n, 'latin1').toString('utf8'); return (u.includes('\ufffd') ? n : u).normalize('NFC'); } catch { return n; } };
