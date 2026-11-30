@@ -159,3 +159,30 @@
 /* 📹 OBS 화면(가상 카메라)을 예배당 화면에 */
 .wc-cam-v { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
 .wc-cam-ph { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(135deg, #1d2633, #2b3a4f); color: #cfd8e6; font: 600 7cqh/1.2 sans-serif; }
+
+/* 📜 성경 말씀 두루마리: 양쪽 나무 막대에 감긴 종이를 펼친 모양 (글자는 진한 먹색) */
+.wc-scrollwrap { position: absolute; inset: 4cqh 3.5cqw; display: flex; }
+.wc-scroll { position: relative; flex: 1; display: flex; align-items: stretch; filter: drop-shadow(0 1.2cqh 2.2cqh rgba(0,0,0,.55)); }
+.wc-paper { flex: 1; margin: 2.6cqh -.6cqh; padding: 5cqh 6.5cqw; display: flex; flex-direction: column; overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(92,55,18,.55), rgba(92,55,18,0) 7%, rgba(92,55,18,0) 93%, rgba(92,55,18,.55)),
+    linear-gradient(180deg, rgba(120,80,30,.28), rgba(120,80,30,0) 9%, rgba(120,80,30,0) 91%, rgba(120,80,30,.28)),
+    repeating-linear-gradient(0deg, rgba(150,110,50,.05) 0 .35cqh, rgba(255,255,255,0) .35cqh .9cqh),
+    radial-gradient(ellipse at 50% 45%, #fbf2d9 0%, #f3e2b9 55%, #e4c890 100%); }
+.wc-paper .wc-text-main { color: #3a2410; text-shadow: none; -webkit-text-stroke: 0; }
+.wc-paper .wc-ref { color: #8a2f12; text-shadow: none; }
+.wc-rod { position: relative; z-index: 1; flex: none; width: 4.4cqh; border-radius: 2.2cqh;
+  background: linear-gradient(90deg, #4a2a0e, #8f5a24 28%, #d9a25c 50%, #8f5a24 72%, #3d220b); }
+.wc-rod::before, .wc-rod::after { content: ''; position: absolute; left: 50%; width: 3.4cqh; height: 3.4cqh; transform: translateX(-50%); border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f6d08c, #a8692b 55%, #5a3412 100%); }
+.wc-rod::before { top: -1.6cqh; } .wc-rod::after { bottom: -1.6cqh; }
+.wc-ov-scroll { border-radius: .4cqh; color: #3a2410; overflow: visible;
+  background:
+    linear-gradient(90deg, rgba(92,55,18,.5), rgba(92,55,18,0) 5%, rgba(92,55,18,0) 95%, rgba(92,55,18,.5)),
+    radial-gradient(ellipse at 50% 45%, #fbf2d9 0%, #f1deb2 60%, #e2c58c 100%);
+  box-shadow: 0 .8cqh 1.8cqh rgba(0,0,0,.45); }
+.wc-ov-scroll::before, .wc-ov-scroll::after { content: ''; position: absolute; top: -1.2cqh; bottom: -1.2cqh; width: 2.6cqh; border-radius: 1.3cqh;
+  background: linear-gradient(90deg, #4a2a0e, #8f5a24 28%, #d9a25c 50%, #8f5a24 72%, #3d220b); box-shadow: 0 .6cqh 1.2cqh rgba(0,0,0,.4); }
+.wc-ov-scroll::before { left: -1.3cqh; } .wc-ov-scroll::after { right: -1.3cqh; }
+.wc-ov-scroll .wc-ov-text { color: #3a2410; text-shadow: none; }
+.wc-ov-scroll .wc-ov-title { color: #8a2f12; }

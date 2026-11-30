@@ -293,7 +293,9 @@ app.get('/slides/:id([a-f0-9]{12}).html', (req, res) => {
   res.send(html);
 });
 app.get('/remote', (req, res) => res.sendFile(path.join(__dirname, 'public', 'remote.html')));
-for (const p of ['output', 'overlay', 'stage']) app.get('/' + p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'display.html')));
+// 화면 페이지·코드는 캐시에 남기지 않음: OBS 브라우저 소스가 옛 화면을 붙잡아 멈춰 보이지 않게 (no-store)
+const NO_STORE = { cacheControl: false, headers: { 'Cache-Control': 'no-store' } };
+for (const p of ['output', 'overlay', 'stage']) app.get('/' + p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'display.html'), NO_STORE));
 app.use('/media', express.static(MEDIA_DIR, {
   maxAge: '1h',
   setHeaders: res => {
@@ -316,7 +318,7 @@ app.get('/fonts-mine.css', (req, res) => {
   res.type('text/css').set('Cache-Control', 'no-cache')
     .send(myFonts().map(f => `@font-face { font-family: '${f.family}'; src: url('/myfonts/${encodeURIComponent(f.file)}'); font-display: swap; }`).join('\n'));
 });
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, p) => { if (/\.(html|js|css)$/.test(p)) res.setHeader('Cache-Control', 'no-store'); } }));
 
 const loginFails = new Map(); // ip -> { n, until }
 app.post('/api/login', (req, res) => {
@@ -348,7 +350,7 @@ app.get('/api/me', (req, res) => res.json({ authed: authed(req), local: isLocal(
 app.get('/api/state', needAuth, (req, res) => {
   res.json({
     items: db.items, services: db.services, currentServiceId: db.currentServiceId, phrases: db.phrases, props: db.props, canControl: canControl(req),
-    style: db.style, settings: isLocal(req) ? db.settings : { logo: db.settings.logo, titleLogo: db.settings.titleLogo || '', themes: db.settings.themes || {}, themeDefaults: db.settings.themeDefaults || {}, fonts: myFonts() },
+    style: db.style, settings: isLocal(req) ? { ...db.settings, obsWs: obsWsPublic() } : { logo: db.settings.logo, titleLogo: db.settings.titleLogo || '', themes: db.settings.themes || {}, themeDefaults: db.settings.themeDefaults || {}, fonts: myFonts() },
     bibleVersions: bible.versionNames(), bibleDefault: bible.defaultVersion(), lan: lanAddresses(), host: hostName(), hymnCount: hymns.count(), readingCount: readings.count(), port: PORT, live: snapshot(),
     recovered: isLocal(req) ? store.recoveredInfo() : null,   // 자료 파일이 깨져 보관본으로 되살렸으면 알림
   });
@@ -535,7 +537,7 @@ const STYLE_RULES = {
   color: 'color', stroke: 'color', bg: 'color', box: 'color',
   size: [1, 30], strokeWidth: [0, 10], lineHeight: [0.8, 3], boxOpacity: [0, 1],
   align: ['left', 'center', 'right'], valign: ['top', 'middle', 'bottom'], position: ['top', 'middle', 'bottom'], aspect: ['16:9', '4:3'],
-  bold: 'bool', shadow: 'bool', showTitle: 'bool', font: 'font', motionOn: 'bool',
+  bold: 'bool', shadow: 'bool', showTitle: 'bool', font: 'font', motionOn: 'bool', scroll: 'bool',
   motion: ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'video'], motionVideo: 'media',
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
@@ -1034,9 +1036,97 @@ app.put('/api/window', needLocal, (req, res) => {
   store.save(); res.json({ ok: true });
 });
 
+// ── OBS WebSocket: OBS에 '방송 자막 새로고침' 신호 (OBS가 먼저 켜져 자막이 멈춰 있을 때·옛 화면이 캐시에 남았을 때) ──
+// OBS 도구 → WebSocket 서버 설정에서 켜고, 비밀번호를 🎥 OBS 자막 주소 창에 넣으면
+// OBS와 연결될 때마다(OBS를 켤 때·라온예배송출을 켤 때) 이 프로그램의 자막 브라우저 소스만 캐시 없이 새로고침
+const obsws = require('./lib/obsws');
+let obsWsState = { connected: false };
+function obsWsCfg() { const c = db.settings.obsWs || {}; return c.on ? { port: c.port || 4455, password: c.pw || '' } : null; }
+function obsWsPublic() {
+  const c = db.settings.obsWs || {};
+  return { on: !!c.on, port: c.port || 4455, hasPw: !!c.pw, connected: !!obsWsState.connected, error: obsWsState.error || '', refreshed: obsWsState.refreshed || [], at: obsWsState.at || 0 };
+}
+const obsWatch = obsws.watch(obsWsCfg, PORT, st => {
+  obsWsState = { ...obsWsState, ...st, ...(st.connected ? { error: '' } : {}) };
+  if (st.refreshed?.length) console.log('OBS 방송 자막 새로고침:', st.refreshed.join(', '));
+  for (const c of controls) sendTo(c, { type: 'obsws', ...obsWsPublic() });
+});
+app.get('/api/obsws', needLocal, (req, res) => res.json(obsWsPublic()));
+app.put('/api/obsws', needLocal, (req, res) => {
+  const b = req.body || {}, c = { ...(db.settings.obsWs || {}) };
+  if ('on' in b) c.on = !!b.on;
+  if (b.port != null) { const p = parseInt(b.port, 10); if (!(p > 0 && p < 65536)) return res.status(400).json({ error: '포트 번호가 이상합니다 (보통 4455)' }); c.port = p; }
+  if (typeof b.pw === 'string') c.pw = b.pw.slice(0, 200);
+  db.settings.obsWs = c; changed();
+  obsWsState = { connected: false }; obsWatch.restart();
+  res.json(obsWsPublic());
+});
+// 🔄 OBS 자막 새로고침: 열려 있는 방송 자막 화면에 새로고침 신호 + (OBS WebSocket 을 켰으면) OBS에 캐시 없이 새로고침
+app.post('/api/obs/refresh', needLocal, async (req, res) => {
+  broadcast({ type: 'reload', mode: 'overlay' });
+  let obs = null;
+  const cfg = obsWsCfg();
+  if (cfg) {
+    try {
+      let refreshed;
+      if (obsWatch.connected) refreshed = await obsWatch.refreshNow();
+      else { const c = await obsws.connect(cfg); try { refreshed = await obsws.refreshWith(c, PORT); } finally { c.close(); } }
+      obs = { ok: true, refreshed };
+    } catch (e) { obs = { ok: false, error: e.message }; }
+  }
+  res.json({ ok: true, obs });
+});
+
+// ── 📺 예배당 화면 전용 창: 고른 모니터에 처음부터 전체화면 (누르거나 F 키를 누를 필요 없음, 안내 문구 없음) ──
+// 브라우저는 웹 페이지가 스스로 전체화면이 되는 것을 막으므로, 크롬(맥)·엣지(윈도우)를 '전체화면으로 시작'하게 따로 띄움
+// - 예배당 화면 전용 프로필(자료 폴더/display-window)을 써서 늘 새로 시작 → 시작 설정(전체화면·위치)이 지켜짐
+// - 소리 있는 영상(유튜브 등)도 누르지 않고 바로 소리가 나게 (autoplay-policy)
+// - 다시 열면 앞의 예배당 화면 전용 창을 닫고 새로 엶. ⏻ 종료 때도 닫음
+const DISPLAY_PROFILE = path.join(store.DATA_DIR, 'display-window');
+const CHROME_MAC = '/Applications/Google Chrome.app';
+function displayBrowser() {
+  if (process.env.WC_FAKE_LAUNCH) return 'fake';
+  if (process.platform === 'darwin') return fs.existsSync(CHROME_MAC) ? 'chrome' : null;
+  if (process.platform === 'win32') return 'edge';
+  return null;
+}
+function displayArgs(b) {
+  const i = v => Math.round(Number(v)) || 0;
+  return [`--user-data-dir=${DISPLAY_PROFILE}`, '--no-first-run', '--no-default-browser-check', '--disable-session-crashed-bubble', '--hide-crash-restore-bubble',
+    '--disable-features=Translate,TranslateUI', '--autoplay-policy=no-user-gesture-required',
+    `--window-position=${i(b.x)},${i(b.y)}`, `--window-size=${Math.max(320, i(b.w))},${Math.max(240, i(b.h))}`, '--start-fullscreen',
+    `--app=http://localhost:${PORT}/output?nohint&dw=1`];
+}
+function closeDisplayWindow(then) {
+  const { exec } = require('child_process');
+  const kind = displayBrowser();
+  if (kind === 'chrome') exec(`pkill -f -- ${JSON.stringify('--user-data-dir=' + DISPLAY_PROFILE)}`, () => then && setTimeout(then, 600));
+  else if (kind === 'edge') {
+    const ps = `Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*display-window*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+    exec(`powershell -NoProfile -Command "${ps}"`, () => then && setTimeout(then, 600));
+  } else if (then) then();
+}
+app.post('/api/display/open', needLocal, (req, res) => {
+  const kind = displayBrowser();
+  if (!kind) return res.json({ ok: false, reason: 'no-browser' });   // 크롬이 없으면 운영 화면이 예전처럼 창으로 엶
+  const args = displayArgs(req.body || {});
+  if (kind === 'fake') {   // 자동 점검: 실제로 띄우지 않고 띄울 명령만 남김
+    fs.writeFileSync(process.env.WC_FAKE_LAUNCH, JSON.stringify({ args, at: Date.now() }));
+    return res.json({ ok: true, browser: kind });
+  }
+  fs.mkdirSync(DISPLAY_PROFILE, { recursive: true });
+  const { execFile, exec } = require('child_process');
+  closeDisplayWindow(() => {
+    if (kind === 'chrome') execFile('open', ['-na', 'Google Chrome', '--args', ...args], err => err && console.log('예배당 화면 창을 열지 못했습니다:', err.message));
+    else exec(`start "" msedge ${args.map(a => `"${a}"`).join(' ')}`, { shell: 'cmd.exe' }, err => err && console.log('예배당 화면 창을 열지 못했습니다:', err.message));
+  });
+  res.json({ ok: true, browser: kind });
+});
+
 app.post('/api/quit', needLocal, (req, res) => {
   res.json({ ok: true });
   broadcast({ type: 'quit' });
+  if (displayBrowser() !== 'fake') closeDisplayWindow();   // 예배당 화면 전용 창도 닫음
   setTimeout(() => process.exit(0), 300);
 });
 

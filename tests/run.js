@@ -12,6 +12,7 @@ const ROOT = path.join(__dirname, '..');
 const PORT = 5390 + Math.floor(Math.random() * 9);
 const BASE = `http://localhost:${PORT}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-test-'));
+const FAKE_LAUNCH = path.join(os.tmpdir(), `wc-test-launch-${process.pid}.json`);   // 예배당 화면 전용 창: 실제로 띄우지 않고 띄울 명령만 여기에
 const results = [];
 let srv, chrome;
 
@@ -53,7 +54,7 @@ const TEST_PDF = path.join(DATA, '..', path.basename(DATA) + '-ppt.pdf');
 async function main() {
   console.log(`\n라온예배송출 자동 점검 — 시험 서버 ${BASE}, 시험 자료 ${DATA}\n`);
   fs.writeFileSync(TEST_PDF, makePdf(2));   // 실제 리브레오피스·키노트·파워포인트는 켜지 않음
-  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF }, stdio: ['ignore', 'pipe', 'pipe'] });
+  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF, WC_FAKE_LAUNCH: FAKE_LAUNCH }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => (log += d)); srv.stderr.on('data', d => (log += d));
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/me'); break; } catch { await sleep(200); } }
 
@@ -804,7 +805,7 @@ async function main() {
     await api('POST', '/api/media/delete', { names: up.map(u => u.split('/').pop()) });
     noErr();
   });
-  await check('📺 예배당 화면 열기: 모니터를 고르면 처음부터 전체화면(fullscreen 창) · 안 되면 TV에 "한 번 누르면 전체화면" 안내 → 한 번 누르면 전체화면 · OBS 화면에는 안내 없음', async () => {
+  await check('📺 예배당 화면 열기: 모니터를 고르면 그 모니터에 처음부터 전체화면 전용 창(누르기·F 키·안내 없음, 소리 바로) · 프롬프터는 전체화면 창 · /output?fs=1 로 열면 "한 번 누르면 전체화면" · OBS 화면에는 안내 없음', async () => {
     c.errors.splice(0);
     try {
       // 운영 화면: 모니터 두 대인 척 → 2번 모니터 고르기 → 전체화면 창으로 열기
@@ -822,8 +823,35 @@ async function main() {
           return JSON.stringify({ got, note });
         } finally { window.getScreenDetails = keep.gsd; window.open = keep.open; }
       })()`));
-      ok(r.got && r.got.u === '/output?fs=1' && /(^|,)fullscreen(,|$)/.test(r.got.f) && /left=1440/.test(r.got.f), '전체화면 창으로 열지 않음: ' + JSON.stringify(r.got));
-      ok(/한 번 누르세요/.test(r.note), '모니터 고르기 창에 안내가 없음');
+      // 예배당 화면은 창을 직접 열지 않고, 라온예배송출이 그 모니터에 '전체화면으로 시작하는' 전용 창을 띄움 (점검에서는 띄울 명령만 남김)
+      ok(!r.got, '예배당 화면을 브라우저 창(window.open)으로 열었음: ' + JSON.stringify(r.got));
+      ok(/처음부터 전체화면/.test(r.note), '모니터 고르기 창 안내가 다름: ' + r.note);
+      await sleep(300);
+      const L = JSON.parse(fs.readFileSync(FAKE_LAUNCH, 'utf8')).args;
+      const has = x => L.includes(x);
+      ok(has('--start-fullscreen') && has('--window-position=1440,0') && has('--window-size=1920,1080'), '2번 모니터에 전체화면으로 띄우지 않음: ' + L.join(' '));
+      ok(has(`--app=${BASE}/output?nohint&dw=1`), '예배당 화면 주소가 다름(안내 없이): ' + L.join(' '));
+      ok(L.some(a => a === '--user-data-dir=' + path.join(DATA, 'display-window')) && has('--autoplay-policy=no-user-gesture-required'), '전용 프로필·소리 바로 재생이 아님: ' + L.join(' '));
+      // 전용 창으로 연 예배당 화면: 안내 문구 없음
+      await c.go(BASE + '/output?nohint&dw=1', 1200);
+      ok(await c.eval(`!document.getElementById('hint')`), '전용 창 예배당 화면에 안내 문구가 나옴');
+      // 프롬프터는 예전처럼 전체화면 창으로
+      await c.go(BASE + '/control', 2000); await c.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);
+      const r2 = JSON.parse(await c.eval(`(async () => {
+        const S2 = [{ left: 0, top: 0, width: 1440, height: 900, availLeft: 0, availTop: 25, availWidth: 1440, availHeight: 875, label: '노트북', isPrimary: true },
+                    { left: 1440, top: 0, width: 1920, height: 1080, availLeft: 1440, availTop: 0, availWidth: 1920, availHeight: 1080, label: 'TV', isPrimary: false }];
+        const keep = { gsd: window.getScreenDetails, open: window.open }; let got = null;
+        window.getScreenDetails = async () => ({ screens: S2, currentScreen: S2[0] });
+        window.open = (u, n, f) => { got = { u, n, f }; return { moveTo() {}, resizeTo() {}, focus() {}, close() {} }; };
+        try {
+          await openOnScreen('/stage');
+          for (let i = 0; i < 20 && !document.querySelector('#dlgBody [data-scr="1"]'); i++) await new Promise(r => setTimeout(r, 100));
+          document.querySelector('#dlgBody button.scr-btn[data-scr="1"]').click();
+          await new Promise(r => setTimeout(r, 300));
+          return JSON.stringify({ got });
+        } finally { window.getScreenDetails = keep.gsd; window.open = keep.open; }
+      })()`));
+      ok(r2.got && r2.got.u === '/stage?fs=1' && /(^|,)fullscreen(,|$)/.test(r2.got.f) && /left=1440/.test(r2.got.f), '프롬프터를 전체화면 창으로 열지 않음: ' + JSON.stringify(r2.got));
       // 예배당 화면(?fs=1): 큰 안내 → 한 번 누르면 전체화면
       await c.go(BASE + '/output?fs=1', 1500);
       const d = JSON.parse(await c.eval(`(() => { let asked = 0; document.documentElement.requestFullscreen = () => { asked++; return Promise.resolve(); };
@@ -1588,8 +1616,8 @@ async function main() {
     const s = await api('POST', '/api/services', { name: '시간 점검 예배', template: 'wednesday' });
     ok(s.time === '19:30', '수요 예배 템플릿 기본 시각이 아님: ' + s.time);
     await openControl();
-    await c.eval(`(() => { const i = document.querySelector('#tmSvcTime'); i.value = '23:59'; i.dispatchEvent(new Event('change')); return 1; })()`); await sleep(900);
-    const t = await c.eval(`snap.live.timer`);
+    await c.eval(`(() => { const i = document.querySelector('#tmSvcTime'); i.value = '23:59'; i.dispatchEvent(new Event('change')); return 1; })()`);
+    let t = null; for (let i = 0; i < 20 && !t; i++) { await sleep(200); t = await c.eval(`snap.live.timer`); }   // 컴퓨터가 바쁠 때도 기다림
     ok(t && t.clock && t.label === '예배 시작까지' && t.end > Date.now(), JSON.stringify(t));
     const st = await api('GET', '/api/state');
     ok(st.services.find(x => x.id === st.currentServiceId)?.time === '23:59', '예배 순서에 시각이 저장 안 됨');
@@ -1675,6 +1703,98 @@ async function main() {
     await c.eval(`(document.querySelector('#ytStop').click(), 1)`); await sleep(600);
     st = await api('GET', '/api/state'); ok(st.live.live.yt === null, '⏹ 끄기 안 됨');
     ok(await c.eval(`document.querySelector('#ytCtl').classList.contains('hidden')`), '끈 뒤에도 조작판이 보임');
+  });
+  await check('🔄 OBS 자막 새로고침: 화면 파일은 캐시에 안 남김 · 단추를 누르면 방송 자막 화면이 새로고침 · OBS WebSocket 을 켜면 연결될 때마다 이 프로그램 자막 소스만 캐시 없이 새로고침 · 틀린 비밀번호 안내 · 비밀번호는 화면에 안 보냄', async () => {
+    for (const u of ['/overlay', '/output', '/render.js', '/render.css', '/app.js']) {
+      const h = (await fetch(BASE + u)).headers.get('cache-control') || '';
+      ok(/no-store/.test(h), `${u} 가 캐시에 남을 수 있음: ${h}`);
+    }
+    // 열려 있는 방송 자막 화면에 새로고침 신호 (OBS WebSocket 꺼져 있을 때)
+    await c.go(BASE + '/overlay', 1200);
+    await c.eval(`(window.__mark = 1, 1)`);
+    let r = await api('POST', '/api/obs/refresh');
+    ok(r.ok && r.obs === null, '새로고침 응답이 이상함: ' + JSON.stringify(r));
+    await sleep(1500);
+    ok(await c.eval(`window.__mark === undefined`), '방송 자막 화면이 새로고침되지 않음');
+    // 가짜 OBS (OBS WebSocket 5.x, 비밀번호 있음)
+    const { WebSocketServer } = require('ws');
+    const obsws = require(path.join(ROOT, 'lib', 'obsws'));
+    const PW = 'test-pw-123', salt = 'salt1', challenge = 'ch1', pressed = [];
+    const fake = new WebSocketServer({ port: 0 });
+    fake.on('connection', ws => {
+      ws.send(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.5.0', rpcVersion: 1, authentication: { salt, challenge } } }));
+      ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.op === 1) {
+          if (m.d.authentication === obsws.authFor(PW, { salt, challenge })) ws.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+          else ws.close(4009, 'Authentication failed.');
+          return;
+        }
+        if (m.op !== 6) return;
+        const { requestType: t, requestId, requestData: q } = m.d;
+        let data = {};
+        if (t === 'GetInputList') data = { inputs: [{ inputName: '예배 자막' }, { inputName: '다른 웹' }, { inputName: '다른 포트' }] };
+        if (t === 'GetInputSettings') data = { inputSettings: { url: { '예배 자막': `http://localhost:${PORT}/overlay`, '다른 웹': 'https://example.com/overlay', '다른 포트': 'http://localhost:1234/overlay' }[q.inputName] } };
+        if (t === 'PressInputPropertiesButton') pressed.push(q.inputName + ':' + q.propertyName);
+        ws.send(JSON.stringify({ op: 7, d: { requestType: t, requestId, requestStatus: { result: true, code: 100 }, responseData: data } }));
+      });
+    });
+    await new Promise(res => fake.on('listening', res));
+    const op = fake.address().port;
+    try {
+      let w = await api('PUT', '/api/obsws', { on: true, port: op, pw: 'wrong' });
+      for (let i = 0; i < 30 && !w.error; i++) { await sleep(200); w = await api('GET', '/api/obsws'); }
+      ok(!w.connected && /비밀번호가 틀립니다/.test(w.error), '틀린 비밀번호 안내가 없음: ' + JSON.stringify(w));
+      ok(!pressed.length, '비밀번호가 틀렸는데 새로고침함');
+      w = await api('PUT', '/api/obsws', { pw: PW });
+      for (let i = 0; i < 30 && !w.connected; i++) { await sleep(200); w = await api('GET', '/api/obsws'); }
+      ok(w.connected, 'OBS와 연결되지 않음: ' + JSON.stringify(w));
+      for (let i = 0; i < 20 && !pressed.length; i++) await sleep(100);
+      ok(pressed.length === 1 && pressed[0] === '예배 자막:refreshnocache', '연결되자마자 이 프로그램 자막 소스만 새로고침하지 않음: ' + JSON.stringify(pressed));
+      w = await api('GET', '/api/obsws');
+      ok(JSON.stringify(w.refreshed) === '["예배 자막"]', '새로고침한 소스 이름이 다름: ' + JSON.stringify(w));
+      const st = await api('GET', '/api/state');
+      ok(st.settings.obsWs?.hasPw === true && !('pw' in st.settings.obsWs) && !JSON.stringify(st).includes(PW), '비밀번호가 화면으로 나감');
+      r = await api('POST', '/api/obs/refresh');
+      ok(r.obs?.ok && r.obs.refreshed.join() === '예배 자막' && pressed.length === 2, '단추로 OBS 새로고침이 안 됨: ' + JSON.stringify(r) + ' ' + pressed.length);
+      // OBS를 껐다 켜서 다시 연결되면 또 새로고침
+      for (const cl of fake.clients) cl.terminate();
+      for (let i = 0; i < 50 && pressed.length < 3; i++) await sleep(300);
+      ok(pressed.length === 3, 'OBS와 다시 연결되었을 때 새로고침하지 않음: ' + pressed.length);
+    } finally {
+      await api('PUT', '/api/obsws', { on: false, pw: '' });
+      fake.close();
+    }
+    noErr();
+  });
+  await check('📜 성경 말씀 두루마리: 예배당 화면은 펼친 두루마리 위에 먹색 글자·구절 · 방송 자막도 두루마리 바 · 찬양은 그대로 · 🎨 말씀 탭에서 끄면 예전 모양', async () => {
+    const it = await api('POST', '/api/items', { type: 'bible', title: '점검 말씀', slides: [{ text: '점검용 첫 줄\n둘째 줄', ref: '점검 1:1' }] });
+    const song = await api('POST', '/api/items', { type: 'song', title: '점검 두루마리 찬양', slides: [{ text: '점검 가사' }] });
+    const st0 = (await api('GET', '/api/state')).style;
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      await c.go(BASE + '/output?nohint', 1200);
+      const m = JSON.parse(await c.eval(`(() => { const L = [...document.querySelectorAll('#screen > .wc-layer')].pop(); const p = L && L.querySelector('.wc-paper'); const t = p && p.querySelector('.wc-text-main');
+        return JSON.stringify({ rods: L ? L.querySelectorAll('.wc-rod').length : 0, paper: !!p, color: t && getComputedStyle(t).color, ref: p && p.querySelector('.wc-ref')?.textContent, txt: t && t.textContent }); })()`));
+      ok(m.paper && m.rods === 2 && m.ref === '점검 1:1' && /첫 줄/.test(m.txt), '예배당 화면에 두루마리가 없음: ' + JSON.stringify(m));
+      ok(m.color === 'rgb(58, 36, 16)', '두루마리 글자가 먹색이 아님: ' + m.color);
+      await c.go(BASE + '/overlay', 1200);
+      ok(await c.eval(`!!document.querySelector('.wc-ov.wc-ov-scroll')`), '방송 자막이 두루마리 바가 아님');
+      await api('POST', '/api/live', { itemId: song.id, index: 0 });
+      await c.go(BASE + '/output?nohint', 1000);
+      ok(await c.eval(`!document.querySelector('.wc-paper') && !!document.querySelector('.wc-textwrap')`), '찬양에도 두루마리가 나옴');
+      // 🎨 자막 스타일 → 말씀 탭에서 끄기
+      await api('PUT', '/api/style', { ...st0, byType: { ...(st0.byType || {}), bible: { main: { scroll: false }, overlay: { scroll: false } } } });
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      await c.go(BASE + '/output?nohint', 1000);
+      ok(await c.eval(`!document.querySelector('.wc-paper') && !!document.querySelector('.wc-textwrap')`), '끄기를 했는데 두루마리가 나옴');
+      await c.go(BASE + '/overlay', 1000);
+      ok(await c.eval(`!!document.querySelector('.wc-ov') && !document.querySelector('.wc-ov-scroll')`), '끄기를 했는데 방송 자막이 두루마리');
+    } finally {
+      await api('PUT', '/api/style', { ...st0, byType: st0.byType || {} });
+      await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/items/' + song.id);
+    }
+    noErr();
   });
   await check('▶ 유튜브 영상: 예배당 화면에 유튜브 자막(CC·자동 생성 자막)이 나오지 않음', async () => {
     await api('POST', '/api/live', { yt: null });
@@ -1962,7 +2082,7 @@ async function main() {
 main().catch(e => { results.push([false, '점검 도중 멈춤', e.stack]); console.log(e); }).finally(async () => {
   chrome?.close(); srv?.kill();
   await sleep(300);
-  try { fs.rmSync(DATA, { recursive: true, force: true }); fs.rmSync(TEST_PDF, { force: true }); } catch {}
+  try { fs.rmSync(DATA, { recursive: true, force: true }); fs.rmSync(TEST_PDF, { force: true }); fs.rmSync(FAKE_LAUNCH, { force: true }); } catch {}
   const bad = results.filter(r => !r[0]);
   console.log(`\n${bad.length ? '✗' : '✓'} ${results.length - bad.length}/${results.length} 통과${bad.length ? ' — 실패: ' + bad.map(r => r[1]).join(', ') : ''}\n`);
   process.exit(bad.length ? 1 : 0);

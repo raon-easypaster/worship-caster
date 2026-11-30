@@ -526,6 +526,7 @@ function connectWS() {
     if (m.type === 'data') reload().catch(() => {});
     if (m.type === 'focus') { window.focus(); toast('라온예배송출 운영 화면입니다'); }
     if (m.type === 'obs') { obsInfo = m; document.dispatchEvent(new Event('obsinfo')); }
+    if (m.type === 'obsws') { if (S?.settings) S.settings.obsWs = m; const el = document.getElementById('owState'); if (el) el.innerHTML = obsWsText(m); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');
     if (m.type === 'dup' || m.type === 'replaced') showWindowNotice(m.type);
@@ -1499,6 +1500,7 @@ function openStyle(pre, tab) {
         <label>배경색</label><input type="color" id="m_bg" value="${esc(V.main.bg)}">
         <label>움직이는 배경</label><select id="m_motion">${Object.entries(WC.MOTIONS).map(([k, n]) => `<option value="${k}" ${k === (V.main.motion || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <label>배경 동영상</label><div class="row" style="margin:0"><span class="muted small grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(vidName)}</span><button class="btn sm" id="mvPick">동영상 고르기</button></div>
+        ${T0 === 'bible' ? `<label>📜 두루마리 배경</label><input type="checkbox" id="m_scroll" ${V.main.scroll !== false ? 'checked' : ''} title="말씀을 펼친 두루마리 위에 (먹색 글자)">` : ''}
         <label>움직이는 배경 켜기</label><input type="checkbox" id="m_motionOn" ${T0 ? 'disabled title="전체 탭에서 정합니다"' : ''} ${V.main.motionOn !== false ? 'checked' : ''}>
       </div><div id="sPvMain" class="wc-screen pv" style="margin-top:10px"></div>
       <p class="muted small">움직이는 배경은 그림 배경이 없는 글자 슬라이드 뒤에 깔립니다. 자료마다 ✎ 편집 → 모양(테마)으로 따로 정할 수도 있습니다.</p></div>
@@ -1511,6 +1513,7 @@ function openStyle(pre, tab) {
         <label>자막 바 색</label><input type="color" id="o_box" value="${esc(V.overlay.box)}">
         <label>바 불투명도</label><input type="range" id="o_boxOpacity" min="0" max="1" step="0.05" value="${esc(V.overlay.boxOpacity)}">
         <label>위치</label><select id="o_position"><option value="bottom" ${V.overlay.position === 'bottom' ? 'selected' : ''}>아래</option><option value="middle" ${V.overlay.position === 'middle' ? 'selected' : ''}>가운데</option><option value="top" ${V.overlay.position === 'top' ? 'selected' : ''}>위</option></select>
+        ${T0 === 'bible' ? `<label>📜 두루마리 자막 바</label><input type="checkbox" id="o_scroll" ${V.overlay.scroll !== false ? 'checked' : ''} title="자막 바를 펼친 두루마리 모양으로 (먹색 글자)">` : ''}
         <label>곡명·구절 표시</label><input type="checkbox" id="o_showTitle" ${V.overlay.showTitle ? 'checked' : ''}>
         <div class="form-sec">🖼 그림 보내기 (악보·사진·PPT)</div>
         <label>보내는 방식</label><select id="o_imgMode" title="악보·사진·PPT 그림 슬라이드를 방송에 어떻게 보낼지">
@@ -1578,6 +1581,17 @@ function openOBS() {
     <p class="muted small">
     ${EN ? '· The streaming computer and this one must be on the same network. Allow it if the firewall asks.' : `· 방송 PC와 이 ${PC}은 같은 공유기(네트워크)에 있어야 합니다. 방화벽이 묻으면 "허용"을 누르세요.`}<br>
     ${EN ? '· Web editor (weekday prep):' : '· 웹 편집기(주중 준비):'} <code>${S.host || S.lan[0] ? `http://${S.host || S.lan[0]}:${S.port}/editor` : '-'}</code> · PIN <b>${esc(S.settings.pin || '')}</b> ${EN ? '(change in ⚙︎ Settings)' : '(⚙︎ 설정에서 변경)'}</p>
+    <h4 style="margin:18px 0 6px">🔄 방송 자막이 멈췄거나 옛 화면일 때</h4>
+    <div class="notebox">
+      <div class="row" style="margin:0"><button class="btn" id="obsRefresh">🔄 OBS 자막 새로고침</button><span id="obsRefMsg" class="muted small"></span></div>
+      <p class="small" style="margin:6px 0">열려 있는 방송 자막 화면을 새로고침합니다. OBS를 라온예배송출보다 먼저 켜서 자막이 멈춰 있을 때는 아래 <b>자동 새로고침</b>을 켜 두세요.</p>
+      <label class="small"><input type="checkbox" id="owOn" ${S.settings.obsWs?.on ? 'checked' : ''}> OBS와 연결되면 자동으로 자막 새로고침 (OBS WebSocket)</label>
+      <div class="row wrap" style="margin:6px 0 0"><span class="small">포트</span><input id="owPort" value="${esc(S.settings.obsWs?.port || 4455)}" style="width:80px">
+        <span class="small">비밀번호</span><input id="owPw" type="password" autocomplete="off" placeholder="${S.settings.obsWs?.hasPw ? '저장됨 (바꿀 때만 입력)' : 'OBS 서버 비밀번호'}" style="width:200px">
+        <button class="btn sm" id="owSave">저장</button></div>
+      <p class="small" style="margin:6px 0 0">상태: <span id="owState">${obsWsText(S.settings.obsWs)}</span></p>
+      <p class="muted small" style="margin:4px 0 0">OBS 메뉴 <b>도구 → WebSocket 서버 설정</b> → <b>WebSocket 서버 사용</b> 체크 → [연결 정보 표시]의 <b>서버 비밀번호</b>를 위에 붙여 넣고 저장하세요. 이 프로그램의 자막 소스만 새로고침하고, 다른 소스·장면·방송은 건드리지 않습니다. (OBS 28 이상)</p>
+    </div>
     <h4 id="obsPipBox" style="margin:18px 0 6px">👤 그림·악보·PPT를 보낼 때 오른쪽 아래에 사람 화면 (선택)</h4>
     <div class="notebox">${EN ? 'Status:' : '상태:'} ${!obsInfo ? '<span class="muted">OBS 자막 소스가 아직 연결되지 않았습니다</span>'
       : obsInfo.level >= 4 ? '<span class="ok">OBS 장면 전환 가능</span>' : obsInfo.level >= 0 ? '<span class="warn">OBS 권한이 부족합니다 — 아래 3번을 해 주세요</span>' : '<span class="warn">이 OBS는 장면 전환을 지원하지 않습니다 (OBS 28 이상 필요)</span>'}
@@ -1610,8 +1624,29 @@ function openOBS() {
     await api('PUT', '/api/settings', { obsScenes: { base: $('#obsBase').value.trim(), pip: $('#obsPip').value.trim(), circle: $('#obsCircle').value.trim() } });
     toast('저장했습니다'); closeDlg();
   };
-  $('#dlgBody').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('복사했습니다'); });
-  $('#dlgBody').querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
+  const D = $('#dlgBody');
+  D.querySelector('#obsRefresh').onclick = async () => {
+    const r = await api('POST', '/api/obs/refresh').catch(e => ({ obs: { ok: false, error: e.message } }));
+    const o = r.obs;
+    D.querySelector('#obsRefMsg').textContent = !o ? '열려 있는 자막 화면에 새로고침 신호를 보냈습니다'
+      : o.ok ? (o.refreshed.length ? 'OBS에서 새로고침했습니다: ' + o.refreshed.join(', ') : 'OBS에 이 프로그램의 자막 소스가 없습니다 (주소를 확인하세요)')
+      : 'OBS에 보내지 못했습니다: ' + o.error;
+  };
+  D.querySelector('#owSave').onclick = async () => {
+    const b = { on: D.querySelector('#owOn').checked, port: D.querySelector('#owPort').value.trim() };
+    const pw = D.querySelector('#owPw').value; if (pw) b.pw = pw;
+    try { S.settings.obsWs = await api('PUT', '/api/obsws', b); D.querySelector('#owPw').value = ''; D.querySelector('#owState').innerHTML = obsWsText(S.settings.obsWs); toast('저장했습니다'); }
+    catch (e) { toast(e.message || '저장하지 못했습니다'); }
+  };
+  D.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('복사했습니다'); });
+  D.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
+}
+
+// OBS WebSocket 상태 한 줄
+function obsWsText(w) {
+  if (!w || !w.on) return `<span class="muted">${'꺼짐'}</span>`;
+  if (w.connected) return `<span class="ok">${'✓ OBS와 연결됨'}</span>` + (w.refreshed?.length ? ` <span class="muted small">· ${'새로고침한 자막 소스:'} ${esc(w.refreshed.join(', '))}</span>` : '');
+  return `<span class="warn">${'연결 안 됨'}</span>` + (w.error ? ` <span class="muted small">· ${esc(w.error)}</span>` : '') + ` <span class="muted small">${'(10초마다 다시 시도)'}</span>`;
 }
 
 // 설정
@@ -2163,7 +2198,8 @@ const track = w => { if (w) openedWins.add(w); return w; };
 function closeOpenedWins() { openedWins.forEach(w => { try { w.close(); } catch {} }); openedWins.clear(); }
 async function openOnScreen(url) {
   const name = url === '/output' ? '📺 예배당 화면' : '🎤 프롬프터';
-  const plain = () => track(window.open(url, url, 'width=1280,height=720'));
+  // 예배당 화면은 안내 문구 없이 (?nohint)
+  const plain = () => track(window.open(url === '/output' ? '/output?nohint' : url, url, 'width=1280,height=720'));
   if (!('getScreenDetails' in window)) return plain();
   let det;
   try { det = await window.getScreenDetails(); } catch {
@@ -2192,18 +2228,23 @@ async function openOnScreen(url) {
       .scr-btn { display: flex; width: 100%; justify-content: flex-start; gap: 8px; margin: 6px 0; }
     </style>
     <div class="scr-map">${map}</div>${list}
-    <p class="muted small">그 모니터에 전체화면으로 열립니다. 위에 바가 남아 있으면 그 화면을 한 번 누르세요 (F 키도 됩니다).</p>
+    <p class="muted small">${url === '/output' ? '그 모니터에 처음부터 전체화면으로 열립니다. 누르거나 F 키를 누를 필요가 없습니다.' : '그 모니터에 전체화면으로 열립니다. 위에 바가 남아 있으면 그 화면을 한 번 누르세요 (F 키도 됩니다).'}</p>
     <div class="dlg-foot"><button class="btn" id="scrPlain">그냥 창으로 열기</button><button class="btn" data-x>취소</button></div>`);
   const body = $('#dlgBody');
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
   body.querySelector('#scrPlain').onclick = () => { closeDlg(); plain(); };
-  body.querySelectorAll('[data-scr]').forEach(b => b.onclick = () => {
+  body.querySelectorAll('[data-scr]').forEach(b => b.onclick = async () => {
     const s = screens[+b.dataset.scr];
     try { localStorage.setItem(key, id(s)); } catch {}
     closeDlg();
+    // 📺 예배당 화면: 라온예배송출이 그 모니터에 '전체화면으로 시작하는' 전용 창을 띄움 → 누르거나 F 키 없이 바로 꽉 찬 화면, 안내 문구 없음
+    if (url === '/output') {
+      const r = await api('POST', '/api/display/open', { x: s.left, y: s.top, w: s.width, h: s.height }).catch(() => null);
+      if (r?.ok) return toast(`${name}을 ${+b.dataset.scr + 1}번 모니터에 전체화면으로 열었습니다`);
+    }
     // 처음부터 전체화면: 크롬·엣지가 '창 관리' 권한으로 전체화면 창 열기를 지원하면 바로 전체화면 (지원하지 않으면 이 낱말은 무시됨)
     // → 안 되면 새 창에 '한 번 누르면 전체화면' 안내가 크게 뜨고, 아무 곳이나 한 번 누르면 전체화면 (?fs=1)
-    const w = track(window.open(url + '?fs=1', url, `popup,fullscreen,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`));
+    const w = track(window.open(url === '/output' ? '/output?nohint' : url + '?fs=1', url, `popup,fullscreen,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`));
     try { w.moveTo(s.availLeft, s.availTop); w.resizeTo(s.availWidth, s.availHeight); w.focus(); } catch {}
     toast(`${name}을 ${+b.dataset.scr + 1}번 모니터에 열었습니다`);
   });

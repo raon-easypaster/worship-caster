@@ -271,6 +271,8 @@
     return safeMain({ ...snap.style.main, ...t, ...ty });
   }
   const ovStyle = snap => safeOverlay({ ...(snap.style.overlay || {}), ...typeStyle(snap).overlay });
+  // 📜 성경 말씀 두루마리 배경: 말씀(성경·교독문) 글자 슬라이드는 펼친 두루마리 위에 (🎨 자막 스타일 → 말씀 탭에서 끌 수 있음)
+  const scrollOn = (snap, grp) => snap.item?.type === 'bible' && typeStyle(snap)[grp].scroll !== false;
   // 이 슬라이드 뒤에 깔 움직이는 배경 (그림·PPT·HTML 슬라이드에는 깔지 않음)
   function motionKey(snap, st) {
     const L = snap.live || {}, s = snap.slide, main = snap.style.main || {};
@@ -339,6 +341,13 @@
       body = `<div class="wc-head" style="color:${sc || st.headColor};font-size:${rest ? 1.2 : 1.3}em">${esc(lines[0])}</div>` +
         (rest ? `<div class="wc-sub" style="font-size:.8em">${esc(rest).replace(/\n/g, '<br>')}</div>` : '');
     } else body = esc(s.text).replace(/\n/g, '<br>');
+    if (scrollOn(snap, 'main')) {
+      const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
+      return inner + `<div class="wc-scrollwrap"><div class="wc-scroll"><i class="wc-rod"></i>
+        <div class="wc-paper" style="justify-content:${jc};text-align:${st.align}">
+        <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;font-weight:${st.bold ? 700 : 400};
+          line-height:${lhFor(s.text || '', st.lineHeight)}${sc ? `;color:${sc}` : ''}">${body}</div>${rf}</div><i class="wc-rod"></i></div></div>`;
+    }
     return inner + `<div class="wc-textwrap" style="justify-content:${jc};text-align:${st.align}">
       <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;color:${sc || st.color};font-weight:${st.bold ? 700 : 400};
         line-height:${lhFor(s.text || '', st.lineHeight)};text-shadow:${textShadow(st)};${st.strokeWidth ? `-webkit-text-stroke:${st.strokeWidth / 10}cqh ${st.stroke};paint-order:stroke fill;` : ''}">${body}</div>${ref}</div>`;
@@ -414,9 +423,10 @@
     const st = ovStyle(snap);
     const title = st.showTitle && (s.ref || (snap.item?.type === 'song' ? snap.item.title : ''));
     const pos = st.position === 'top' ? 'top:4cqh' : st.position === 'middle' ? 'top:50%;transform:translateY(-50%)' : 'bottom:5cqh';
-    return `<div class="wc-layer"><div class="wc-ov" style="${pos};background:${hexA(st.box, st.boxOpacity)};font-family:${st.font}">
+    const scr = scrollOn(snap, 'overlay');
+    return `<div class="wc-layer"><div class="wc-ov${scr ? ' wc-ov-scroll' : ''}" style="${pos};${scr ? '' : `background:${hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
       ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * 0.55).toFixed(2)}cqh">${esc(title)}</div>` : ''}
-      <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;color:${st.color};font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${esc(s.text).replace(/\n/g, '<br>')}</div>
+      <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;${scr ? '' : `color:${st.color};`}font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${esc(s.text).replace(/\n/g, '<br>')}</div>
     </div></div>`;
   }
 

@@ -66,6 +66,7 @@
       if (m.type === 'live') { m._off = m.now - Date.now(); snap = m; WC.render(screen, snap, mode, { audio: location.pathname === '/output' }); syncScene(); checkSound(); }
       // 라온예배송출을 끄면 예배당 화면·프롬프터 창도 닫힘 (OBS 자막은 OBS 안이라 화면만 비움)
       if (m.type === 'lang' && m.lang !== I18N.lang) return location.reload();
+      if (m.type === 'reload' && (!m.mode || m.mode === mode)) return location.reload();   // 🔄 OBS 자막 새로고침
       if (m.type === 'quit') {
         window._wcQuit = true;
         screen.innerHTML = '';
