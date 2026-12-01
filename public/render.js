@@ -209,12 +209,21 @@
   }
 
   // sound: 소리 켜고 한 번 재생 (예배당 화면에서만 — 미리보기·방송에서는 소리 없이)
-  function bgHTML(url, cover = true, sound = false, still = false) {
+  // ⤡ 그림 크기·자리 (운영 화면 슬라이드 칸의 [⤡ 크기]에서 마우스로 정함): 화면에 대한 % — 없으면 원래대로
+  function boxOf(s) {
+    const b = s && s.box; if (!b || typeof b !== 'object') return null;
+    const w = num(b.w, 100, 5, 300), h = num(b.h, 100, 5, 300);
+    return { x: num(b.x, 0, -w + 5, 95), y: num(b.y, 0, -h + 5, 95), w, h };
+  }
+  const boxCss = b => `left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%;inset:auto;`;
+  function bgHTML(url, cover = true, sound = false, still = false, box = null) {
     if (!url) return '';
-    if (isVideo(url) && still) return vstill(url, 'wc-bg', `background-size:${cover ? 'cover' : 'contain'}`);
-    if (isVideo(url) && sound) return `<video disablepictureinpicture class="wc-bg" src="${esc(url)}" autoplay playsinline data-sound="1" style="object-fit:${cover ? 'cover' : 'contain'}"></video>`;
-    if (isVideo(url)) return `<video disablepictureinpicture class="wc-bg" src="${esc(url)}" autoplay muted loop playsinline style="object-fit:${cover ? 'cover' : 'contain'}"></video>`;
-    return `<div class="wc-bg" style="background-image:url('${esc(url)}');background-size:${cover ? 'cover' : 'contain'}"></div>`;
+    if (box) cover = false;   // 상자 안에서는 잘리지 않게
+    const bs = box ? boxCss(box) : '';
+    if (isVideo(url) && still) return vstill(url, 'wc-bg', `${bs}background-size:${cover ? 'cover' : 'contain'}`);
+    if (isVideo(url) && sound) return `<video disablepictureinpicture class="wc-bg" src="${esc(url)}" autoplay playsinline data-sound="1" style="${bs}object-fit:${cover ? 'cover' : 'contain'}"></video>`;
+    if (isVideo(url)) return `<video disablepictureinpicture class="wc-bg" src="${esc(url)}" autoplay muted loop playsinline style="${bs}object-fit:${cover ? 'cover' : 'contain'}"></video>`;
+    return `<div class="wc-bg" style="${bs}background-image:url('${esc(url)}');background-size:${cover ? 'cover' : 'contain'}"></div>`;
   }
 
   function textShadow(st) { return st.shadow ? '0 0.4cqh 1.2cqh rgba(0,0,0,.85)' : 'none'; }
@@ -326,10 +335,12 @@
     const s = snap.slide;
     if (isHtmlFile(s)) return htmlFileHTML(s);
     if (s.html) return `<iframe class="wc-html" sandbox="${still || noScript ? '' : 'allow-scripts'}" srcdoc="${esc(s.html)}" tabindex="-1"></iframe>`;
-    let inner = bgHTML(s.bg, s.fit !== 'contain', !!(audio && s.sound), still);
+    // ⤡ 크기 상자는 '추가 그림'이 있으면 그 그림에, 없으면 배경 그림(PPT·악보·사진 장)에
+    const img = mediaUrl(s.img), bx = boxOf(s);
+    let inner = bgHTML(s.bg, s.fit !== 'contain', !!(audio && s.sound), still, img ? null : bx);
     // 추가 그림: 배경 위에 따로 얹음 (포스터·사진) — 빼도 배경은 그대로
-    const img = mediaUrl(s.img);
-    if (img) inner += isVideo(img) && still ? vstill(img, 'wc-img', '') : isVideo(img) ? `<video disablepictureinpicture class="wc-img" src="${esc(img)}" autoplay muted loop playsinline></video>` : `<div class="wc-img" style="background-image:url('${esc(img)}')"></div>`;
+    const ibs = img && bx ? boxCss(bx) : '';
+    if (img) inner += isVideo(img) && still ? vstill(img, 'wc-img', ibs) : isVideo(img) ? `<video disablepictureinpicture class="wc-img" src="${esc(img)}" autoplay muted loop playsinline${ibs ? ` style="${ibs}"` : ''}></video>` : `<div class="wc-img" style="${ibs}background-image:url('${esc(img)}')"></div>`;
     if (s.elements && s.elements.length) return inner + elementsHTML(s);
     const jc = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[st.valign] || 'center';
     const ref = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh;color:${st.refColor}">${esc(s.ref)}</div>` : '';
@@ -857,5 +868,5 @@
     extras(container, snap, mode);
   }
 
-  window.WC = { render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
+  window.WC = { boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
 })();

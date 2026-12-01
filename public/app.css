@@ -69,6 +69,16 @@ li.sel .badge { background: rgba(255,255,255,.2); color: #fff; }
 .slide .qedit { position: absolute; right: 6px; bottom: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.25); font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: .55; transition: opacity .1s; }
 .slide:hover .qedit { opacity: 1; }
 .slide .qedit:hover { background: var(--accent); border-color: var(--accent); }
+/* ⤡ 그림 크기 단추 (칸 오른쪽 위) · 크기 조절 창 */
+.slide .srz { position: absolute; right: 6px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.25); font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: .55; }
+.slide:hover .srz { opacity: 1; }
+.slide .srz:hover { background: var(--accent); border-color: var(--accent); }
+.rz-stage { position: relative; width: min(760px, 78vw); margin: 0 auto; touch-action: none; user-select: none; }
+.rz-stage .rz-scr { width: 100%; pointer-events: none; }
+.rz-box { position: absolute; border: 2px dashed #6aa8ff; cursor: move; box-sizing: border-box; background: rgba(106,168,255,.06); }
+.rz-box i { position: absolute; width: 14px; height: 14px; background: #fff; border: 2px solid #2f6df6; border-radius: 3px; box-sizing: border-box; }
+.rz-box i[data-h=nw] { left: -8px; top: -8px; cursor: nwse-resize; } .rz-box i[data-h=se] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.rz-box i[data-h=ne] { right: -8px; top: -8px; cursor: nesw-resize; } .rz-box i[data-h=sw] { left: -8px; bottom: -8px; cursor: nesw-resize; }
 /* 칸 왼쪽 아래 작은 [숨기기] · 숨긴 칸은 흐리게 + [↺ 다시 보이기] */
 .slide .shide { position: absolute; left: 6px; bottom: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.25); font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: 0; transition: opacity .1s; }
 .slide:hover .shide { opacity: 1; }
@@ -319,3 +329,15 @@ table.conti input { width: 100%; padding: 4px 6px; }
 .libbar input[type=checkbox], .list li.pick input[type=checkbox] { width:auto; margin:0; }
 .list li.pick.picked { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .btn.toggle.on#libPick, #libPick.on { background: var(--accent); color:#fff; border-color: var(--accent); }
+
+/* 🚦 방송 전 점검 */
+.pc-sum { font-weight: 700; font-size: 16px; margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: rgba(127,127,127,.12); }
+.pc-sum.pc-ok { background: rgba(40,180,90,.16); } .pc-sum.pc-warn { background: rgba(240,180,0,.18); } .pc-sum.pc-bad { background: rgba(230,60,60,.18); }
+.pc-list { display: grid; gap: 6px; min-width: min(620px, 80vw); }
+.pc-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.2); }
+.pc-dot { flex: none; width: 14px; height: 14px; border-radius: 50%; margin-top: 3px; background: #888; }
+.pc-ok .pc-dot { background: #2fb45a; } .pc-warn .pc-dot { background: #f0b400; } .pc-bad .pc-dot { background: #e03c3c; }
+.pc-row span { opacity: .85; } .pc-todo { font-size: 12.5px; opacity: .8; margin-top: 2px; }
+
+.warn-note { color: #b07800; }
+@media (prefers-color-scheme: dark) { .warn-note { color: #f0c050; } }

@@ -9,8 +9,15 @@ const path = require('path');
 const { launch, sleep, findChrome } = require('./cdp');
 
 const ROOT = path.join(__dirname, '..');
-const PORT = 5390 + Math.floor(Math.random() * 9);
-const BASE = `http://localhost:${PORT}`;
+// 시험 서버 번호: 실제 앱(5300)과 다르고, 지금 아무도 쓰지 않는 번호를 main() 이 골라 줌
+//   (예전에는 아무 번호나 골라서, 남아 있던 시험 서버와 겹치면 새 서버가 '이미 실행 중'으로 꺼지고 옛 서버와 점검하던 문제)
+let PORT = 0, BASE = '';
+const portFree = p => new Promise(res => { const s = require('net').createServer(); s.once('error', () => res(false)); s.listen(p, () => s.close(() => res(true))); });
+async function pickPort() {
+  const tries = Array.from({ length: 60 }, (_, i) => 5390 + i).sort(() => Math.random() - 0.5);
+  for (const p of tries) if ((await Promise.all([p, p + 30, p + 31, p + 40, p + 50, p + 51].map(portFree))).every(Boolean)) return p;   // 따로 켜는 시험 서버 번호(+30·+31·+40·+50·+51)도 비어 있어야
+  throw new Error('빈 시험 서버 번호를 찾지 못함 (5390~5449 가 모두 쓰이는 중)');
+}
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-test-'));
 const FAKE_LAUNCH = path.join(os.tmpdir(), `wc-test-launch-${process.pid}.json`);   // 예배당 화면 전용 창: 실제로 띄우지 않고 띄울 명령만 여기에
 const results = [];
@@ -58,9 +65,12 @@ function makePdf(n = 2) {
 const TEST_PDF = path.join(DATA, '..', path.basename(DATA) + '-ppt.pdf');
 
 async function main() {
+  PORT = await pickPort(); BASE = `http://localhost:${PORT}`;
+  process.on('exit', () => { try { srv?.kill('SIGKILL'); } catch {} });   // 점검이 어떻게 끝나든(중간에 멈춰도) 시험 서버도 끔
   console.log(`\n라온예배송출 자동 점검 — 시험 서버 ${BASE}, 시험 자료 ${DATA}\n`);
   fs.writeFileSync(TEST_PDF, makePdf(2));   // 실제 리브레오피스·키노트·파워포인트는 켜지 않음
-  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF, WC_FAKE_LAUNCH: FAKE_LAUNCH }, stdio: ['ignore', 'pipe', 'pipe'] });
+  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF, WC_FAKE_LAUNCH: FAKE_LAUNCH,
+    WC_CHECK_URL: BASE + '/api/me', WC_CHECK_RTMP: `127.0.0.1:${PORT}`, WC_REC_POLL: '300' }, stdio: ['ignore', 'pipe', 'pipe'] });   // 🚦 방송 전 점검: 진짜 인터넷·유튜브 대신 시험 서버로
   let log = ''; srv.stdout.on('data', d => (log += d)); srv.stderr.on('data', d => (log += d));
   // 시험 서버가 점검 도중에 스스로 꺼지면 이유와 마지막 기록을 보여 줌 (뒤 점검이 모두 'fetch failed' 로만 나오지 않게)
   srv.on('exit', (code, sig) => { if (!global.__wcDone) console.log(`\n  ⚠ 시험 서버가 점검 도중 꺼졌습니다 (끝 코드 ${code}, 신호 ${sig}) — 마지막 기록:\n${log.slice(-3000)}\n`); });
@@ -951,7 +961,8 @@ async function main() {
     // 넘기기: 같은 칸이 그대로 있고 빨간 표시만 옮겨짐
     await c.eval(`(window.__card0 = document.querySelector('#slides .slide[data-i="0"]'), 1)`);
     await api('POST', '/api/live', { step: 1 }); await sleep(500);
-    await api('POST', '/api/live', { step: 1 }); await sleep(500);
+    await api('POST', '/api/live', { step: 1 });
+    await until(() => c.eval(`document.querySelector('#slides .slide.live')?.dataset.i === '2'`), 5000);   // 바쁜 컴퓨터에서도 표시가 옮겨질 때까지
     r = await c.eval(`({ same: window.__card0 === document.querySelector('#slides .slide[data-i="0"]') && document.body.contains(window.__card0),
       live: [...document.querySelectorAll('#slides .slide.live')].map(x => x.dataset.i) })`);
     ok(r.same, '넘길 때 슬라이드 칸을 모두 새로 그림');
@@ -1778,6 +1789,215 @@ async function main() {
       const L = (await api('GET', '/api/state')).live.live;
       ok(L.index === 3, '두 번째 1절에서 고쳤더니 다른 자리로 감: index ' + L.index);
     } finally { await api('POST', '/api/live', { itemId: null }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
+  await check('⤡ 그림 크기·자리: 그림 장 칸의 [⤡ 크기] → 모서리를 끌면 비율 그대로 줄어듦 · 저장하면 예배당 화면·방송(그림 그대로)에 같은 크기 · 원래대로 · 글자만 있는 장에는 단추 없음', async () => {
+    const media = await api('GET', '/api/media');
+    const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];
+    const it = await api('POST', '/api/items', { type: 'score', title: '크기 점검', slides: [{ bg: pic.url, fit: 'contain' }, { text: '글자만' }], place: true });
+    try {
+      await openControl();
+      await c.eval(`(selId = '${it.id}', renderSlides(), 1)`);
+      const cards = JSON.parse(await c.eval(`JSON.stringify([...document.querySelectorAll('#slides .slide[data-item="${it.id}"]')].map(d => !!d.querySelector('.srz')))`));
+      ok(cards[0] === true && cards[1] === false, '그림 장에만 [⤡ 크기] 단추가 있어야 함: ' + JSON.stringify(cards));
+      await c.eval(`(document.querySelector('#slides .slide[data-item="${it.id}"] .srz').click(), 1)`);
+      ok(await seen(`!!document.querySelector('#dlg .rz-box i[data-h=se]')`), '크기 조절 창이 안 열림');
+      // 오른쪽 아래 모서리를 왼쪽 위로 끌기 (비율 그대로 줄어듦)
+      const r = JSON.parse(await c.eval(`(() => { const h = document.querySelector('#dlg .rz-box i[data-h=se]').getBoundingClientRect(), st = document.querySelector('#dlg .rz-stage').getBoundingClientRect();
+        const x = h.left + 7, y = h.top + 7, P = (t, cx, cy, el) => (el || window).dispatchEvent(new PointerEvent(t, { clientX: cx, clientY: cy, bubbles: true, pointerId: 1 }));
+        P('pointerdown', x, y, document.querySelector('#dlg .rz-box i[data-h=se]')); P('pointermove', x - st.width * 0.4, y - st.height * 0.1); P('pointerup', x - st.width * 0.4, y - st.height * 0.1);
+        const b = document.querySelector('#dlg .rz-box'); return JSON.stringify({ w: parseFloat(b.style.width), h: parseFloat(b.style.height), info: document.querySelector('#rzInfo').textContent }); })()`));
+      ok(Math.abs(r.w - 60) < 2 && Math.abs(r.h - 60) < 2, '모서리를 끌어도 비율 그대로 줄지 않음: ' + JSON.stringify(r));
+      await c.eval(`(document.querySelector('#rzSave').click(), 1)`);
+      await until(async () => !!(await api('GET', '/api/state')).items.find(x => x.id === it.id)?.slides[0].box, 5000);
+      const b = (await api('GET', '/api/state')).items.find(x => x.id === it.id).slides[0].box;
+      ok(b && Math.abs(b.w - 60) < 2 && Math.abs(b.h - 60) < 2 && b.x === 0 && b.y === 0, '크기가 저장되지 않음: ' + JSON.stringify(b));
+      ok(!(await api('GET', '/api/state')).items.find(x => x.id === it.id).slides[1].box, '다른 장까지 바뀜');
+      // 예배당 화면·방송(그림 그대로)에 같은 크기
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      const sz = page => c.eval(`(() => { const e = [...document.querySelectorAll('#screen .wc-bg')].pop(); return e ? Math.round(e.getBoundingClientRect().width / document.querySelector('#screen').getBoundingClientRect().width * 100) : -1; })()`);
+      await c.go(BASE + '/output?nohint', 800);
+      await until(async () => Math.abs(await sz() - 60) < 3, 5000);
+      ok(Math.abs(await sz() - 60) < 3, '예배당 화면 그림 크기가 다름: ' + await sz() + '%');
+      await c.go(BASE + '/overlay', 800);
+      await until(async () => Math.abs(await sz() - 60) < 3, 5000);
+      ok(Math.abs(await sz() - 60) < 3, '방송(그림 그대로) 그림 크기가 다름: ' + await sz() + '%');
+      // 원래대로 → 저장하면 크기 정보가 빠짐
+      await openControl();
+      await c.eval(`(selId = '${it.id}', renderSlides(), 1)`);
+      await c.eval(`(document.querySelector('#slides .slide[data-item="${it.id}"] .srz').click(), 1)`);
+      await until(() => c.eval(`!!document.querySelector('#rzReset')`), 5000);
+      await c.eval(`(document.querySelector('#rzReset').click(), document.querySelector('#rzSave').click(), 1)`);
+      await until(async () => !(await api('GET', '/api/state')).items.find(x => x.id === it.id)?.slides[0].box, 5000);
+      ok(!(await api('GET', '/api/state')).items.find(x => x.id === it.id).slides[0].box, '원래대로가 안 됨');
+    } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
+  await check('🚦 방송 전 점검: 인터넷·유튜브 서버·예배당 화면·OBS 자막 화면·예배 순서·저장 공간 · OBS 연결 때 방송 키·카메라·마이크(음소거)·녹화 공간·부담 · 방송 키 값은 내보내지 않음 · 운영 화면 창', async () => {
+    let r = await api('GET', '/api/precheck');
+    const by = k => r.items.find(x => x.key === k) || {};
+    ok(by('net').level === 'ok' && by('yt').level === 'ok', '인터넷·유튜브 서버 점검이 이상함: ' + JSON.stringify([by('net'), by('yt')]));
+    ok(by('obs').level === 'warn' && /꺼져/.test(by('obs').detail), 'OBS 자동 연결이 꺼졌을 때 안내가 없음: ' + JSON.stringify(by('obs')));
+    ok(by('svc').level && by('disk').level === 'ok', '예배 순서·저장 공간 줄이 없음: ' + JSON.stringify(r.items.map(x => x.key)));
+    // 예배당 화면을 열면 초록
+    await c.go(BASE + '/output?nohint', 800);
+    await until(async () => (await api('GET', '/api/precheck')).items.find(x => x.key === 'tv')?.level === 'ok', 6000);
+    r = await api('GET', '/api/precheck');
+    ok(by('tv').level === 'ok', '예배당 화면이 열려 있는데 초록이 아님: ' + JSON.stringify(by('tv')));
+    // 가짜 OBS: 방송 키·카메라·마이크·녹화 폴더
+    const { WebSocketServer } = require('ws');
+    let micMuted = false;
+    const fake = new WebSocketServer({ port: 0 });
+    fake.on('connection', ws => {
+      ws.send(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.5.0', rpcVersion: 1 } }));
+      ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.op === 1) return ws.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+        if (m.op !== 6) return;
+        const { requestType: t, requestId, requestData: q } = m.d;
+        const data = {
+          GetStreamStatus: { outputActive: false, outputReconnecting: false },
+          GetRecordStatus: { outputActive: false },
+          GetRecordDirectory: { recordDirectory: DATA },
+          GetStreamServiceSettings: { streamServiceType: 'rtmp_common', streamServiceSettings: { service: 'YouTube - RTMPS', key: 'SECRET-KEY-123' } },
+          GetStats: { cpuUsage: 12, activeFps: 30, renderSkippedFrames: 0, renderTotalFrames: 1000 },
+          GetInputList: { inputs: [{ inputName: '예배 카메라', inputKind: 'av_capture_input_v2' }, { inputName: '강대상 마이크', inputKind: 'coreaudio_input_capture' }, { inputName: '예배 자막', inputKind: 'browser_source' }] },
+          GetInputMute: { inputMuted: micMuted },
+          GetInputSettings: { inputSettings: { url: 'https://example.com/' } },
+        }[t] || {};
+        ws.send(JSON.stringify({ op: 7, d: { requestType: t, requestId, requestStatus: { result: true, code: 100 }, responseData: data } }));
+      });
+    });
+    await new Promise(res => fake.on('listening', res));
+    try {
+      await api('PUT', '/api/obsws', { on: true, port: fake.address().port, pw: '' });
+      await until(async () => (await api('GET', '/api/obsws')).connected, 6000);
+      const raw = await (await fetch(BASE + '/api/precheck', { headers: { Origin: BASE } })).text();
+      ok(!raw.includes('SECRET-KEY-123'), '점검 결과에 방송 키 값이 나옴');
+      r = JSON.parse(raw);
+      for (const k of ['obs', 'key', 'cam', 'mic', 'rec', 'cpu']) ok(by(k).level === 'ok', `OBS 점검 '${k}' 가 초록이 아님: ` + JSON.stringify(by(k)));
+      ok(/예배 카메라/.test(by('cam').detail) && /강대상 마이크/.test(by('mic').detail), '카메라·마이크 이름이 안 보임');
+      micMuted = true;
+      r = await api('GET', '/api/precheck');
+      ok(by('mic').level === 'warn' && /음소거/.test(by('mic').detail), '마이크가 모두 음소거인데 노랑이 아님: ' + JSON.stringify(by('mic')));
+    } finally { await api('PUT', '/api/obsws', { on: false, pw: '' }); fake.close(); }
+    // 운영 화면: 🚦 단추 → 창에 신호등 줄
+    await openControl();
+    await c.eval(`(document.querySelector('#checkBtn').click(), 1)`);
+    ok(await seen(`document.querySelectorAll('#dlg .pc-row').length >= 6 && /준비|확인|고쳐야/.test(document.querySelector('#pcSum').textContent)`, 10000), '방송 전 점검 창이 안 나옴');
+    await c.eval(`(closeDlg(), 1)`);
+    noErr();
+  });
+  await check('🎤 음악이 방송에 나갈 때 OBS 마이크 잠시 끄기: 소리가 방송으로 나가는 동안 고른 마이크만 음소거 · 멈추면 다시 켬 · 원래 꺼져 있던 마이크·데스크톱 오디오는 그대로 · 소리가 예배당에만이면 안 끔 · 꺼 두면 안 끔', async () => {
+    const { WebSocketServer } = require('ws');
+    const mute = { '강대상 마이크': false, '찬양팀 마이크': true, '데스크톱 오디오': false }, sets = [];
+    const fake = new WebSocketServer({ port: 0 });
+    fake.on('connection', ws => {
+      ws.send(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.5.0', rpcVersion: 1 } }));
+      ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.op === 1) return ws.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+        if (m.op !== 6) return;
+        const { requestType: t, requestId, requestData: q } = m.d;
+        let data = {};
+        if (t === 'GetInputList') data = { inputs: [{ inputName: '강대상 마이크', inputKind: 'coreaudio_input_capture' }, { inputName: '찬양팀 마이크', inputKind: 'wasapi_input_capture' }, { inputName: '데스크톱 오디오', inputKind: 'coreaudio_output_capture' }] };
+        if (t === 'GetInputMute') data = { inputMuted: !!mute[q.inputName] };
+        if (t === 'SetInputMute') { mute[q.inputName] = q.inputMuted; sets.push(q.inputName + ':' + q.inputMuted); }
+        if (t === 'GetInputSettings') data = { inputSettings: { url: 'https://example.com/' } };
+        ws.send(JSON.stringify({ op: 7, d: { requestType: t, requestId, requestStatus: { result: true, code: 100 }, responseData: data } }));
+      });
+    });
+    await new Promise(res => fake.on('listening', res));
+    const yt = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+    try {
+      await api('PUT', '/api/obsws', { on: true, port: fake.address().port, pw: '' });
+      await until(async () => (await api('GET', '/api/obsws')).connected, 6000);
+      // 꺼 두면 안 끔
+      await api('POST', '/api/live', { yt: { open: yt } }); await api('POST', '/api/live', { yt: { sound: 'both', obs: true } });
+      await sleep(800);
+      ok(!sets.length, '마이크 끄기를 꺼 뒀는데 마이크를 바꿈: ' + sets.join());
+      // 켜기 → 지금 방송으로 소리가 나가므로 바로 끔 (강대상만 · 찬양팀은 원래 꺼짐 · 데스크톱 오디오는 마이크 아님)
+      const mm = await api('GET', '/api/micmute');
+      ok(JSON.stringify(mm.mics) === '["강대상 마이크","찬양팀 마이크"]', 'OBS 마이크 목록이 이상함: ' + JSON.stringify(mm));
+      await api('PUT', '/api/micmute', { on: true, names: null });
+      await until(() => mute['강대상 마이크'] === true, 5000);
+      ok(mute['강대상 마이크'] === true && sets.join() === '강대상 마이크:true', '음악이 나가는데 마이크를 안 끔: ' + sets.join());
+      // 멈춤 → 다시 켬 (찬양팀은 그대로 꺼짐)
+      await api('POST', '/api/live', { yt: { playing: false } });
+      await until(() => mute['강대상 마이크'] === false, 5000);
+      ok(mute['강대상 마이크'] === false && mute['찬양팀 마이크'] === true && !sets.some(x => x.startsWith('찬양팀') || x.startsWith('데스크톱')), '멈췄는데 마이크가 이상함: ' + sets.join());
+      // 소리가 예배당에만 → 안 끔
+      sets.length = 0;
+      await api('POST', '/api/live', { yt: { sound: 'tv', playing: true } });
+      await sleep(800);
+      ok(!sets.length, '소리가 예배당에만인데 방송 마이크를 끔: ' + sets.join());
+      // 고른 마이크만: 찬양팀만 고르면 강대상은 그대로
+      mute['찬양팀 마이크'] = false;
+      await api('PUT', '/api/micmute', { names: ['찬양팀 마이크'] });
+      await api('POST', '/api/live', { yt: { sound: 'obs' } });
+      await until(() => mute['찬양팀 마이크'] === true, 5000);
+      ok(mute['찬양팀 마이크'] === true && mute['강대상 마이크'] === false, '고른 마이크만 끄지 않음: ' + JSON.stringify(mute));
+      // 영상 끄기 → 다시 켬
+      await api('POST', '/api/live', { yt: null });
+      await until(() => mute['찬양팀 마이크'] === false, 5000);
+      ok(mute['찬양팀 마이크'] === false, '영상을 껐는데 마이크가 다시 안 켜짐');
+    } finally {
+      await api('POST', '/api/live', { yt: null }).catch(() => {});
+      await api('PUT', '/api/micmute', { on: false, names: null }); await api('PUT', '/api/obsws', { on: false, pw: '' }); fake.close();
+    }
+  });
+  await check('⏺ 방송하면서 녹화: OBS 방송이 시작되면 녹화도 켬 · 방송이 끝나면 (켠 녹화만) 끔 · 사람이 녹화를 끄면 그 방송 동안은 다시 안 켬 · 꺼 두면 안 켬', async () => {
+    const { WebSocketServer } = require('ws');
+    const o = { stream: false, rec: false }, calls = [];
+    const fake = new WebSocketServer({ port: 0 });
+    fake.on('connection', ws => {
+      ws.send(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.5.0', rpcVersion: 1 } }));
+      ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.op === 1) return ws.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+        if (m.op !== 6) return;
+        const { requestType: t, requestId } = m.d;
+        let data = {};
+        if (t === 'GetStreamStatus') data = { outputActive: o.stream };
+        if (t === 'GetRecordStatus') data = { outputActive: o.rec };
+        if (t === 'StartRecord') { o.rec = true; calls.push('start'); }
+        if (t === 'StopRecord') { o.rec = false; calls.push('stop'); }
+        if (t === 'GetInputList') data = { inputs: [] };
+        ws.send(JSON.stringify({ op: 7, d: { requestType: t, requestId, requestStatus: { result: true, code: 100 }, responseData: data } }));
+      });
+    });
+    await new Promise(res => fake.on('listening', res));
+    try {
+      await api('PUT', '/api/obsws', { on: true, port: fake.address().port, pw: '' });
+      await until(async () => (await api('GET', '/api/obsws')).connected, 6000);
+      o.stream = true; await sleep(1000);
+      ok(!calls.length, '꺼 뒀는데 녹화를 켬');
+      o.stream = false;
+      await api('PUT', '/api/autorec', { on: true });
+      o.stream = true; await until(() => o.rec, 5000);
+      ok(o.rec && calls.join() === 'start', '방송이 시작됐는데 녹화를 안 켬: ' + calls.join());
+      o.rec = false; await sleep(1200);   // 사람이 녹화를 끔
+      ok(!o.rec && calls.join() === 'start', '손으로 끈 녹화를 다시 켬: ' + calls.join());
+      o.stream = false; await sleep(800);
+      ok(calls.join() === 'start', '사람이 끈 뒤 방송이 끝났는데 녹화를 건드림: ' + calls.join());
+      o.stream = true; await until(() => o.rec, 5000);
+      o.stream = false; await until(() => !o.rec, 5000);
+      ok(calls.join() === 'start,start,stop', '다음 방송에 녹화 켜기·끄기가 안 됨: ' + calls.join());
+      o.rec = true; o.stream = false; await sleep(800);   // 사람이 따로 켠 녹화는 건드리지 않음
+      ok(o.rec && calls.join() === 'start,start,stop', '사람이 켠 녹화를 껐음: ' + calls.join());
+    } finally { await api('PUT', '/api/autorec', { on: false }); await api('PUT', '/api/obsws', { on: false, pw: '' }); fake.close(); }
+  });
+  await check('🖼 연결이 안 될 때(그림 안내): /help 쪽이 열림 · 그림(SVG)·여섯 가지 문제 · 운영 화면 ❓·🚦 창·휴대폰 리모컨에서 연결', async () => {
+    const r = await fetch(BASE + '/help');
+    const html = await r.text();
+    ok(r.status === 200 && /no-store/.test(r.headers.get('cache-control') || ''), '/help 가 안 열림: ' + r.status);
+    ok((html.match(/<svg /g) || []).length >= 3 && ['id="tv"', 'id="wifi"', 'id="obs"', 'id="sound"', 'id="yt"', 'id="mac"'].every(x => html.includes(x)), '그림 안내 내용이 모자람');
+    await openControl();
+    ok(await seen(`document.querySelector('#helpBtn')?.getAttribute('href') === '/help'`), '운영 화면에 ❓ 단추가 없음');
+    await c.go(BASE + '/help', 800);
+    ok(await seen(`document.querySelectorAll('main section').length === 6`), '/help 화면이 안 그려짐');
+    const rm = await (await fetch(BASE + '/remote')).text();
+    ok(rm.includes('href="/help"'), '휴대폰 리모컨에 그림 안내 연결이 없음');
     noErr();
   });
   await check('↶ 되돌리기·↷ 다시 하기: 자료 고치기·지우기를 되돌림 · 운영 화면 ⌘Z · 다시 하기 · 2초 안의 잇단 고치기는 한 번으로 · 송출은 되돌리기에 안 쌓임', async () => {

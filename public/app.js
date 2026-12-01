@@ -225,6 +225,13 @@ function slideCard(it, s, i, tag) {
     q.onclick = e => { e.stopPropagation(); quickEdit(it, s); };
     d.appendChild(q);
   }
+  // 칸 오른쪽 위 [⤡ 크기]: 그림(PPT 그림·악보·사진·추가 그림)이 있는 장은 마우스로 크기·자리 조절
+  if (!IS_EDITOR && (s.img || s.bg) && !s.html && !s.htmlFile && !s.elements?.length) {
+    const z = document.createElement('button');
+    z.type = 'button'; z.className = 'srz'; z.textContent = '⤡ 크기'; z.title = '그림 크기·자리를 마우스로 바꿉니다 (송출하지 않음)';
+    z.onclick = e => { e.stopPropagation(); openResize(it, s); };
+    d.appendChild(z);
+  }
   // 칸 왼쪽 아래 작은 [숨기기]: 이 슬라이드만 송출·이어 넘기기에서 건너뜀 (내용은 그대로, ↺ 다시 보이기로 되돌림)
   const h = document.createElement('button');
   h.type = 'button'; h.className = 'shide'; h.textContent = '숨기기'; h.title = '이 슬라이드만 건너뜁니다. 내용은 지우지 않습니다 (↺ 다시 보이기로 되돌림)';
@@ -527,6 +534,7 @@ function connectWS() {
     if (m.type === 'focus') { window.focus(); toast('라온예배송출 운영 화면입니다'); }
     if (m.type === 'obs') { obsInfo = m; document.dispatchEvent(new Event('obsinfo')); }
     if (m.type === 'undo') api('GET', '/api/undo').then(showUndo).catch(() => {});
+    if (m.type === 'toast' && m.msg) toast(String(m.msg));   // 서버가 알려 주는 짧은 알림 (⏺ 녹화 켬·끔 등)
     if (m.type === 'obsws') { if (S?.settings) S.settings.obsWs = m; const el = document.getElementById('owState'); if (el) el.innerHTML = obsWsText(m); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');
@@ -1602,6 +1610,11 @@ function openOBS() {
       <p class="small" style="margin:6px 0 0">상태: <span id="owState">${obsWsText(S.settings.obsWs)}</span></p>
       <p class="muted small" style="margin:4px 0 0">OBS 메뉴 <b>도구 → WebSocket 서버 설정</b> → <b>WebSocket 서버 사용</b> 체크 → [연결 정보 표시]의 <b>서버 비밀번호</b>를 위에 붙여 넣고 저장하세요. 이 프로그램의 자막 소스만 새로고침하고, 다른 소스·장면·방송은 건드리지 않습니다. (OBS 28 이상)</p>
     </div>
+    <h4 style="margin:18px 0 6px">⏺ 방송하면서 이 컴퓨터에도 녹화</h4>
+    <div class="notebox"><label class="small"><input type="checkbox" id="arOn" ${S.settings.autoRecord?.on ? 'checked' : ''}> OBS에서 방송을 시작하면 녹화도 켜고, 방송이 끝나면 녹화도 끕니다</label>
+      <p class="muted small" style="margin:4px 0 0">인터넷이 끊겨도 예배 영상 전체가 OBS 녹화 폴더(OBS 설정 → 출력 → 녹화 경로)에 남습니다. 녹화를 손으로 끄면 그 방송 동안은 다시 켜지 않습니다. 1시간에 2~4GB 쯤 듭니다. (OBS 자동 연결이 켜져 있어야 합니다)</p></div>
+    <h4 style="margin:18px 0 6px">🎤 음악이 방송에 나갈 때 마이크 잠시 끄기</h4>
+    <div class="notebox" id="mmBox"><span class="muted small">불러오는 중…</span></div>
     <h4 id="obsPipBox" style="margin:18px 0 6px">👤 그림·악보·PPT를 보낼 때 오른쪽 아래에 사람 화면 (선택)</h4>
     <div class="notebox">${EN ? 'Status:' : '상태:'} ${!obsInfo ? '<span class="muted">OBS 자막 소스가 아직 연결되지 않았습니다</span>'
       : obsInfo.level >= 4 ? '<span class="ok">OBS 장면 전환 가능</span>' : obsInfo.level >= 0 ? '<span class="warn">OBS 권한이 부족합니다 — 아래 3번을 해 주세요</span>' : '<span class="warn">이 OBS는 장면 전환을 지원하지 않습니다 (OBS 28 이상 필요)</span>'}
@@ -1642,6 +1655,25 @@ function openOBS() {
       : o.ok ? (o.refreshed.length ? 'OBS에서 새로고침했습니다: ' + o.refreshed.join(', ') : 'OBS에 이 프로그램의 자막 소스가 없습니다 (주소를 확인하세요)')
       : 'OBS에 보내지 못했습니다: ' + o.error;
   };
+  // 🎤 음악 나갈 때 마이크 끄기: OBS 의 마이크(오디오 입력) 소스 중 고른 것만
+  const mmDraw = async () => {
+    const box = D.querySelector('#mmBox'); if (!box) return;
+    let m; try { m = await api('GET', '/api/micmute'); } catch (e) { box.innerHTML = `<span class="warn">${esc(e.message || '')}</span>`; return; }
+    const pick = n => !m.names || m.names.includes(n);
+    box.innerHTML = `<label class="small"><input type="checkbox" id="mmOn" ${m.on ? 'checked' : ''}> 유튜브·내 영상 소리가 방송(OBS)에 나가는 동안 아래 마이크를 끄고, 끝나면 다시 켭니다</label>
+      <div id="mmList" style="margin:6px 0 0">${m.mics ? (m.mics.length ? m.mics.map(n => `<label class="small" style="display:inline-flex;gap:4px;margin:2px 12px 2px 0"><input type="checkbox" data-mic="${esc(n)}" ${pick(n) ? 'checked' : ''}>${esc(n)}</label>`).join('')
+        : '<span class="muted small">OBS에 마이크(오디오 입력) 소스가 없습니다</span>') : `<span class="muted small">${esc(m.error || '')}</span>`}</div>
+      <div class="row" style="margin:6px 0 0"><button class="btn sm" id="mmSave">저장</button><span class="muted small">${m.muted?.length ? '지금 끈 마이크: ' + esc(m.muted.join(', ')) : ''}</span></div>
+      <p class="muted small" style="margin:4px 0 0">OBS 안의 방송 소리만 끕니다. 교회 스피커·믹서는 그대로입니다. 원래 꺼져 있던 마이크는 건드리지 않습니다. 데스크톱 오디오(음악 소리)는 끄지 않습니다.</p>`;
+    box.querySelector('#mmSave').onclick = async () => {
+      const boxes = [...box.querySelectorAll('[data-mic]')];
+      const names = boxes.length && boxes.some(b => !b.checked) ? boxes.filter(b => b.checked).map(b => b.dataset.mic) : null;   // 모두 고르면 '모든 마이크'(나중에 생긴 마이크도)
+      try { await api('PUT', '/api/micmute', { on: box.querySelector('#mmOn').checked, ...(boxes.length ? { names } : {}) }); toast('저장했습니다'); mmDraw(); }
+      catch (e) { toast(e.message || '저장하지 못했습니다'); }
+    };
+  };
+  mmDraw();
+  D.querySelector('#arOn').onchange = async e => { try { await api('PUT', '/api/autorec', { on: e.target.checked }); S.settings.autoRecord = { on: e.target.checked }; toast(e.target.checked ? '방송하면 녹화도 켭니다' : '방송 녹화 함께 켜기를 껐습니다'); } catch (err) { toast(err.message || '저장하지 못했습니다'); } };
   D.querySelector('#owSave').onclick = async () => {
     const b = { on: D.querySelector('#owOn').checked, port: D.querySelector('#owPort').value.trim() };
     const pw = D.querySelector('#owPw').value; if (pw) b.pw = pw;
@@ -1655,6 +1687,80 @@ function openOBS() {
 // 📜 말씀 배경: 🎨 자막 스타일 → 말씀 탭 설정(기본 두루마리) · ＋ 성경 창은 지난번 고른 쪽
 const bibleScrollDefault = () => S.style?.byType?.bible?.main?.scroll === true;   // 기본은 두루마리 없음
 function bibleScrollPick() { let v = null; try { v = localStorage.getItem('wc-bible-scroll'); } catch {} return v === 'on' || v === 'off' ? v : (bibleScrollDefault() ? 'on' : 'off'); }
+
+// ⤡ 그림 크기·자리: 모서리를 끌면 크기(비율 그대로, Shift 는 자유롭게), 가운데를 끌면 자리. 화면에 대한 % 로 슬라이드에 저장(box)
+function openResize(it, s) {
+  const def = s.img ? { x: 5, y: 5, w: 90, h: 90 } : { x: 0, y: 0, w: 100, h: 100 };
+  let box = { ...(WC.boxOf(s) || def) };
+  const body = openDlg(`
+    <div class="dlg-head"><h3>⤡ 그림 크기·자리</h3><button class="icon" data-x>✕</button></div>
+    <p class="muted small" style="margin:0 0 8px">그림의 모서리를 끌면 크기(비율 그대로 · Shift 를 누르면 자유롭게), 가운데를 끌면 자리가 바뀝니다. 저장하면 예배당 화면과 방송(그림 그대로 보낼 때)에 같이 적용됩니다.</p>
+    <div class="rz-stage"><div class="wc-screen rz-scr"></div><div class="rz-box" title="끌어서 옮기기"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-p="100">꽉 차게</button><button class="btn sm" data-p="80">80%</button><button class="btn sm" data-p="60">60%</button><button class="btn sm" data-p="40">40%</button><span class="muted small" id="rzInfo"></span></div>
+    <div class="dlg-foot"><button class="btn" id="rzReset">원래대로</button><div class="grow"></div><button class="btn" data-x>취소</button><button class="btn primary" id="rzSave">저장</button></div>`);
+  const scr = body.querySelector('.rz-scr'), bx = body.querySelector('.rz-box'), stage = body.querySelector('.rz-stage'), info = body.querySelector('#rzInfo');
+  const r1 = v => Math.round(v * 10) / 10;
+  const paint = () => {
+    WC.thumb(scr, { ...s, box }, S.style, it, true);
+    Object.assign(bx.style, { left: box.x + '%', top: box.y + '%', width: box.w + '%', height: box.h + '%' });
+    info.textContent = `가로 ${Math.round(box.w)}% · 세로 ${Math.round(box.h)}%`;
+  };
+  let drag = null;
+  bx.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    drag = { h: e.target.dataset.h || 'move', x0: e.clientX, y0: e.clientY, b0: { ...box }, r: stage.getBoundingClientRect() };
+    try { bx.setPointerCapture(e.pointerId); } catch {}
+  });
+  const move = e => {
+    if (!drag) return;
+    const { h, b0, r } = drag, dx = (e.clientX - drag.x0) / r.width * 100, dy = (e.clientY - drag.y0) / r.height * 100;
+    if (h === 'move') { box = { ...b0, x: r1(Math.min(95, Math.max(-b0.w + 5, b0.x + dx))), y: r1(Math.min(95, Math.max(-b0.h + 5, b0.y + dy))) }; return paint(); }
+    let w = b0.w + (h.includes('e') ? dx : -dx), hh = b0.h + (h.includes('s') ? dy : -dy);
+    if (!e.shiftKey) { const k = Math.abs(w / b0.w - 1) >= Math.abs(hh / b0.h - 1) ? w / b0.w : hh / b0.h; w = b0.w * k; hh = b0.h * k; }   // 비율 그대로 (더 많이 끈 쪽을 따름)
+    w = Math.max(5, Math.min(300, w)); hh = Math.max(5, Math.min(300, hh));
+    box = { w: r1(w), h: r1(hh), x: r1(h.includes('w') ? b0.x + b0.w - w : b0.x), y: r1(h.includes('n') ? b0.y + b0.h - hh : b0.y) };
+    paint();
+  };
+  const up = () => { drag = null; };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  body.querySelectorAll('[data-p]').forEach(b => (b.onclick = () => { const p = +b.dataset.p; box = { x: (100 - p) / 2, y: (100 - p) / 2, w: p, h: p }; paint(); }));
+  body.querySelector('#rzReset').onclick = () => { box = { ...def }; paint(); };
+  const done = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); closeDlg(); };
+  body.querySelectorAll('[data-x]').forEach(b => (b.onclick = done));
+  body.querySelector('#rzSave').onclick = async () => {
+    const same = ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - def[k]) < 0.05);
+    const slides = item(it.id).slides.map(x => {
+      if (x.id !== s.id) return x;
+      const { box: _old, ...rest } = x;
+      return same ? rest : { ...rest, box: { x: r1(box.x), y: r1(box.y), w: r1(box.w), h: r1(box.h) } };
+    });
+    try { await api('PUT', '/api/items/' + it.id, { slides }); done(); toast(same ? '그림을 원래 크기로 되돌렸습니다' : '그림 크기·자리를 저장했습니다'); }
+    catch (e) { toast(e.message || '저장하지 못했습니다'); }
+  };
+  paint();
+}
+
+// 🚦 방송 전 점검: 초록(좋음)·노랑(확인)·빨강(문제) — 살펴보기만 하고 아무것도 바꾸지 않음
+async function openPrecheck() {
+  const body = openDlg(`
+    <div class="dlg-head"><h3>🚦 방송 전 점검</h3><button class="icon" data-x>✕</button></div>
+    <div id="pcSum" class="pc-sum muted">살펴보는 중… (몇 초 걸립니다)</div>
+    <div id="pcList" class="pc-list"></div>
+    <p class="small" style="margin:8px 0 0"><a href="/help" target="_blank" rel="noopener">🖼 연결이 안 될 때 (그림 안내) 열기</a></p>
+    <p class="muted small" style="margin:8px 0 0">살펴보기만 하고 OBS 방송·녹화는 켜거나 끄지 않습니다. 인터넷 업로드 속도는 OBS 설정 → 방송 → '대역폭 테스트'로 확인할 수 있습니다.</p>
+    <div class="dlg-foot"><button class="btn" id="pcAgain">↻ 다시 점검</button><div class="grow"></div><button class="btn primary" data-x>닫기</button></div>`);
+  body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
+  const SUM = { ok: '🟢 방송할 준비가 되었습니다', warn: '🟡 확인할 것이 있습니다', bad: '🔴 고쳐야 할 것이 있습니다' };
+  const run = async () => {
+    const sum = body.querySelector('#pcSum'), list = body.querySelector('#pcList');
+    sum.className = 'pc-sum muted'; sum.textContent = '살펴보는 중… (몇 초 걸립니다)'; list.innerHTML = '';
+    let r; try { r = await api('GET', '/api/precheck'); } catch (e) { sum.textContent = '점검하지 못했습니다: ' + (e.message || ''); return; }
+    sum.className = 'pc-sum pc-' + r.level; sum.textContent = SUM[r.level] || '';
+    list.innerHTML = r.items.map(x => `<div class="pc-row pc-${x.level}"><span class="pc-dot"></span><div><b>${esc(x.title)}</b> <span>${esc(x.detail)}</span>${x.todo ? `<div class="pc-todo">→ ${esc(x.todo)}</div>` : ''}</div></div>`).join('');
+  };
+  body.querySelector('#pcAgain').onclick = run;
+  run();
+}
 
 // ↶ 되돌리기 · ↷ 다시 하기
 function showUndo(u) {
@@ -1802,6 +1908,7 @@ function openSettings() {
     <h4 style="margin:18px 0 8px">🔤 내 글꼴</h4>
     <div class="row wrap"><span>${(S.settings.fonts || []).length ? `올린 글꼴 ${S.settings.fonts.length}개` : '<span class="muted">아직 올린 글꼴이 없습니다</span>'}</span>
       <label class="btn sm" title="여러 파일을 한꺼번에 골라도 됩니다">글꼴 파일 올리기<input type="file" id="stFont" accept=".ttf,.otf,.woff,.woff2" multiple hidden></label></div>
+    <p class="small warn-note" style="margin:6px 0">⚠ 유료 글꼴(산돌·윤디자인 등)은 영상·방송에 쓰려면 사용 허락(영상용 라이선스)이 따로 필요한 경우가 많습니다. 올리기 전에 그 글꼴의 사용 범위를 확인하세요. 프로그램에 든 글꼴 13가지는 모두 무료(OFL)로 방송에 써도 됩니다.</p>
     <div id="stFontList">${(S.settings.fonts || []).map(f => `<div class="row" style="margin:4px 0"><span class="grow" style="font-family:'${esc(f.family)}', sans-serif;font-size:18px">${esc(f.name)} — 가나다 ABC 123</span><button class="btn sm" data-fontdel="${esc(f.id)}" title="이 글꼴을 지웁니다 (쓰던 곳은 기본 글꼴로)">지우기</button></div>`).join('')}</div>
     <p class="muted small">교회가 가진 글꼴 파일(.ttf · .otf · .woff · .woff2)을 올리면 🎨 자막 스타일과 내 모양의 글꼴 목록 맨 아래에 🔤 표시로 나옵니다. 예배당 화면·방송(OBS)·리모컨 어디서나 같은 글꼴로 보입니다. 글꼴마다 사용 허락(라이선스)이 다르니 교회에서 써도 되는 글꼴인지 확인하세요.</p>
     <h4 style="margin:18px 0 8px">성경</h4>
@@ -2687,6 +2794,7 @@ function bind() {
   initSplits();
   $('#addBlank').onclick = () => addBlankSlide().catch(e => toast(e.message));
   // ↶ 되돌리기 · ↷ 다시 하기 (⌘Z · ⌘⇧Z, 윈도우 Ctrl+Z · Ctrl+Y)
+  $('#checkBtn') && ($('#checkBtn').onclick = openPrecheck);
   $('#undoBtn').onclick = () => doUndo(false);
   $('#redoBtn').onclick = () => doUndo(true);
   api('GET', '/api/undo').then(showUndo).catch(() => {});

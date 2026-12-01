@@ -162,6 +162,7 @@ function addItem(b) {
 // mediaObs: 미디어 배경을 방송(OBS)에도 / mediaFit: auto · cover · contain · small
 const live = { itemId: null, index: 0, black: false, clear: false, logo: false, overlayOff: false, pip: true, camOnly: false, tvNoImg: false, mediaBg: null, mediaObs: false, mediaFit: 'auto', obsMain: false, cam: null,
   msg: '', timer: null, prop: null, auto: null, yt: null, rev: 0 };
+let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
 
 const isLocal = req => {
@@ -355,6 +356,7 @@ app.get('/slides/:id([a-f0-9]{12}).html', (req, res) => {
   res.send(html);
 });
 app.get('/remote', (req, res) => res.sendFile(path.join(__dirname, 'public', 'remote.html')));
+app.get('/help', (req, res) => res.sendFile(path.join(__dirname, 'public', 'help.html'), NO_STORE));   // 🖼 연결이 안 될 때 (그림 안내)
 // 화면 페이지·코드는 캐시에 남기지 않음: OBS 브라우저 소스가 옛 화면을 붙잡아 멈춰 보이지 않게 (no-store)
 const NO_STORE = { cacheControl: false, headers: { 'Cache-Control': 'no-store' } };
 for (const p of ['output', 'overlay', 'stage']) app.get('/' + p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'display.html'), NO_STORE));
@@ -1115,6 +1117,7 @@ function obsWsPublic() {
 const obsWatch = obsws.watch(obsWsCfg, PORT, st => {
   obsWsState = { ...obsWsState, ...st, ...(st.connected ? { error: '' } : {}) };
   if (st.refreshed?.length) console.log('OBS 방송 자막 새로고침:', st.refreshed.join(', '));
+  if (st.connected) setTimeout(() => { micWant = null; micSync(); }, 0);   // OBS와 다시 연결되면 마이크 끄기도 다시 판단
   for (const c of controls) sendTo(c, { type: 'obsws', ...obsWsPublic() });
 });
 app.get('/api/obsws', needLocal, (req, res) => res.json(obsWsPublic()));
@@ -1187,6 +1190,154 @@ app.post('/api/display/open', needLocal, (req, res) => {
     else exec(`start "" msedge ${args.map(a => `"${a}"`).join(' ')}`, { shell: 'cmd.exe' }, err => err && console.log('예배당 화면 창을 열지 못했습니다:', err.message));
   });
   res.json({ ok: true, browser: kind });
+});
+
+// ── 🎤 음악이 방송에 나갈 때 OBS 마이크 잠시 끄기 ──
+// 유튜브·내 영상 소리가 방송(OBS)으로 나가는 동안 고른 OBS 마이크를 음소거 → 끝나면(멈춤·끄기·끝) 다시 켬
+// 교회 스피커·믹서는 건드리지 않음 (OBS 안 소리만). 원래 꺼져 있던 마이크는 건드리지 않고, 끝난 뒤에도 켜지 않음
+// 설정: db.settings.micMute = { on, names } — names 가 없으면 OBS 의 마이크(오디오 입력) 소스 모두
+function musicToStream() {
+  const y = live.yt;
+  return !!(y && y.playing && !y.ended && !y.error && y.obs && (y.sound === 'obs' || y.sound === 'both'));
+}
+async function obsMics() {
+  const { inputs = [] } = await obsWatch.req('GetInputList');
+  return inputs.filter(i => MIC_KINDS.test(i.inputKind || '')).map(i => i.inputName);
+}
+function micSync() {
+  const mm = db.settings.micMute || {};
+  let conn = false; try { conn = obsWatch.connected; } catch { return; }   // 켜지는 중(OBS 연결 준비 전)이면 건너뜀
+  const want = !!mm.on && musicToStream() && conn;
+  if (want === micWant && !(!want && micMutedByUs.size)) return;
+  micWant = want;
+  micBusy = micBusy.then(async () => {
+    try {
+      if (want) {
+        const all = await obsMics(), names = Array.isArray(mm.names) ? all.filter(n => mm.names.includes(n)) : all;
+        for (const n of names) {
+          const { inputMuted } = await obsWatch.req('GetInputMute', { inputName: n });
+          if (inputMuted) continue;   // 원래 꺼져 있던 마이크는 건드리지 않음
+          await obsWatch.req('SetInputMute', { inputName: n, inputMuted: true });
+          micMutedByUs.add(n);
+        }
+        if (micMutedByUs.size) console.log('🎤 음악이 방송에 나가는 동안 OBS 마이크 끔:', [...micMutedByUs].join(', '));
+      } else if (micMutedByUs.size) {
+        for (const n of micMutedByUs) await obsWatch.req('SetInputMute', { inputName: n, inputMuted: false }).catch(() => {});
+        console.log('🎤 OBS 마이크 다시 켬:', [...micMutedByUs].join(', '));
+        micMutedByUs = new Set();
+      }
+    } catch (e) { console.log('🎤 OBS 마이크를 바꾸지 못했습니다:', e.message); }
+    for (const c of controls) sendTo(c, { type: 'micmute', muted: [...micMutedByUs] });
+  });
+}
+app.get('/api/micmute', needLocal, async (req, res) => {
+  const mm = db.settings.micMute || {};
+  let mics = null, error = '';
+  if (obsWatch.connected) { try { mics = await obsMics(); } catch (e) { error = e.message; } }
+  else error = obsWsCfg() ? 'OBS와 연결되어 있지 않습니다' : 'OBS 자동 연결(OBS WebSocket)을 먼저 켜세요';
+  res.json({ on: !!mm.on, names: Array.isArray(mm.names) ? mm.names : null, mics, error, muted: [...micMutedByUs] });
+});
+app.put('/api/micmute', needLocal, (req, res) => {
+  const b = req.body || {}, mm = { ...(db.settings.micMute || {}) };
+  if ('on' in b) mm.on = !!b.on;
+  if ('names' in b) mm.names = Array.isArray(b.names) ? b.names.map(x => String(x).slice(0, 200)).slice(0, 50) : null;   // null = 모든 마이크
+  db.settings.micMute = mm; changed(); micWant = null; micSync();   // 설정이 바뀌면 지금 상태로 다시 판단
+  res.json({ on: !!mm.on, names: mm.names ?? null });
+});
+
+// ── ⏺ 방송하면서 PC에도 녹화: OBS 방송이 시작되면 OBS 녹화도 켜고, 방송이 끝나면 (우리가 켠 녹화만) 끔 ──
+// 인터넷이 끊겨도 예배 영상 전체가 이 컴퓨터(OBS 녹화 폴더)에 남음. 사람이 녹화를 직접 끄면 그 방송 동안은 다시 켜지 않음
+let recByUs = false, recHands = false;
+const REC_POLL = +process.env.WC_REC_POLL || 5000;
+setInterval(async () => {
+  if (!(db.settings.autoRecord?.on)) return;
+  let conn = false; try { conn = obsWatch.connected; } catch { return; }
+  if (!conn) return;
+  try {
+    const [st, rc] = await Promise.all([obsWatch.req('GetStreamStatus'), obsWatch.req('GetRecordStatus')]);
+    if (st.outputActive) {
+      if (!rc.outputActive && !recByUs && !recHands) {
+        await obsWatch.req('StartRecord'); recByUs = true;
+        console.log('⏺ OBS 방송이 시작되어 녹화도 켰습니다');
+        for (const c of controls) sendTo(c, { type: 'toast', msg: '⏺ 방송이 시작되어 이 컴퓨터에도 녹화를 켰습니다' });
+      } else if (!rc.outputActive && recByUs) { recByUs = false; recHands = true; }   // 사람이 녹화를 껐음 → 이번 방송 동안은 다시 켜지 않음
+    } else {
+      if (recByUs && rc.outputActive) {
+        await obsWatch.req('StopRecord');
+        console.log('⏺ OBS 방송이 끝나 녹화도 껐습니다');
+        for (const c of controls) sendTo(c, { type: 'toast', msg: '⏺ 방송이 끝나 녹화도 껐습니다 (OBS 녹화 폴더에 저장됨)' });
+      }
+      recByUs = false; recHands = false;
+    }
+  } catch (e) { /* OBS 가 바쁘거나 끊김 — 다음에 다시 */ }
+}, REC_POLL).unref();
+app.get('/api/autorec', needLocal, (req, res) => res.json({ on: !!db.settings.autoRecord?.on, recByUs }));
+app.put('/api/autorec', needLocal, (req, res) => { db.settings.autoRecord = { on: !!req.body?.on }; changed(); res.json({ on: db.settings.autoRecord.on }); });
+
+// ── 🚦 방송 전 점검 (신호등): 인터넷·유튜브·OBS·화면·저장 공간 — 살펴보기만 하고 아무것도 바꾸지 않음 ──
+const precheck = require('./lib/precheck');
+const CHECK_URL = process.env.WC_CHECK_URL || 'https://www.youtube.com';             // 점검에서는 가짜 주소로 바꿈
+const CHECK_RTMP = (process.env.WC_CHECK_RTMP || 'a.rtmp.youtube.com:1935').split(':');  // 유튜브 방송 받는 서버
+const CAM_KINDS = /av_capture|avcapture|dshow_input|v4l2_input|decklink/i;
+const MIC_KINDS = /coreaudio_input|wasapi_input|pulse_input|alsa_input|sck_audio/i;
+app.get('/api/precheck', needLocal, async (req, res) => {
+  const { row } = precheck, out = [];
+  const [web, rtmp] = await Promise.all([precheck.reachUrl(CHECK_URL), precheck.reachTcp(CHECK_RTMP[0], +CHECK_RTMP[1] || 1935)]);
+  out.push(web.ok ? row('net', '인터넷', web.ms > 1500 ? 'warn' : 'ok', `연결됨 · 응답 ${web.ms}ms${web.ms > 1500 ? ' (느림)' : ''}`, web.ms > 1500 ? '와이파이보다 랜선 연결을 권합니다' : '')
+    : row('net', '인터넷', 'bad', `연결 안 됨 (${web.error || web.status})`, '공유기·랜선을 확인하세요. 예배당 화면 자막은 인터넷 없이도 됩니다'));
+  out.push(rtmp.ok ? row('yt', '유튜브 방송 서버', 'ok', `닿음 · ${rtmp.ms}ms`)
+    : row('yt', '유튜브 방송 서버', 'bad', `닿지 않음 (${rtmp.error})`, '인터넷을 확인하세요. 교회 공유기가 방송(1935번)을 막는지도 확인하세요'));
+  // OBS (OBS WebSocket 을 켰을 때만 안쪽까지)
+  const cfg = obsWsCfg();
+  if (!cfg) out.push(row('obs', 'OBS', 'warn', 'OBS 자동 연결이 꺼져 있어 OBS 안쪽(방송 키·카메라·마이크·녹화 공간)은 볼 수 없습니다', '🎥 OBS 자막 주소 창 → OBS와 연결되면 자동으로 자막 새로고침 켜기'));
+  else {
+    let q = null, tmp = null;
+    try {
+      if (obsWatch.connected) q = obsWatch.req;
+      else { tmp = await obsws.connect({ ...cfg, timeoutMs: 4000 }); q = tmp.req; }
+      const [stream, rec, dir, svc, stats, inputs] = await Promise.all([
+        q('GetStreamStatus').catch(() => null), q('GetRecordStatus').catch(() => null), q('GetRecordDirectory').catch(() => null),
+        q('GetStreamServiceSettings').catch(() => null), q('GetStats').catch(() => null), q('GetInputList').catch(() => null)]);
+      out.push(row('obs', 'OBS', 'ok', '연결됨' + (stream?.outputActive ? ' · 지금 방송 중' : ' · 방송 시작 전') + (rec?.outputActive ? ' · 녹화 중' : '')));
+      if (stream?.outputReconnecting) out.push(row('obsnet', 'OBS 방송 연결', 'bad', 'OBS가 유튜브에 다시 연결하는 중입니다', '인터넷 상태를 확인하세요'));
+      const ss = svc?.streamServiceSettings || {};
+      out.push(ss.key || ss.server ? row('key', '방송 키', 'ok', '설정되어 있음' + (svc.streamServiceType === 'rtmp_common' && ss.service ? ` (${String(ss.service).slice(0, 30)})` : ''))
+        : row('key', '방송 키', 'warn', 'OBS에 방송 키(스트림 키)가 없습니다', 'OBS 설정 → 방송에서 YouTube 계정 연결 또는 스트림 키 넣기'));
+      const list = inputs?.inputs || [];
+      const cams = list.filter(i => CAM_KINDS.test(i.inputKind || ''));
+      out.push(cams.length ? row('cam', '카메라', 'ok', `${cams.length}개: ${cams.slice(0, 3).map(i => i.inputName).join(', ')}`)
+        : row('cam', '카메라', 'warn', 'OBS에 카메라(비디오 캡처 장치) 소스가 없습니다', 'OBS 소스 ＋ → 비디오 캡처 장치'));
+      const mics = list.filter(i => MIC_KINDS.test(i.inputKind || ''));
+      const muted = await Promise.all(mics.map(i => q('GetInputMute', { inputName: i.inputName }).then(r => !!r.inputMuted).catch(() => false)));
+      const liveMics = mics.filter((_, k) => !muted[k]);
+      out.push(!mics.length ? row('mic', '마이크', 'warn', 'OBS에 마이크(오디오 입력) 소스가 없습니다', 'OBS 소스 ＋ → 오디오 입력 캡처')
+        : liveMics.length ? row('mic', '마이크', 'ok', `켜짐: ${liveMics.slice(0, 3).map(i => i.inputName).join(', ')}`)
+        : row('mic', '마이크', 'warn', '마이크가 모두 음소거되어 있습니다', 'OBS 오디오 믹서에서 🔇 를 눌러 켜세요'));
+      out.push(db.settings.autoRecord?.on ? row('autorec', '방송하면서 녹화', 'ok', '켜짐 — 방송을 시작하면 이 컴퓨터에도 녹화합니다' + (rec?.outputActive ? ' (지금 녹화 중)' : ''))
+        : row('autorec', '방송하면서 녹화', 'off', '꺼짐', '켜 두면 인터넷이 끊겨도 예배 영상이 남습니다 (🎥 OBS 자막 주소 창)'));
+      const gb = dir?.recordDirectory ? precheck.freeGB(dir.recordDirectory) : null;
+      out.push(gb == null ? row('rec', '녹화 공간', 'warn', '녹화 폴더 공간을 알 수 없습니다')
+        : row('rec', '녹화 공간', gb < 5 ? 'bad' : gb < 20 ? 'warn' : 'ok', `남은 공간 ${gb}GB${gb < 20 ? ' (예배 1시간 녹화에 2~4GB)' : ''}`, gb < 20 ? '지난 녹화 파일을 옮기거나 지우세요' : ''));
+      if (stats) {
+        const skip = stats.renderTotalFrames ? stats.renderSkippedFrames / stats.renderTotalFrames : 0;
+        out.push(stats.cpuUsage > 80 || skip > 0.05 ? row('cpu', 'OBS 컴퓨터 부담', 'warn', `CPU ${Math.round(stats.cpuUsage)}% · 건너뛴 화면 ${Math.round(skip * 100)}%`, '다른 프로그램을 끄거나 OBS 출력 해상도를 낮추세요')
+          : row('cpu', 'OBS 컴퓨터 부담', 'ok', `CPU ${Math.round(stats.cpuUsage)}% · 화면 ${Math.round(stats.activeFps)}fps`));
+      }
+    } catch (e) { out.push(row('obs', 'OBS', 'bad', 'OBS에 연결하지 못했습니다: ' + e.message, 'OBS가 켜져 있는지, 도구 → WebSocket 서버 설정이 켜져 있는지 확인하세요')); }
+    finally { tmp?.close(); }
+  }
+  // 라온예배송출 화면들
+  const open = role => [...wss.clients].filter(c => c.readyState === 1 && c.role === role).length;
+  const nMain = open('main'), nOv = open('overlay');
+  out.push(nMain ? row('tv', '예배당 화면', 'ok', `열려 있음${nMain > 1 ? ` (${nMain}개)` : ''}`) : row('tv', '예배당 화면', 'warn', '열려 있지 않습니다', '📺 예배당 화면 열기'));
+  out.push(nOv ? row('ov', 'OBS 자막 화면', 'ok', `연결됨${obsStatus?.level >= 4 ? ' · 장면 전환 가능' : ''}`) : row('ov', 'OBS 자막 화면', 'warn', 'OBS에 자막 소스가 연결되어 있지 않습니다', '🎥 OBS 자막 주소를 OBS 브라우저 소스에 넣으세요 (자막이 멈췄으면 🔄 OBS 자막 새로고침)'));
+  const svc = db.services.find(s => s.id === db.currentServiceId);
+  out.push(svc?.itemIds?.length ? row('svc', '예배 순서', 'ok', `${svc.name || ''} · ${svc.itemIds.length}개`) : row('svc', '예배 순서', 'warn', '예배 순서가 비어 있습니다', '왼쪽 예배 순서에 자료를 넣으세요'));
+  const dgb = precheck.freeGB(store.DATA_DIR);
+  if (dgb != null) out.push(row('disk', '이 컴퓨터 저장 공간', dgb < 0.5 ? 'bad' : dgb < 2 ? 'warn' : 'ok', `남은 공간 ${dgb}GB`, dgb < 2 ? '필요 없는 파일을 지우세요' : ''));
+  const rank = { bad: 3, warn: 2, ok: 1, off: 0 };
+  const worst = out.reduce((w, r) => (rank[r.level] > rank[w] ? r.level : w), 'ok');
+  res.json({ at: Date.now(), level: worst, items: out });
 });
 
 app.post('/api/quit', needLocal, (req, res) => {
@@ -1332,7 +1483,7 @@ function broadcast(msg) {
   const s = JSON.stringify(msg);
   for (const c of wss.clients) if (c.readyState === 1) c.send(s);
 }
-function pushLive() { live.rev++; broadcast(snapshot()); }
+function pushLive() { live.rev++; broadcast(snapshot()); micSync(); }
 // 운영 화면(창) 관리: 자막을 넘기는 운영 창은 하나만
 const controls = new Set();
 const sendTo = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
@@ -1341,6 +1492,8 @@ wss.on('connection', (ws, req) => {
   ws.send(JSON.stringify(snapshot()));
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
+    // 화면이 자기가 무엇인지 알려 줌 (🚦 방송 전 점검: 예배당 화면·OBS 자막 화면이 열려 있는지)
+    if (m.type === 'hello' && ['main', 'overlay', 'stage'].includes(m.role)) { ws.role = m.role; return; }
     // OBS 브라우저 소스(방송 PC)가 알려 주는 상태: 장면 전환 권한, 장면 이름 목록
     if (m.type === 'obsStatus') {
       obsStatus = { level: Math.max(-1, Math.min(9, parseInt(m.level) || 0)), scenes: (Array.isArray(m.scenes) ? m.scenes : []).slice(0, 60).map(x => String(x).slice(0, 100)), at: Date.now() };

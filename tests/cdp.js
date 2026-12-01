@@ -46,7 +46,14 @@ async function launch(dir, _port, extra = []) {
     if (d.id && wait.has(d.id)) { const { res, rej } = wait.get(d.id); wait.delete(d.id); d.error ? rej(new Error(JSON.stringify(d.error))) : res(d.result); }
     if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
   });
-  const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; wait.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
+  // 모든 요청에 시간 제한 (기본 30초): 컴퓨터가 몹시 바빠 연결이 끊기거나 대답이 없어도 점검 전체가 멈추지 않게
+  const send = (method, params = {}, ms = 30000) => new Promise((res, rej) => {
+    const i = ++id;
+    const t = setTimeout(() => { wait.delete(i); rej(new Error(`크롬이 ${ms / 1000}초 동안 대답하지 않음: ${method}`)); }, ms);
+    wait.set(i, { res: v => { clearTimeout(t); res(v); }, rej: e => { clearTimeout(t); rej(e); } });
+    try { ws.send(JSON.stringify({ id: i, method, params })); } catch (e) { clearTimeout(t); wait.delete(i); rej(e); }
+  });
+  ws.on('close', () => { for (const [, w] of wait) w.rej(new Error('크롬과 연결이 끊김')); wait.clear(); });
   await send('Page.enable'); await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   // 알림 창(alert·confirm)은 자동으로 '확인'
@@ -56,7 +63,7 @@ async function launch(dir, _port, extra = []) {
     errors,
     // 페이지가 다 열릴 때까지(최대 15초) 기다린 뒤 ms 만큼 더 기다림 — 컴퓨터가 바쁠 때 빈 화면을 점검하지 않게
     async go(url, ms = 1500) {
-      await send('Page.navigate', { url });
+      await send('Page.navigate', { url }, 20000).catch(() => {});   // 대답이 늦어도 아래에서 다 열렸는지 다시 봄
       await sleep(100);
       for (let i = 0; i < 75; i++) {
         // 이동 중에는 대답이 없을 수 있어 1초만 기다림 (멈추지 않게)

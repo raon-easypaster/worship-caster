@@ -53,7 +53,9 @@
   function connect() {
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
     ws.onopen = () => {
-      document.getElementById('offline').style.display = 'none'; wsNow = ws; reportOBS();
+      document.getElementById('offline').style.display = 'none'; wsNow = ws;
+      try { ws.send(JSON.stringify({ type: 'hello', role: mode })); } catch {}   // 🚦 방송 전 점검: 어떤 화면이 열려 있는지
+      reportOBS();
       // 라온예배송출이 다시 켜졌으면(업데이트·재시작) 새 화면 코드를 받도록 새로고침
       fetch('/api/boot', { cache: 'no-store' }).then(r => r.json()).then(({ boot, lang }) => {
         if (lang !== I18N.lang) { I18N.setLang(lang); if (snap) WC.render(screen, snap, mode, { fade: false }); }
