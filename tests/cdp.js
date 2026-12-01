@@ -12,11 +12,25 @@ const CHROMES = [
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const findChrome = () => CHROMES.find(p => fs.existsSync(p));
 
-async function launch(dir, port = 9339, extra = []) {
+const started = new Set();   // 이 점검이 켠 크롬 — 점검이 어떻게 끝나든 함께 끔 (남은 크롬이 쌓이지 않게)
+process.on('exit', () => { for (const p of started) { try { p.kill('SIGKILL'); } catch {} } });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
+
+// port 는 예전 호출과 맞추려고 받기만 함. 실제로는 크롬이 빈 번호를 스스로 고름(0) →
+// 예전에 남은 크롬이 같은 번호를 쥐고 있어도 그 크롬(옛 자료·기억)에 붙지 않음
+async function launch(dir, _port, extra = []) {
   const chrome = findChrome();
   if (!chrome) return null;
-  const proc = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--hide-scrollbars',
+  const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--hide-scrollbars',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--autoplay-policy=no-user-gesture-required', ...extra, 'about:blank'], { stdio: 'ignore' });
+  started.add(proc); proc.on('exit', () => started.delete(proc));
+  // 크롬이 고른 번호는 자기 자료 폴더의 DevToolsActivePort 첫 줄에 적힘
+  let port = 0;
+  for (let i = 0; i < 150 && !port; i++) {
+    try { port = parseInt(fs.readFileSync(require('path').join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0], 10) || 0; } catch {}
+    if (!port) await sleep(100);
+  }
+  if (!port) throw new Error('점검용 크롬을 켜지 못함 (DevToolsActivePort 없음)');
   let list;
   for (let i = 0; i < 150; i++) {
     try { list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); if (list.find(t => t.type === 'page')) break; } catch {}

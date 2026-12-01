@@ -908,6 +908,10 @@ function openItemEditor(id, focusIndex, preset) {
         <option value="caption" ${bcVal === 'caption' ? 'selected' : ''}>자동 — 글자는 자막 바로, 그림은 화면 그대로</option>
         <option value="full" ${bcVal === 'full' ? 'selected' : ''}>예배당 화면 그대로 보내기 (배경·글꼴까지)</option>
         <option value="none" ${bcVal === 'none' ? 'selected' : ''}>보내지 않기 — 예배당 화면에만 (기도 제목 등)</option></select>
+      <label class="bible-only">말씀 배경</label><select id="eScroll" class="bible-only">
+        <option value="on" ${it.scroll === 'on' ? 'selected' : ''}>📜 두루마리</option>
+        <option value="off" ${it.scroll === 'off' ? 'selected' : ''}>기존 모양 (모양(테마) 배경)</option>
+        <option value="" ${!it.scroll ? 'selected' : ''}>🎨 자막 스타일 설정 따르기 (지금: ${bibleScrollDefault() ? '두루마리' : '기존 모양'})</option></select>
       <label class="song-only">가사 찾기</label><div class="song-only"><div class="row" style="margin:0">
         <input id="eLyQ" style="flex:1;min-width:160px" placeholder="곡 제목 (가수를 함께 쓰면 더 잘 찾습니다)"><button class="btn sm" id="eLyGo">🔎 가사 찾아 넣기</button></div>
       <div id="eLyRes" class="lyres"></div>
@@ -1064,6 +1068,7 @@ function openItemEditor(id, focusIndex, preset) {
   };
   const typeUI = () => {
     body.querySelectorAll('.song-only').forEach(x => x.classList.toggle('hidden', it.type !== 'song'));
+    body.querySelectorAll('.bible-only').forEach(x => x.classList.toggle('hidden', it.type !== 'bible'));
     body.querySelectorAll('.no-html').forEach(x => x.classList.toggle('hidden', it.type === 'html'));
     body.querySelector('#eKeepNote').textContent = KEEP.has(it.type) ? '찬양 자료실에 남습니다' : it.kept ? '자료실에 보관된 자료입니다' : '예배 순서에서 빼면 지워집니다';
   };
@@ -1075,6 +1080,7 @@ function openItemEditor(id, focusIndex, preset) {
   };
   body.querySelector('#eTheme').onchange = e => { it.theme = e.target.value; draw(); };
   body.querySelector('#eBc').onchange = e => { it.noBroadcast = e.target.value === 'none'; it.bcFull = e.target.value === 'full'; };
+  body.querySelector('#eScroll').onchange = e => { it.scroll = e.target.value; };
   // 브라우저로 직접 찾기: 사람이 여는 검색 화면은 막히지 않음 → 가사를 복사해 📋 버튼으로 넣음
   const findUrl = (site, title) => {
     const t = encodeURIComponent(title), q = encodeURIComponent(title + ' 가사');
@@ -1228,6 +1234,7 @@ function openBible() {
       <label>번역본</label><select id="bV">${S.bibleVersions.map(v => `<option ${v === S.bibleDefault ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
       <label>함께 보일 번역본</label><select id="bV2"><option value="">없음</option>${S.bibleVersions.map(v => `<option>${esc(v)}</option>`).join('')}</select>
       <label>슬라이드당 절 수</label><select id="bN"><option>1</option><option>2</option><option>3</option></select>
+      <label>두루마리</label><label class="ovq-chk" title="켜면 예배당 화면은 펼친 두루마리 위에, 방송 자막도 두루마리 모양으로 나갑니다. 끄면 예전 모양. 다음에도 기억합니다"><input type="checkbox" id="bScroll" ${bibleScrollPick() === 'on' ? 'checked' : ''}> 📜 말씀 두루마리 보이기</label>
       <label>번역본 이름</label><label class="ovq-chk" title="구절 아래 '창세기 3:16 (개역개정)'의 (개역개정) 부분 — 끄면 '창세기 3:16'만 나옵니다. 다음에도 기억합니다"><input type="checkbox" id="bShowV" ${S.settings.bibleNoVer ? '' : 'checked'}> 화면에 번역본 이름 보이기 (예: 개역개정)</label>
     </div>
     <p class="muted small">성경 본문은 ⚙︎ 설정 → 성경 폴더 또는 성경 텍스트 가져오기로 연결합니다.</p>
@@ -1266,7 +1273,9 @@ function openBible() {
       if (t2) text += '\n\n' + t2;
       slides.push({ text, ref: `${res.book} ${res.ch}:${r}` + (showV ? ` (${res.version}${t2 ? ' · ' + res2.version : ''})` : '') });
     }
-    const it = await api('POST', '/api/items', { type: 'bible', title: showV ? `${res.title} ${res.version}` : res.title, theme: defTheme('bible', defTheme('song')), slides, after: afterId() });
+    const scroll = body.querySelector('#bScroll')?.checked ? 'on' : 'off';
+    try { localStorage.setItem('wc-bible-scroll', scroll); } catch {}   // 다음에도 같은 쪽으로
+    const it = await api('POST', '/api/items', { type: 'bible', title: showV ? `${res.title} ${res.version}` : res.title, theme: defTheme('bible', defTheme('song')), scroll, slides, after: afterId() });
     selId = it.id; closeDlg(); toast('말씀 슬라이드를 만들고 예배 순서에 넣었습니다');
   };
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
@@ -1501,7 +1510,7 @@ function openStyle(pre, tab) {
         <label>배경색</label><input type="color" id="m_bg" value="${esc(V.main.bg)}">
         <label>움직이는 배경</label><select id="m_motion">${Object.entries(WC.MOTIONS).map(([k, n]) => `<option value="${k}" ${k === (V.main.motion || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <label>배경 동영상</label><div class="row" style="margin:0"><span class="muted small grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(vidName)}</span><button class="btn sm" id="mvPick">동영상 고르기</button></div>
-        ${T0 === 'bible' ? `<label>📜 두루마리 배경</label><input type="checkbox" id="m_scroll" ${V.main.scroll !== false ? 'checked' : ''} title="말씀을 펼친 두루마리 위에 (먹색 글자)">` : ''}
+        ${T0 === 'bible' ? `<label>📜 두루마리 배경</label><input type="checkbox" id="m_scroll" ${V.main.scroll === true ? 'checked' : ''} title="말씀을 펼친 두루마리 위에 (먹색 글자)">` : ''}
         <label>움직이는 배경 켜기</label><input type="checkbox" id="m_motionOn" ${T0 ? 'disabled title="전체 탭에서 정합니다"' : ''} ${V.main.motionOn !== false ? 'checked' : ''}>
       </div><div id="sPvMain" class="wc-screen pv" style="margin-top:10px"></div>
       <p class="muted small">움직이는 배경은 그림 배경이 없는 글자 슬라이드 뒤에 깔립니다. 자료마다 ✎ 편집 → 모양(테마)으로 따로 정할 수도 있습니다.</p></div>
@@ -1514,7 +1523,7 @@ function openStyle(pre, tab) {
         <label>자막 바 색</label><input type="color" id="o_box" value="${esc(V.overlay.box)}">
         <label>바 불투명도</label><input type="range" id="o_boxOpacity" min="0" max="1" step="0.05" value="${esc(V.overlay.boxOpacity)}">
         <label>위치</label><select id="o_position"><option value="bottom" ${V.overlay.position === 'bottom' ? 'selected' : ''}>아래</option><option value="middle" ${V.overlay.position === 'middle' ? 'selected' : ''}>가운데</option><option value="top" ${V.overlay.position === 'top' ? 'selected' : ''}>위</option></select>
-        ${T0 === 'bible' ? `<label>📜 두루마리 자막 바</label><input type="checkbox" id="o_scroll" ${V.overlay.scroll !== false ? 'checked' : ''} title="자막 바를 펼친 두루마리 모양으로 (먹색 글자)">` : ''}
+        ${T0 === 'bible' ? `<label>📜 두루마리 자막 바</label><input type="checkbox" id="o_scroll" ${V.overlay.scroll === true ? 'checked' : ''} title="자막 바를 펼친 두루마리 모양으로 (먹색 글자)">` : ''}
         <label>곡명·구절 표시</label><input type="checkbox" id="o_showTitle" ${V.overlay.showTitle ? 'checked' : ''}>
         <div class="form-sec">🖼 그림 보내기 (악보·사진·PPT)</div>
         <label>보내는 방식</label><select id="o_imgMode" title="악보·사진·PPT 그림 슬라이드를 방송에 어떻게 보낼지">
@@ -1642,6 +1651,10 @@ function openOBS() {
   D.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('복사했습니다'); });
   D.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
 }
+
+// 📜 말씀 배경: 🎨 자막 스타일 → 말씀 탭 설정(기본 두루마리) · ＋ 성경 창은 지난번 고른 쪽
+const bibleScrollDefault = () => S.style?.byType?.bible?.main?.scroll === true;   // 기본은 두루마리 없음
+function bibleScrollPick() { let v = null; try { v = localStorage.getItem('wc-bible-scroll'); } catch {} return v === 'on' || v === 'off' ? v : (bibleScrollDefault() ? 'on' : 'off'); }
 
 // ↶ 되돌리기 · ↷ 다시 하기
 function showUndo(u) {

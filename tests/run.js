@@ -21,6 +21,12 @@ async function check(name, fn) {
   catch (e) { results.push([false, name, e.message]); process.stdout.write(`  ✗ ${name}\n      → ${e.message}\n`); }
 }
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+// 기다리기: fn() 이 참이 될 때까지 (최대 ms) — 고정 시간만 기다리면 컴퓨터가 바쁠 때 아직 안 된 것을 보고 실패함. 마지막 값을 돌려줌
+async function until(fn, ms = 6000, step = 200) {
+  let v; const end = Date.now() + ms;
+  do { v = await fn(); if (v) return v; await new Promise(r => setTimeout(r, step)); } while (Date.now() < end);
+  return v;
+}
 async function api(method, url, body, extra = {}) {
   const opt = { method, headers: { Origin: BASE, ...extra.headers } };
   if (body instanceof FormData) opt.body = body;
@@ -56,6 +62,8 @@ async function main() {
   fs.writeFileSync(TEST_PDF, makePdf(2));   // 실제 리브레오피스·키노트·파워포인트는 켜지 않음
   srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF, WC_FAKE_LAUNCH: FAKE_LAUNCH }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => (log += d)); srv.stderr.on('data', d => (log += d));
+  // 시험 서버가 점검 도중에 스스로 꺼지면 이유와 마지막 기록을 보여 줌 (뒤 점검이 모두 'fetch failed' 로만 나오지 않게)
+  srv.on('exit', (code, sig) => { if (!global.__wcDone) console.log(`\n  ⚠ 시험 서버가 점검 도중 꺼졌습니다 (끝 코드 ${code}, 신호 ${sig}) — 마지막 기록:\n${log.slice(-3000)}\n`); });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/me'); break; } catch { await sleep(200); } }
 
   console.log('[서버]');
@@ -248,8 +256,8 @@ async function main() {
     const lg = await fetch(R + '/api/login', { method: 'POST', headers: { Origin: R, 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: st.settings.pin }) });
     const cookie = (lg.headers.get('set-cookie') || '').split(';')[0]; ok(cookie, 'PIN 로그인이 안 됨');
     const post = num => fetch(R + '/api/hymns/learn', { method: 'POST', headers: { Origin: R, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ num, title: '덮어쓰기', lyrics: '가' }) });
-    ok((await post(555)).status === 403, '이미 있는 555장을 덮어씀');
-    ok((await post(556)).status === 200, '새 번호는 기억해야 함');
+    const r1 = await post(555); ok(r1.status === 403, '이미 있는 555장을 덮어씀: ' + r1.status);
+    const r2 = await post(556); ok(r2.status === 200, `새 번호는 기억해야 함: ${r2.status} ${(await r2.text()).slice(0, 120)}`);
   });
   await check('찬송가: 제목 없는 "N장" 줄 · 한 곡 한 파일(파일 이름 번호) · 여러 파일 한꺼번에 · EUC-KR · 못 읽은 파일 알림', async () => {
     const fd = new FormData();
@@ -354,6 +362,7 @@ async function main() {
     await api('PUT', '/api/style', { main: { size: 6.3 } }); await sleep(400);
     const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const f = path.join(DATA, 'backups', `db-${day}.json`);
+    await until(() => fs.existsSync(f), 5000);   // 저장이 늦게 끝나는 바쁜 컴퓨터에서도
     ok(fs.existsSync(f), '오늘 보관본이 없음');
     const j = JSON.parse(fs.readFileSync(f, 'utf8')); ok(Array.isArray(j.items) && j.items.length > 0, '보관본이 자료가 아님');
     const src = fs.readFileSync(path.join(ROOT, 'lib', 'store.js'), 'utf8'); ok(/KEEP_DAYS = 14/.test(src), '보관 개수 규칙이 바뀜');
@@ -512,13 +521,28 @@ async function main() {
   chrome = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-chrome-')));
   const c = chrome;
   // 운영 화면 열기 (앞 페이지 연결이 늦게 끊겨 '이미 열려 있음'이 뜨면 '이 창에서 계속')
+  // 운영 화면 넘겨받기: 화면이 준비되고(자료 S·연결) '이미 열려 있음' 안내가 뜨면 '이 창에서 계속'을 눌러,
+  // 정말 이 창이 운영 중이 될 때까지 기다림 (고정 시간만 기다리면 컴퓨터가 바쁠 때 넘겨받기 전에 다음 단계로 가서 실패함)
+  const takeControl = async (p, settle = 2000) => {
+    await p.go(BASE + '/control', settle);
+    for (let i = 0; i < 40; i++) {
+      const st = JSON.parse(await p.eval(`(() => { const b = document.querySelector('#wnTake'); if (b) b.click();
+        return JSON.stringify({ ready: typeof S !== 'undefined' && !!S && typeof wsNow !== 'undefined' && !!wsNow && wsNow.readyState === 1, inactive: typeof inactive !== 'undefined' && inactive }); })()`));
+      if (st.ready && !st.inactive) { await sleep(400); if (!(await p.eval(`!!document.querySelector('#wnTake')`))) return; }
+      await sleep(250);
+    }
+  };
   const openControl = async () => {
-    await c.go(BASE + '/control', 2500); await c.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);
+    await takeControl(c, 2500);
     // 자료(S)를 다 받을 때까지 기다림 (늦으면 다음 점검이 빈 화면을 보게 됨)
     for (let i = 0; i < 40 && !(await c.eval(`typeof S !== 'undefined' && !!S`)); i++) await sleep(250);
     if (!(await c.eval(`typeof S !== 'undefined' && !!S`))) console.log('      (운영 화면 자료가 안 옴:', await c.eval(`fetch('/api/state').then(r => r.status + ' ' + r.statusText).catch(e => String(e))`), ')');
   };
   const noErr = () => { const e = c.errors.splice(0); ok(!e.length, '화면 오류: ' + e.join(' | ')); };
+  // 화면 확인: 바로 한 번만 보지 않고, 될 때까지(최대 4초) 다시 봄 — 화면이 늦게 그려지는 바쁜 컴퓨터에서도 같은 것을 확인
+  //   (확인만 하는 식에만 씀. 누르기·값 바꾸기가 든 식은 c.eval 그대로)
+  const seen = (expr, ms = 4000) => until(() => c.eval(expr), ms);
+  const seenOn = (p, expr, ms = 4000) => until(() => p.eval(expr), ms);
   await check('유튜브 영상: 주소 알아보기·일시정지·10초·끄기·모두 끄기', async () => {
     let r = await api('POST', '/api/live', { yt: { open: 'https://youtu.be/aqz-KE-bpKQ?t=1m30s' } });
     ok(r.live.yt?.id === 'aqz-KE-bpKQ' && r.live.yt.pos === 90 && r.live.yt.playing && r.live.yt.tv && !r.live.yt.obs, JSON.stringify(r.live.yt));
@@ -542,7 +566,7 @@ async function main() {
     ok(s.length === 1 && s[0].num === 99, JSON.stringify(s));
   });
   await openControl();
-  await check('운영 화면이 오류 없이 열림', async () => { ok(await c.eval(`!!document.querySelector('#slides')`), '운영 화면이 안 그려짐'); noErr(); });
+  await check('운영 화면이 오류 없이 열림', async () => { ok(await seen(`!!document.querySelector('#slides')`), '운영 화면이 안 그려짐'); noErr(); });
   await check('찬양마다 배경 영상: 자료실 영상을 슬라이드 칸에 끌어다 놓으면 저장·예배당 화면 뒤에 깔림·✕로 빼기', async () => {
     const vid = (await api('GET', '/api/media')).find(m => /\.(mp4|mov|webm)$/i.test(m.url));
     ok(vid, '시험할 영상이 없음');
@@ -554,13 +578,14 @@ async function main() {
     }
     c.errors.splice(0);
     await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(300);
-    ok(await c.eval(`document.querySelector('#itemVid').classList.contains('hidden')`), '영상이 없는데 표시가 보임');
+    ok(await seen(`document.querySelector('#itemVid').classList.contains('hidden')`), '영상이 없는데 표시가 보임');
     // 끌어다 놓기 (자료실 칸 → 슬라이드 칸)
     await c.eval(`(() => { const dt = new DataTransfer(); dt.setData('application/x-wc-media', ${JSON.stringify(vid.url)});
       const box = document.querySelector('#slides');
       box.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
       box.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return 1; })()`);
-    await sleep(800);
+    await until(async () => (await api('GET', '/api/state')).items.find(x => x.id === it.id)?.motionVideo === vid.url, 5000);
+    await until(() => c.eval(`!document.querySelector('#itemVid').classList.contains('hidden')`), 3000);
     let st = await api('GET', '/api/state'), saved = st.items.find(x => x.id === it.id);
     ok(saved.motionVideo === vid.url, `저장 안 됨: ${saved.motionVideo}`);
     ok(saved.slides.length === 2 && saved.slides[0].text === '가사 한 줄' && !saved.slides.some(s => s.bg), '슬라이드가 바뀜');
@@ -578,7 +603,7 @@ async function main() {
     st = await api('GET', '/api/state'); saved = st.items.find(x => x.id === it.id);
     ok(saved.motionVideo === '', '빼기가 안 됨');
     for (let i = 0; i < 15 && !(await c.eval(`document.querySelector('#itemVid').classList.contains('hidden')`)); i++) await sleep(200);   // 바쁠 때 화면이 늦게 바뀜
-    ok(await c.eval(`document.querySelector('#itemVid').classList.contains('hidden')`), '빼도 표시가 남음');
+    ok(await seen(`document.querySelector('#itemVid').classList.contains('hidden')`), '빼도 표시가 남음');
     await api('POST', '/api/live', { reset: true });
     await api('DELETE', '/api/items/' + it.id);
     noErr();
@@ -598,7 +623,7 @@ async function main() {
       li[${to}].dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
       li[${to}].dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
       li[${from}].dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true })); return 1; })()`);
-    ok(await c.eval(`document.querySelector('#serviceList li').draggable`), '순서 칸을 끌 수 없음');
+    ok(await seen(`document.querySelector('#serviceList li').draggable`), '순서 칸을 끌 수 없음');
     await drag(0, 2, 1); await sleep(600); ok(await order() === '나다가', '맨 위를 맨 아래로: ' + await order());
     await drag(2, 0, 0); await sleep(600); ok(await order() === '가나다', '맨 아래를 맨 위로: ' + await order());
     await drag(0, 1, 1); await sleep(600); ok(await order() === '나가다', '한 칸 아래로: ' + await order());
@@ -629,14 +654,17 @@ async function main() {
   });
   await check('🎨 내 모양: 설정 창에서 만들기 · 예배당 화면에 글꼴·배경 색·배경 사진 · OBS 는 자막 바 그대로', async () => {
     await openControl(); c.errors.splice(0);
-    await c.eval(`(openSettings(), document.querySelector('#stThemeNew').click(), 1)`); await sleep(400);
+    await c.eval(`(openSettings(), 1)`); await until(() => c.eval(`!!document.querySelector('#stThemeNew')`), 5000);
+    await c.eval(`(document.querySelector('#stThemeNew').click(), 1)`); await until(() => c.eval(`!!document.querySelector('#dlgBody #tmSave')`), 5000);
     await c.eval(`(() => { const b = document.querySelector('#dlgBody'); b.querySelector('#tmName').value = '화면 점검 모양'; b.querySelector('#tmBg').value = '#3a1f0f';
-      b.querySelector('#tmFont').value = "'Nanum Myeongjo', serif"; b.querySelector('#tmBg').dispatchEvent(new Event('input')); b.querySelector('#tmSave').click(); return 1; })()`); await sleep(900);
+      b.querySelector('#tmFont').value = "'Nanum Myeongjo', serif"; b.querySelector('#tmBg').dispatchEvent(new Event('input')); b.querySelector('#tmSave').click(); return 1; })()`);
+    await until(async () => Object.values((await api('GET', '/api/state')).settings.themes || {}).some(t => t.name === '화면 점검 모양'), 5000);
     const st = await api('GET', '/api/state');
     const [key] = Object.entries(st.settings.themes).find(([, t]) => t.name === '화면 점검 모양') || [];
     ok(key, '새 모양이 저장되지 않음');
-    ok(await c.eval(`!!document.querySelector('#stMyThemes [data-te=${key}] .wc-screen *')`), '설정 창에 내 모양 미리보기가 없음');
-    ok(await c.eval(`[...document.querySelectorAll('#eTheme option, #stThemeDefs option')].some(o => o.value === ${JSON.stringify(key)})`), '모양 목록에 내 모양이 없음');
+    await until(() => c.eval(`!!document.querySelector('#stMyThemes [data-te=${key}] .wc-screen *')`), 5000);
+    ok(await seen(`!!document.querySelector('#stMyThemes [data-te=${key}] .wc-screen *')`), '설정 창에 내 모양 미리보기가 없음');
+    ok(await seen(`[...document.querySelectorAll('#eTheme option, #stThemeDefs option')].some(o => o.value === ${JSON.stringify(key)})`), '모양 목록에 내 모양이 없음');
     noErr(); await c.eval(`(closeDlg(), 1)`);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     const fd = new FormData(); fd.append('files', new Blob([png]), 'theme_bg.png');
@@ -652,7 +680,7 @@ async function main() {
     v = await look(); ok(v.img.includes(m.url) && v.under && /Nanum Myeongjo/.test(v.font), '배경 사진이 글자 뒤에 안 깔림: ' + JSON.stringify(v));
     noErr();
     await c.go(BASE + '/overlay', 1500);
-    ok(await c.eval(`!document.querySelector('.wc-bg') && (document.querySelector('.wc-ov-text')?.innerText || '').includes('목자')`), 'OBS 자막이 바뀜');
+    ok(await seen(`!document.querySelector('.wc-bg') && (document.querySelector('.wc-ov-text')?.innerText || '').includes('목자')`), 'OBS 자막이 바뀜');
     noErr();
     await api('POST', '/api/live', { reset: true });
     await openControl(); c.errors.splice(0);   // 다음 점검은 운영 화면에서
@@ -665,7 +693,7 @@ async function main() {
       c.errors.splice(0);   // 앞 점검의 오류가 넘어오지 않게
       await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector(${JSON.stringify(sel)}).click(), 1)`);
       await sleep(700);
-      ok(await c.eval(`document.querySelector('#dlg').open`), '창이 안 열림');
+      ok(await seen(`document.querySelector('#dlg').open`), '창이 안 열림');
       noErr();
       await c.eval(`(closeDlg(), 1)`); await sleep(150);
     });
@@ -689,19 +717,28 @@ async function main() {
     ok(/170,0,0/.test(h.n.ov.replace(/\s/g, '')) && /top:4cqh/.test(h.n.ov), '광고 방송 자막에 광고 값이 안 들어감: ' + h.n.ov.slice(0, 200));
     ok(!/#123456/i.test(h.s.main) && !/170,0,0/.test(h.s.ov.replace(/\s/g, '')) && /bottom:5cqh/.test(h.s.ov), '찬양까지 광고 값으로 바뀜');
     // 창: 광고 탭 → 배경색 바꾸기 → 탭에 • → 적용하면 광고에만 저장
-    await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#styleBtn').click(), 1)`); await sleep(600);
-    await c.eval(`(document.querySelector('[data-tab="notice"]').click(), 1)`); await sleep(300);
-    ok(await c.eval(`document.querySelector('[data-tab="notice"]').classList.contains('primary') && document.querySelector('#m_aspect').disabled`), '광고 탭이 안 골라짐(또는 화면 비율이 잠기지 않음)');
+    if (!(await c.eval(`!!document.querySelector('#styleBtn') && typeof S !== 'undefined' && !!S`))) await openControl();   // 앞 점검이 다른 화면에 두고 갔으면
+    await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#styleBtn').click(), 1)`);
+    await until(() => c.eval(`!!document.querySelector('[data-tab="notice"]')`), 5000);
+    await c.eval(`(document.querySelector('[data-tab="notice"]').click(), 1)`);
+    await until(() => c.eval(`document.querySelector('[data-tab="notice"]')?.classList.contains('primary')`), 3000);
+    ok(await seen(`document.querySelector('[data-tab="notice"]').classList.contains('primary') && document.querySelector('#m_aspect').disabled`), '광고 탭이 안 골라짐(또는 화면 비율이 잠기지 않음)');
     await c.eval(`(() => { const e = document.querySelector('#m_bg'); e.value = '#224466'; e.dispatchEvent(new Event('input')); return 1; })()`);
     await c.eval(`(document.querySelector('[data-tab=""]').click(), 1)`); await sleep(300);
-    ok(await c.eval(`document.querySelector('[data-tab="notice"]').innerText.includes('•') && document.querySelector('#m_bg').value !== '#224466'`), '전체 탭에 광고 값이 보이거나 • 표시가 없음');
-    await c.eval(`(document.querySelector('#sSave').click(), 1)`); await sleep(600);
+    ok(await seen(`document.querySelector('[data-tab="notice"]').innerText.includes('•') && document.querySelector('#m_bg').value !== '#224466'`), '전체 탭에 광고 값이 보이거나 • 표시가 없음');
+    await c.eval(`(document.querySelector('#sSave').click(), 1)`);
+    await until(async () => (await api('GET', '/api/state')).style.byType?.notice?.main?.bg === '#224466', 5000);
     let st = await api('GET', '/api/state');
     ok(st.style.byType?.notice?.main?.bg === '#224466' && st.style.main.bg !== '#224466', '광고만 저장되지 않음: ' + JSON.stringify(st.style.byType));
-    await c.eval(`(document.querySelector('#styleBtn').click(), 1)`); await sleep(600);
-    await c.eval(`(document.querySelector('[data-tab="notice"]').click(), 1)`); await sleep(300);
-    await c.eval(`(document.querySelector('#sTypeReset').click(), 1)`); await sleep(300);
-    await c.eval(`(document.querySelector('#sSave').click(), 1)`); await sleep(600);
+    await until(() => c.eval(`!!S.style.byType?.notice && !(document.querySelector('#dlg')?.open)`), 5000);   // 운영 화면이 저장된 값을 받을 때까지
+    await c.eval(`(document.querySelector('#styleBtn').click(), 1)`);
+    await until(() => c.eval(`!!document.querySelector('[data-tab="notice"]')`), 5000);
+    await c.eval(`(document.querySelector('[data-tab="notice"]').click(), 1)`);
+    await until(() => c.eval(`!!document.querySelector('#sTypeReset')`), 5000);
+    await c.eval(`(document.querySelector('#sTypeReset').click(), 1)`);
+    await until(() => c.eval(`!document.querySelector('#sTypeReset')`), 3000);
+    await c.eval(`(document.querySelector('#sSave').click(), 1)`);
+    await until(async () => !(await api('GET', '/api/state')).style.byType, 5000);
     st = await api('GET', '/api/state');
     ok(!st.style.byType, '되돌리기가 안 됨: ' + JSON.stringify(st.style.byType));
     noErr();
@@ -711,7 +748,7 @@ async function main() {
     const it = await api('POST', '/api/items', { type: 'song', title: '빈칸 점검곡', slides: [{ text: '가' }, { text: '나' }, { text: '다' }] });
     await sleep(500);
     await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
-    ok(await c.eval(`!document.querySelector('#addBlank').disabled`), '자료를 골랐는데 단추가 꺼져 있음');
+    ok(await seen(`!document.querySelector('#addBlank').disabled`), '자료를 골랐는데 단추가 꺼져 있음');
     await api('POST', '/api/live', { itemId: it.id, index: 0 }); await sleep(500);
     await c.eval(`(document.querySelector('#addBlank').click(), 1)`); await sleep(700);
     let sl = (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides.map(x => x.text);
@@ -826,7 +863,7 @@ async function main() {
       // 예배당 화면은 창을 직접 열지 않고, 라온예배송출이 그 모니터에 '전체화면으로 시작하는' 전용 창을 띄움 (점검에서는 띄울 명령만 남김)
       ok(!r.got, '예배당 화면을 브라우저 창(window.open)으로 열었음: ' + JSON.stringify(r.got));
       ok(/처음부터 전체화면/.test(r.note), '모니터 고르기 창 안내가 다름: ' + r.note);
-      await sleep(300);
+      await until(() => fs.existsSync(FAKE_LAUNCH), 5000);   // 운영 화면 → 서버 요청이 늦게 끝나도
       const L = JSON.parse(fs.readFileSync(FAKE_LAUNCH, 'utf8')).args;
       const has = x => L.includes(x);
       ok(has('--start-fullscreen') && has('--window-position=1440,0') && has('--window-size=1920,1080'), '2번 모니터에 전체화면으로 띄우지 않음: ' + L.join(' '));
@@ -843,13 +880,14 @@ async function main() {
         finally { window.getScreenDetails = keep.gsd; window.open = keep.open; }
       })()`));
       ok(!one.got && !one.dlg, '모니터 하나일 때 창으로 열었음(흰 제목 줄): ' + JSON.stringify(one));
+      await until(() => fs.existsSync(FAKE_LAUNCH), 5000);
       const L1 = fs.existsSync(FAKE_LAUNCH) ? JSON.parse(fs.readFileSync(FAKE_LAUNCH, 'utf8')).args : [];
       ok(L1.includes('--start-fullscreen') && L1.includes(`--app=${BASE}/output?nohint&dw=1`), '모니터 하나일 때 전체화면 전용 창이 아님: ' + L1.join(' '));
       // 전용 창으로 연 예배당 화면: 안내 문구 없음
       await c.go(BASE + '/output?nohint&dw=1', 1200);
-      ok(await c.eval(`!document.getElementById('hint')`), '전용 창 예배당 화면에 안내 문구가 나옴');
+      ok(await seen(`!document.getElementById('hint')`), '전용 창 예배당 화면에 안내 문구가 나옴');
       // 프롬프터는 예전처럼 전체화면 창으로
-      await c.go(BASE + '/control', 2000); await c.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);
+      await takeControl(c);
       const r2 = JSON.parse(await c.eval(`(async () => {
         const S2 = [{ left: 0, top: 0, width: 1440, height: 900, availLeft: 0, availTop: 25, availWidth: 1440, availHeight: 875, label: '노트북', isPrimary: true },
                     { left: 1440, top: 0, width: 1920, height: 1080, availLeft: 1440, availTop: 0, availWidth: 1920, availHeight: 1080, label: 'TV', isPrimary: false }];
@@ -888,7 +926,7 @@ async function main() {
       ok(!ov.hint && ov.asked === 0, 'OBS 화면에 전체화면 안내가 나옴: ' + JSON.stringify(ov));
       ok(!c.errors.length, '화면 오류: ' + c.errors.join(' | '));
     } finally {
-      await c.go(BASE + '/control', 2000); await c.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);   // 다음 점검은 운영 화면에서
+      await takeControl(c);   // 다음 점검은 운영 화면에서
     }
     noErr();
   });
@@ -954,10 +992,10 @@ async function main() {
     r = await look();
     ok(r.bar && !r.main && !r.mbase, '끄고 나서 자막 바로 안 돌아옴(또는 배경이 남음): ' + JSON.stringify(r));
     // 운영 화면 단추
-    await c.go(BASE + '/control', 2000); await c.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);
+    await takeControl(c);
     await c.eval(`(document.querySelector('#obsMain').click(), 1)`); await sleep(700);
     ok((await api('GET', '/api/state')).live.live.obsMain === true, '[📺 방송도 예배당처럼] 단추가 안 켜짐');
-    ok(await c.eval(`document.querySelector('#obsMain').classList.contains('on')`), '단추에 켜짐 표시가 없음');
+    ok(await seen(`document.querySelector('#obsMain').classList.contains('on')`), '단추에 켜짐 표시가 없음');
     await c.eval(`(document.querySelector('#obsMain').click(), 1)`); await sleep(700);
     ok((await api('GET', '/api/state')).live.live.obsMain === false, '다시 누르면 꺼져야 함');
     await api('POST', '/api/live', { reset: true });
@@ -971,7 +1009,7 @@ async function main() {
       const it = await api('POST', '/api/items', { type: 'song', title: 'OBS 화면 점검', slides: [{ text: '찬양 가사 한 줄' }], place: true });
       await api('POST', '/api/live', { itemId: it.id, index: 0 });
       // 운영 화면: 단추 → 카메라 목록 → 띄우기
-      await cc.go(BASE + '/control', 2000); await cc.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);
+      await takeControl(cc);
       // 운영 화면 알림을 받아 볼 연결 (운영 창처럼)
       ws = new W(BASE.replace('http', 'ws') + '/ws', { headers: { origin: BASE } });
       await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
@@ -985,10 +1023,10 @@ async function main() {
       const al = JSON.parse(await cc.eval(`JSON.stringify([...document.querySelectorAll('[name=camMode]')].map(r => { const a = r.getBoundingClientRect(), t = r.parentElement.querySelector('b').getBoundingClientRect();
         return { w: Math.round(a.width), dy: Math.round(Math.abs((a.top + a.height / 2) - (t.top + t.height / 2))), left: a.right <= t.left + 1 }; }))`));
       ok(al.length === 2 && al.every(x => x.w < 30 && x.dy <= 8 && x.left), '화면 가득·배경으로 동그라미가 글자와 줄이 안 맞음: ' + JSON.stringify(al));
-      await cc.eval(`(document.querySelector('[name=camMode][value=top]').click(), document.querySelector('#camGo').click(), 1)`); await sleep(700);
-      let L = (await api('GET', '/api/state')).live.live;
+      await cc.eval(`(document.querySelector('[name=camMode][value=top]').click(), document.querySelector('#camGo').click(), 1)`);
+      let L = null; for (let i = 0; i < 25 && !L?.cam; i++) { await sleep(200); L = (await api('GET', '/api/state')).live.live; }   // 컴퓨터가 바쁠 때도 기다림
       ok(L.cam && L.cam.mode === 'top' && L.cam.dev && L.cam.label, '띄우기가 저장 안 됨: ' + JSON.stringify(L.cam));
-      ok(await cc.eval(`document.querySelector('#camBtn').classList.contains('on') && !!document.querySelector('#pvMain > .wc-cam .wc-cam-ph') && !document.querySelector('#pvMain video.wc-cam-v')`), '운영 화면 단추 표시·미리보기 그림이 이상함(미리보기에서 카메라를 열면 안 됨)');
+      ok(await seenOn(cc, `document.querySelector('#camBtn').classList.contains('on') && !!document.querySelector('#pvMain > .wc-cam .wc-cam-ph') && !document.querySelector('#pvMain video.wc-cam-v')`), '운영 화면 단추 표시·미리보기 그림이 이상함(미리보기에서 카메라를 열면 안 됨)');
       // 예배당 화면: 실제로 카메라 화면이 나옴 (화면 가득 = 슬라이드 위)
       await cc.go(BASE + '/output', 1200);
       const tv = () => cc.eval(`(() => { const s = document.querySelector('#screen'), k = [...s.children].map(x => x.className), v = s.querySelector('.wc-cam video');
@@ -1002,16 +1040,16 @@ async function main() {
       r = await tv();
       const ci = r.k.indexOf('wc-cam'), li = r.k.lastIndexOf('wc-layer');
       ok(r.play && ci >= 0 && ci < li && r.text && !r.k.includes('wc-mbase'), '배경으로가 가사 아래에 깔리지 않음: ' + JSON.stringify(r));
-      ok(await cc.eval(`getComputedStyle([...document.querySelectorAll('#screen > .wc-layer')].pop()).backgroundColor === 'rgba(0, 0, 0, 0)'`), '배경으로인데 슬라이드 바탕이 가림');
+      ok(await seenOn(cc, `getComputedStyle([...document.querySelectorAll('#screen > .wc-layer')].pop()).backgroundColor === 'rgba(0, 0, 0, 0)'`), '배경으로인데 슬라이드 바탕이 가림');
       // OBS(방송도 예배당처럼)에는 카메라 층이 없음 (화면이 화면을 비추는 되울림 방지)
       await api('POST', '/api/live', { obsMain: true });
       await c.go(BASE + '/overlay', 1200);
-      ok(await c.eval(`!document.querySelector('#screen .wc-cam') && !!document.querySelector('#screen .wc-text-main')`), 'OBS 화면에 카메라 층이 들어감');
+      ok(await seen(`!document.querySelector('#screen .wc-cam') && !!document.querySelector('#screen .wc-text-main')`), 'OBS 화면에 카메라 층이 들어감');
       await api('POST', '/api/live', { obsMain: false });
       // 끄기: 층이 사라지고 카메라도 닫힘
       await cc.eval(`(window.__tracks = document.querySelector('#screen .wc-cam video').srcObject.getTracks(), 1)`);
       await api('POST', '/api/live', { cam: null }); await sleep(900);
-      ok(await cc.eval(`!document.querySelector('#screen .wc-cam') && window.__tracks.every(t => t.readyState === 'ended')`), '끄기 뒤에도 카메라가 열려 있음');
+      ok(await seenOn(cc, `!document.querySelector('#screen .wc-cam') && window.__tracks.every(t => t.readyState === 'ended')`), '끄기 뒤에도 카메라가 열려 있음');
       // 없는 카메라: 예배당 화면은 그대로, 운영 화면에 알림
       await api('POST', '/api/live', { cam: { mode: 'top', dev: 'nope', label: '없는 카메라' } });
       for (let i = 0; i < 20 && !got.length; i++) await sleep(250);
@@ -1024,7 +1062,7 @@ async function main() {
       ok(!cc.errors.length, '화면 오류: ' + cc.errors.join(' | '));
     } finally {
       try { ws?.close(); } catch {} cc.close();
-      await c.go(BASE + '/control', 2000); await c.eval(`(document.querySelector('#wnTake')?.click(), 1)`); await sleep(300);   // 다음 점검은 운영 화면에서
+      await takeControl(c);   // 다음 점검은 운영 화면에서
     }
     noErr();
   });
@@ -1053,7 +1091,7 @@ async function main() {
     ok(n === 3, 'Shift 로 사이 전부가 안 골라짐: ' + n);
     ok(!(await api('GET', '/api/state')).live.mediaBg, '고르기 중에 눌렀는데 배경으로 나감');
     await c.eval(`(document.querySelector('#mbDone').click(), 1)`);
-    ok(await c.eval(`!mbPick && !mbSel.size && document.querySelector('#mbBar').classList.contains('hidden')`), '그만이 안 됨');
+    ok(await seen(`!mbPick && !mbSel.size && document.querySelector('#mbBar').classList.contains('hidden')`), '그만이 안 됨');
     // 고르기가 꺼진 채 빈 곳에서 끌기 → 고르기가 켜지고 네모 안이 골라짐
     const dragged = await c.eval(`(() => {
       const g = document.querySelector('#mbGrid'), r = g.getBoundingClientRect();
@@ -1067,20 +1105,20 @@ async function main() {
     await c.eval(`(mbSel.clear(), ${JSON.stringify(up.map(x => x.url))}.forEach(u => mbSel.add(u)), mbMark(), window.confirm = () => true, document.querySelector('#mbDel').click(), 1)`); await sleep(900);
     const left = (await api('GET', '/api/media')).map(m => m.name);
     ok(!left.some(x => /mpick_/.test(x)) && left.length >= 1, '한 번에 지우기가 안 됨: ' + left.join(','));
-    ok(await c.eval(`!mbPick && !document.querySelector('#mbGrid .mb-item[data-url*="mpick_"]')`), '지운 뒤 화면에 남음');
+    ok(await seen(`!mbPick && !document.querySelector('#mbGrid .mb-item[data-url*="mpick_"]')`), '지운 뒤 화면에 남음');
     noErr();
   });
   await check('＋ 빈 문구(예배 순서에 들어감) · ＋ 새 곡(찬양 자료실에만): 고르기 창 없이 빈 편집 창이 바로 열림', async () => {
     c.errors.splice(0);
     await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#newBlankText').click(), 1)`); await sleep(600);
-    ok(await c.eval(`document.querySelector('#eType').value === 'text' && document.querySelectorAll('#eSlides .slide-edit').length === 1 && document.querySelector('#eSlides [data-text]').value === ''`), '빈 문구 편집 창이 아님');
+    ok(await seen(`document.querySelector('#eType').value === 'text' && document.querySelectorAll('#eSlides .slide-edit').length === 1 && document.querySelector('#eSlides [data-text]').value === ''`), '빈 문구 편집 창이 아님');
     await c.eval(`(() => { document.querySelector('#eTitle').value = '빈문구 점검'; const t = document.querySelector('#eSlides [data-text]'); t.value = '직접 쓴 문구'; t.dispatchEvent(new Event('input')); document.querySelector('#eSave').click(); return 1; })()`); await sleep(900);
     let st = await api('GET', '/api/state');
     const a = st.items.find(i => i.title === '빈문구 점검');
     ok(a && a.type === 'text' && a.slides[0].text === '직접 쓴 문구', '빈 문구가 저장되지 않음: ' + JSON.stringify(a));
     ok(st.services.find(x => x.id === st.currentServiceId)?.itemIds.includes(a.id), '빈 문구가 예배 순서에 안 들어감');
     await c.eval(`(document.querySelector('#libNewSong').click(), 1)`); await sleep(600);
-    ok(await c.eval(`document.querySelector('#eType').value === 'song' && document.querySelectorAll('#eSlides .slide-edit').length === 1`), '새 곡 편집 창이 아님');
+    ok(await seen(`document.querySelector('#eType').value === 'song' && document.querySelectorAll('#eSlides .slide-edit').length === 1`), '새 곡 편집 창이 아님');
     await c.eval(`(() => { document.querySelector('#eTitle').value = '자료실 새곡 점검'; const t = document.querySelector('#eSlides [data-text]'); t.value = '첫 줄 가사'; t.dispatchEvent(new Event('input')); document.querySelector('#eSave').click(); return 1; })()`); await sleep(900);
     st = await api('GET', '/api/state');
     const b = st.items.find(i => i.title === '자료실 새곡 점검');
@@ -1122,7 +1160,7 @@ async function main() {
     await c.eval(`(document.querySelector('#eSave').click(), 1)`); await sleep(800);
     let asked = await c.eval(`window.__asked.join(' | ')`);
     ok(/똑같은 자료/.test(asked), '묻지 않음: ' + asked);
-    ok(await c.eval(`document.querySelector('#dlg').open`), '[취소]했는데 창이 닫힘');
+    ok(await seen(`document.querySelector('#dlg').open`), '[취소]했는데 창이 닫힘');
     let n1 = (await api('GET', '/api/state')).items.filter(i => i.title.replace(/\s/g, '') === '제목점검곡').length;
     ok(n1 === n0, '[취소]했는데 들어감');
     await c.eval(`(window.confirm = m => (window.__asked.push(m), true), document.querySelector('#eSave').click(), 1)`); await sleep(800);
@@ -1141,7 +1179,7 @@ async function main() {
     const a = await mk('지움점검 하나'), b = await mk('지움점검 둘'), keep = await mk('남김점검 셋');
     await openControl();
     await c.eval(`(document.querySelector('#libPick').click(), 1)`); await sleep(200);
-    ok(await c.eval(`!document.querySelector('#libBar').classList.contains('hidden') && !!document.querySelector('#libList li.pick input[type=checkbox]')`), '고르기 칸이 안 나옴');
+    ok(await seen(`!document.querySelector('#libBar').classList.contains('hidden') && !!document.querySelector('#libList li.pick input[type=checkbox]')`), '고르기 칸이 안 나옴');
     await c.eval(`(() => { const s = document.querySelector('#search'); s.value = '지움점검'; s.dispatchEvent(new Event('input')); return 1; })()`); await sleep(200);
     ok(await c.eval(`document.querySelectorAll('#libList li.pick').length`) === 2, '검색 결과가 2곡이 아님');
     await c.eval(`(document.querySelector('#libAll').click(), 1)`); await sleep(200);
@@ -1151,7 +1189,7 @@ async function main() {
     const st = await api('GET', '/api/state');
     ok(!st.items.some(i => i.id === a.id || i.id === b.id), '고른 곡이 안 지워짐');
     ok(st.items.some(i => i.id === keep.id), '검색 안 된 곡까지 지워짐');
-    ok(await c.eval(`document.querySelector('#libBar').classList.contains('hidden')`), '지운 뒤 고르기가 안 끝남');
+    ok(await seen(`document.querySelector('#libBar').classList.contains('hidden')`), '지운 뒤 고르기가 안 끝남');
     const r = await api('POST', '/api/items/delete', { ids: [] }, { allowFail: true });
     ok(r.status === 400, '빈 목록을 막지 않음');
     await c.eval(`(delete window.confirm, (() => { const s = document.querySelector('#search'); s.value = ''; s.dispatchEvent(new Event('input')); })(), 1)`);
@@ -1196,7 +1234,7 @@ async function main() {
     const it = st.items.find(i => i.title === '교독문 98 점검 교독문');
     ok(it && it.type === 'bible' && it.slides.map(s => s.text).join('|') === '가 줄|나 줄|다 줄|(다같이)\n라 줄', it ? JSON.stringify(it.slides.map(s => s.text)) : '안 들어감');
     await c.eval(`(() => { const i = document.querySelector('#rdQ'); i.value = '목자'; document.querySelector('#rdGo').click(); return 1; })()`); await sleep(700);
-    ok(await c.eval(`!!document.querySelector('#rdRes [data-rd]')`), '본문으로 찾은 목록이 없음');
+    ok(await seen(`!!document.querySelector('#rdRes [data-rd]')`), '본문으로 찾은 목록이 없음');
     await c.eval(`(document.querySelector('#rdLines').value = '2', document.querySelector('#rdLines').dispatchEvent(new Event('change')), closeDlg(), 1)`);
     noErr();
   });
@@ -1209,7 +1247,7 @@ async function main() {
       let st = await api('GET', '/api/state');
       const rd = st.items.filter(i => i.title === '교독문 98 점검 교독문').pop();
       ok(rd?.theme === 'song_galaxy', '교독문이 찬양 모양이 아님: ' + rd?.theme);
-      ok(await c.eval(`['bible', 'reading', 'notice'].every(k => defTheme(k, defTheme('song')) === 'song_galaxy')`), '말씀·광고 기본 모양이 찬양을 따르지 않음');
+      ok(await seen(`['bible', 'reading', 'notice'].every(k => defTheme(k, defTheme('song')) === 'song_galaxy')`), '말씀·광고 기본 모양이 찬양을 따르지 않음');
       await c.eval(`(closeDlg(), document.querySelector('#settingsBtn')?.click(), 1)`); await sleep(700);
       const defs = await c.eval(`Object.fromEntries([...document.querySelectorAll('#stThemeDefs select')].map(s => [s.dataset.def, s.value]))`);
       ok(defs && defs.bible === 'song_galaxy' && defs.reading === 'song_galaxy' && defs.notice === 'song_galaxy', '설정의 기본 모양 칸이 찬양을 따르지 않음: ' + JSON.stringify(defs));
@@ -1241,7 +1279,7 @@ async function main() {
     ok(it && it.slides[0].ref === '창세기 3:16', '끄면: ' + JSON.stringify(it?.slides[0]));
     ok(st.settings.bibleNoVer === true, '설정이 기억되지 않음');
     await c.eval(`(closeDlg(), document.querySelector('#newBible').click(), 1)`); await sleep(500);
-    ok(await c.eval(`document.querySelector('#bShowV').checked === false`), '다시 열면 꺼진 채로 나와야 함');
+    ok(await seen(`document.querySelector('#bShowV').checked === false`), '다시 열면 꺼진 채로 나와야 함');
     await make(true, '창 3:17');
     st = await api('GET', '/api/state');
     it = st.items.filter(i => i.type === 'bible' && i.slides[0]?.text === '점검 본문 둘').pop();
@@ -1293,15 +1331,15 @@ async function main() {
   await check('자료 ✎ 편집 → 배경·추가 그림 따로', async () => {
     await c.eval(`(select(S.items.find(i => i.title === '점검 찬양').id), 1)`); await sleep(400);
     await c.eval(`(document.querySelector('#editItem').click(), 1)`); await sleep(700);
-    ok(await c.eval(`!!document.querySelector('#eSlides [data-m="bg"]') && !!document.querySelector('#eSlides [data-m="img"]')`), '배경·추가 그림 단추가 없음');
+    ok(await seen(`!!document.querySelector('#eSlides [data-m="bg"]') && !!document.querySelector('#eSlides [data-m="img"]')`), '배경·추가 그림 단추가 없음');
     noErr(); await c.eval(`(closeDlg(), 1)`);
   });
   await check('송출 단추: 다음 ▶ · 모두 끄기', async () => {
     await c.eval(`(goLive({ itemId: S.items.find(i => i.title === '점검 찬양').id, index: 0 }), 1)`); await sleep(500);
     await c.eval(`(document.querySelector('#next').click(), 1)`); await sleep(500);
-    ok(await c.eval(`snap.live.index === 1`), '다음 ▶ 이 안 됨');
+    ok(await seen(`snap.live.index === 1`), '다음 ▶ 이 안 됨');
     await c.eval(`(document.querySelector('#reset').click(), 1)`); await sleep(500);
-    ok(await c.eval(`snap.live.clear === true`), '모두 끄기가 안 됨'); noErr();
+    ok(await seen(`snap.live.clear === true`), '모두 끄기가 안 됨'); noErr();
   });
   await check('예배당 화면: 모두 끄기는 검은 화면 (흰 바탕이 남지 않음)', async () => {
     const it = await api('POST', '/api/items', { type: 'notice', title: '밝은 광고', theme: 'notice_bright', slides: [{ text: '흰 바탕', bgColor: '#ffffff' }], place: true });
@@ -1335,7 +1373,7 @@ async function main() {
       await api('PUT', '/api/style', { overlay: { position: 'left' } });
       ok((await api('GET', '/api/state')).style.overlay.position === 'bottom', '이상한 위치 값이 걸러지지 않음');
       await c.go(BASE + '/control', 2000);
-      ok(await c.eval(`[...document.querySelectorAll('.ovq [data-ov="position"] option')].map(o => o.value).join() === 'bottom,middle,top'`), '운영 화면 방송 자막 칸에 가운데 선택이 없음');
+      ok(await seen(`[...document.querySelectorAll('.ovq [data-ov="position"] option')].map(o => o.value).join() === 'bottom,middle,top'`), '운영 화면 방송 자막 칸에 가운데 선택이 없음');
       // 🎨 자막 스타일 창: 방송 자막 칸이 '자막 글자·바' / '그림 보내기' 두 묶음으로 나뉨 (가운데 선택도 있음)
       await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#styleBtn').click(), 1)`); await sleep(600);
       const secs = await c.eval(`(() => { const f = document.querySelector('#o_font')?.closest('.form'); if (!f) return null; const s = [...f.querySelectorAll('.form-sec')]; return { t: s.map(x => x.textContent.trim()), fontIn1: s[0]?.compareDocumentPosition(document.querySelector('#o_font')) & 4, posIn1: s[1]?.compareDocumentPosition(document.querySelector('#o_position')) & 2, imgIn2: s[1]?.compareDocumentPosition(document.querySelector('#o_imgMode')) & 4, mid: !!document.querySelector('#o_position option[value=middle]') }; })()`);
@@ -1351,8 +1389,8 @@ async function main() {
     const r = await c.eval(`(() => { const b = document.querySelectorAll('#slides .slide .qedit, .slide .qedit'); const t = b[1] || b[0]; if (!t) return { n: 0 }; t.click(); return { n: b.length, txt: t.textContent }; })()`);
     await sleep(500);
     ok(r.n > 0 && /빠른 수정/.test(r.txt), '빠른 수정 단추가 없음: ' + JSON.stringify(r));
-    ok(await c.eval(`!!document.querySelector('#dlg')?.open && /빠른 수정/.test(document.querySelector('#dlg h3')?.textContent || '')`), '단추를 눌러도 빠른 수정 창이 안 열림');
-    ok(await c.eval(`snap.live.itemId === ${JSON.stringify(song.id)} && snap.live.index === 0`), '빠른 수정 단추를 누르니 송출이 바뀜');
+    ok(await seen(`!!document.querySelector('#dlg')?.open && /빠른 수정/.test(document.querySelector('#dlg h3')?.textContent || '')`), '단추를 눌러도 빠른 수정 창이 안 열림');
+    ok(await seen(`snap.live.itemId === ${JSON.stringify(song.id)} && snap.live.index === 0`), '빠른 수정 단추를 누르니 송출이 바뀜');
     await c.eval(`(closeDlg(), 1)`); noErr();
   });
   await check('슬라이드마다 글자 색: 빠른 수정에서 고르면 그 슬라이드만 예배당 화면 글자 색이 바뀜 · 다른 슬라이드는 그대로 · [기본]으로 되돌림 · ✎ 편집에도 칸', async () => {
@@ -1371,12 +1409,12 @@ async function main() {
     await c.go(BASE + '/control', 2000);
     await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), select(${JSON.stringify(it.id)}), 1)`); await sleep(500);
     await c.eval(qe(1)); await sleep(500);
-    ok(await c.eval(`!document.querySelector('#qeColorDel').hidden && document.querySelector('#qeColor').value === '#ff0000'`), '빠른 수정 창에 고른 색·[기본]이 안 보임');
+    ok(await seen(`!document.querySelector('#qeColorDel').hidden && document.querySelector('#qeColor').value === '#ff0000'`), '빠른 수정 창에 고른 색·[기본]이 안 보임');
     await c.eval(`(document.querySelector('#qeColorDel').click(), document.querySelector('#qeSave').click(), 1)`); await sleep(900);
     got = (await api('GET', '/api/state')).items.find(i => i.id === it.id);
     ok(!got.slides[1].color, '[기본]으로 되돌아가지 않음: ' + JSON.stringify(got.slides[1]));
     await c.eval(`(document.querySelector('#editItem').click(), 1)`); await sleep(700);
-    ok(await c.eval(`document.querySelectorAll('#eSlides [data-color]').length === 2`), '✎ 편집에 슬라이드마다 글자 색 칸이 없음');
+    ok(await seen(`document.querySelectorAll('#eSlides [data-color]').length === 2`), '✎ 편집에 슬라이드마다 글자 색 칸이 없음');
     await c.eval(`(closeDlg(), 1)`);
     await api('POST', '/api/live', { reset: true });
     noErr();
@@ -1388,7 +1426,7 @@ async function main() {
     ok(!r.pip.length, '화면 속 화면이 켜진 영상이 있음: ' + JSON.stringify(r));
     noErr();
   });
-  await check('프롬프터가 열림', async () => { await c.go(BASE + '/stage', 1500); ok(await c.eval(`!!document.querySelector('.wc-st-cur')`), '프롬프터가 안 그려짐'); noErr(); });
+  await check('프롬프터가 열림', async () => { await c.go(BASE + '/stage', 1500); ok(await seen(`!!document.querySelector('.wc-st-cur')`), '프롬프터가 안 그려짐'); noErr(); });
   await check('프롬프터 글자 150% (짧은 가사는 화면 높이의 12%) · 다음 가사는 크게(7%, 두 줄까지) · 긴 가사는 넘치지 않게 그 슬라이드만 줄임', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '프롬프터 크기', slides: [{ text: '짧은 줄' }, { text: Array(6).fill('아주 길고 긴 가사 한 줄이 여기 있습니다 계속 이어집니다').join('\n') }, { text: '마지막' }], place: true });
     await api('POST', '/api/live', { itemId: it.id, index: 0 });
@@ -1420,7 +1458,7 @@ async function main() {
       const r = await c.eval(`document.fonts.ready.then(() => ({ fam: getComputedStyle([...document.querySelectorAll('#screen > .wc-layer .wc-text-main')].pop()).fontFamily, loaded: document.fonts.check("16px '${f.family}'", '가') && [...document.fonts].some(x => x.family.replace(/["']/g, '') === '${f.family}' && x.status === 'loaded') }))`);
       ok(r.fam.includes(f.family) && r.loaded, '예배당 화면이 내 글꼴로 안 나옴: ' + JSON.stringify(r));
       await c.go(BASE + '/control', 1500);
-      ok(await c.eval(`allFonts().some(([v, n]) => v.includes(${JSON.stringify(f.family)}) && n.includes('우리교회 글꼴'))`), '자막 스타일 글꼴 목록에 내 글꼴이 없음');
+      ok(await seen(`allFonts().some(([v, n]) => v.includes(${JSON.stringify(f.family)}) && n.includes('우리교회 글꼴'))`), '자막 스타일 글꼴 목록에 내 글꼴이 없음');
     } finally {
       await api('PUT', '/api/style', { main: { font: before } });
       await api('POST', '/api/live', { reset: true });
@@ -1453,30 +1491,30 @@ async function main() {
     const labels = await c.eval(`[...document.querySelectorAll('#secNav .secbtn')].map(b => b.textContent)`);
     ok(labels.join(',') === '1절,후렴,2절,후렴', '단추: ' + labels.join(','));
     await c.eval(`(document.querySelectorAll('#secNav .secbtn')[3].click(), 1)`); await sleep(600);
-    ok(await c.eval(`snap.live.itemId === ${JSON.stringify(it.id)} && snap.live.index === 3`), '두 번째 후렴으로 안 넘어감');
-    ok(await c.eval(`document.querySelectorAll('#secNav .secbtn')[3].classList.contains('on')`), '지금 부분 표시가 안 됨'); noErr();
+    ok(await seen(`snap.live.itemId === ${JSON.stringify(it.id)} && snap.live.index === 3`), '두 번째 후렴으로 안 넘어감');
+    ok(await seen(`document.querySelectorAll('#secNav .secbtn')[3].classList.contains('on')`), '지금 부분 표시가 안 됨'); noErr();
   });
   await check('📜 전체 이어 보기 단추: 예배 순서 전체가 자료마다 제목 줄로 · 슬라이드 누르면 송출 · → 로 다음 자료 · 접기 · 끄면 한 자료만', async () => {
     await openControl();
     const n = await c.eval(`service().itemIds.filter(id => item(id)).length`);
     await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(700);
-    ok(await c.eval(`document.querySelector('#allView').classList.contains('on') && S.settings.continuous === true`), '단추가 켜지지 않음');
+    ok(await seen(`document.querySelector('#allView').classList.contains('on') && S.settings.continuous === true`), '단추가 켜지지 않음');
     const secs = await c.eval(`document.querySelectorAll('#slides .allsec').length`);
     ok(secs === n, `제목 줄 ${secs}개, 예배 순서 ${n}개`);
     const ids = await c.eval(`service().itemIds.filter(id => item(id) && WC.seq(item(id)).length)`);
     const a = ids[ids.length - 2], b = ids[ids.length - 1];
     const lastA = await c.eval(`WC.seq(item(${JSON.stringify(a)})).length - 1`);
     await c.eval(`(document.querySelector('#slides .slide[data-item=${JSON.stringify(a)}][data-i="${lastA}"]').click(), 1)`); await sleep(600);
-    ok(await c.eval(`snap.live.itemId === ${JSON.stringify(a)} && snap.live.index === ${lastA}`), '슬라이드를 눌러도 안 나감');
-    ok(await c.eval(`!!document.querySelector('#slides .slide.live[data-item=${JSON.stringify(a)}]')`), '나가는 슬라이드 표시가 없음');
+    ok(await seen(`snap.live.itemId === ${JSON.stringify(a)} && snap.live.index === ${lastA}`), '슬라이드를 눌러도 안 나감');
+    ok(await seen(`!!document.querySelector('#slides .slide.live[data-item=${JSON.stringify(a)}]')`), '나가는 슬라이드 표시가 없음');
     await c.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })), 1)`); await sleep(600);
-    ok(await c.eval(`snap.live.itemId === ${JSON.stringify(b)} && snap.live.index === 0`), '→ 로 다음 자료로 안 넘어감');
-    ok(await c.eval(`selId === ${JSON.stringify(b)} && !!document.querySelector('#slides .slide.live[data-item=${JSON.stringify(b)}]')`), '왼쪽 순서·표시가 따라오지 않음');
+    ok(await seen(`snap.live.itemId === ${JSON.stringify(b)} && snap.live.index === 0`), '→ 로 다음 자료로 안 넘어감');
+    ok(await seen(`selId === ${JSON.stringify(b)} && !!document.querySelector('#slides .slide.live[data-item=${JSON.stringify(b)}]')`), '왼쪽 순서·표시가 따라오지 않음');
     await c.eval(`(document.querySelector('#slides .allsec .fold').click(), 1)`); await sleep(400);
-    ok(await c.eval(`!document.querySelector('#slides .allsec').querySelector('.grid')`), '접기가 안 됨');
+    ok(await seen(`!document.querySelector('#slides .allsec').querySelector('.grid')`), '접기가 안 됨');
     await c.eval(`(document.querySelector('#slides .allsec .fold').click(), 1)`); await sleep(400);
     await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(700);
-    ok(await c.eval(`!document.querySelector('#slides .allsec') && document.querySelector('#slides').classList.contains('grid') && S.settings.continuous === false`), '끄면 한 자료 보기로 안 돌아감');
+    ok(await seen(`!document.querySelector('#slides .allsec') && document.querySelector('#slides').classList.contains('grid') && S.settings.continuous === false`), '끄면 한 자료 보기로 안 돌아감');
     await c.eval(`(goLive({ reset: true }), 1)`); await sleep(300); noErr();
   });
   await check('📜 전체 이어 보기 [✕ 순서에서 빼기]: 예배 순서에서만 빠지고 내용(문구)은 지워지지 않고 자료실에 남음 · ＋로 다시 넣기', async () => {
@@ -1484,14 +1522,14 @@ async function main() {
     await openControl();
     await c.eval(`(S.settings.continuous || document.querySelector('#allView').click(), 1)`); await sleep(700);
     const sel = `#slides .allsec[data-sec=${JSON.stringify(it.id)}] .allrm`;
-    ok(await c.eval(`!!document.querySelector(${JSON.stringify(sel)})`), '제목 줄에 순서에서 빼기 단추가 없음');
+    ok(await seen(`!!document.querySelector(${JSON.stringify(sel)})`), '제목 줄에 순서에서 빼기 단추가 없음');
     await c.eval(`(document.querySelector(${JSON.stringify(sel)}).click(), 1)`); await sleep(900);
     const st = await api('GET', '/api/state');
     const svc = st.services.find(s => s.id === st.currentServiceId);
     const kept = st.items.find(i => i.id === it.id);
     ok(!svc.itemIds.includes(it.id), '예배 순서에서 빠지지 않음');
     ok(kept && kept.kept === true && kept.slides[0]?.text === '보관될 내용', '내용이 지워짐(또는 보관 표시 없음): ' + JSON.stringify(kept));
-    ok(await c.eval(`!document.querySelector('#slides .allsec[data-sec=${JSON.stringify(it.id)}]') && [...document.querySelectorAll('#libList li .t')].some(x => x.textContent === '빼기 점검 문구')`), '이어 보기에서 안 빠지거나 자료실에 안 보임');
+    ok(await seen(`!document.querySelector('#slides .allsec[data-sec=${JSON.stringify(it.id)}]') && [...document.querySelectorAll('#libList li .t')].some(x => x.textContent === '빼기 점검 문구')`), '이어 보기에서 안 빠지거나 자료실에 안 보임');
     // 다른 순서 변경(정리)이 일어나도 그대로 남음
     await api('PUT', '/api/services/' + svc.id, { itemIds: svc.itemIds });
     ok((await api('GET', '/api/state')).items.some(i => i.id === it.id), '순서를 다시 저장하니 보관한 자료가 지워짐');
@@ -1513,7 +1551,7 @@ async function main() {
     const got = st.items.find(i => i.id === it.id);
     ok(got.slides.length === 3 && got.slides[1].text === '둘' && got.slides[1].hidden === true, '내용이 지워졌거나 숨김 표시가 없음: ' + JSON.stringify(got.slides));
     ok(st.live.live.itemId === it.id && st.live.live.index === 1 && st.live.slide?.text === '셋', `숨긴 뒤 나가던 '셋'이 그대로가 아님: ${JSON.stringify(st.live.live.index)}`);
-    ok(await c.eval(`!!document.querySelector('#slides .slide.hid[data-item=${JSON.stringify(it.id)}]') && !document.querySelector(${JSON.stringify(card(2))})`), '숨긴 칸이 흐리게 따로 나오지 않음');
+    ok(await seen(`!!document.querySelector('#slides .slide.hid[data-item=${JSON.stringify(it.id)}]') && !document.querySelector(${JSON.stringify(card(2))})`), '숨긴 칸이 흐리게 따로 나오지 않음');
     await api('POST', '/api/live', { itemId: it.id, index: 0 });
     const nx = await api('POST', '/api/live', { step: 1 });
     ok(nx.live.index === 1 && nx.slide?.text === '셋', '다음이 숨긴 슬라이드를 건너뛰지 않음: ' + JSON.stringify({ live: nx.live, slide: nx.slide }));
@@ -1540,27 +1578,26 @@ async function main() {
       B.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
       A.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
       return 1; })()`);
-    ok(await c.eval(`document.querySelector(${JSON.stringify(card(it.id, 0))}).draggable`), '슬라이드 칸을 끌 수 없음');
+    ok(await seen(`document.querySelector(${JSON.stringify(card(it.id, 0))}).draggable`), '슬라이드 칸을 끌 수 없음');
     await drag(card(it.id, 0), card(it.id, 2), true); await sleep(900);   // '하나'를 '셋' 뒤로
     let st = await api('GET', '/api/state');
     const texts = st.items.find(i => i.id === it.id).slides.map(x => x.text).join();
     ok(texts === '둘,셋,하나', '순서가 저장되지 않음: ' + texts);
     ok(st.live.live.itemId === it.id && st.live.live.index === 1 && st.live.slide?.text === '셋', `옮긴 뒤 나가던 '셋'이 그대로가 아님: ${JSON.stringify(st.live.live)}`);
-    ok(await c.eval(`document.querySelector(${JSON.stringify(card(it.id, 0))}).textContent.includes('둘')`), '화면 칸 순서가 바뀌지 않음');
+    ok(await seen(`document.querySelector(${JSON.stringify(card(it.id, 0))}).textContent.includes('둘')`), '화면 칸 순서가 바뀌지 않음');
     await drag(card(it.id, 0), card(other.id, 0), false); await sleep(700);   // 다른 자료 칸에는 안 놓임
     st = await api('GET', '/api/state');
     ok(st.items.find(i => i.id === it.id).slides.map(x => x.text).join() === '둘,셋,하나' && st.items.find(i => i.id === other.id).slides.map(x => x.text).join() === '가,나', '다른 자료 칸에 놓였음');
-    ok(await c.eval(`!document.querySelector(${JSON.stringify(card(arr.id, 0))}).draggable`), '곡 구성 순서를 쓰는 곡도 끌기가 됨');
+    ok(await seen(`!document.querySelector(${JSON.stringify(card(arr.id, 0))}).draggable`), '곡 구성 순서를 쓰는 곡도 끌기가 됨');
     await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(500);
     await api('POST', '/api/live', { reset: true });
     noErr();
   });
   await check('타이머: 0이 되면 예배당 화면에서 사라짐', async () => {
-    await api('POST', '/api/live', { timer: { min: 0.05, label: '시작까지', tv: 'big' } });
-    await c.go(BASE + '/output?nohint', 1200);
-    const before = await c.eval(`!!document.querySelector('.wc-tm')`);
-    await sleep(3500);
-    const after = await c.eval(`!!document.querySelector('.wc-tm')`);
+    await api('POST', '/api/live', { timer: { min: 0.1, label: '시작까지', tv: 'big' } });
+    await c.go(BASE + '/output?nohint', 800);
+    const before = await until(() => c.eval(`!!document.querySelector('.wc-tm')`), 4000);
+    const after = !(await until(() => c.eval(`!document.querySelector('.wc-tm')`), 12000));
     ok(before && !after, `처음 ${before}, 0 뒤 ${after}`);
     await api('POST', '/api/live', { timer: null });
   });
@@ -1617,10 +1654,11 @@ async function main() {
     await api('POST', '/api/live', { itemId: it.id, index: 0, tvNoImg: false });
     await c.go(BASE + '/output?nohint', 1500);
     const pic = () => c.eval(`!!document.querySelector('#screen > .wc-layer:last-of-type .wc-bg, #screen > .wc-layer:last-of-type .wc-img')`);
-    const a = await pic();
-    await api('POST', '/api/live', { tvNoImg: true }); await sleep(900);
-    const b = await pic();
-    await api('POST', '/api/live', { index: 1 }); await sleep(900);
+    const a = await until(pic, 5000);
+    await api('POST', '/api/live', { tvNoImg: true });
+    const b = !(await until(async () => !(await pic()), 5000));
+    await api('POST', '/api/live', { index: 1 });
+    await until(() => c.eval(`document.querySelector('#screen > .wc-layer:last-of-type .wc-text-main')?.innerText === '글자'`), 5000);
     const c2 = await c.eval(`({ img: !!document.querySelector('#screen > .wc-layer:last-of-type .wc-img'), text: document.querySelector('#screen > .wc-layer:last-of-type .wc-text-main')?.innerText })`);
     ok(a && !b && !c2.img && c2.text === '글자', JSON.stringify({ a, b, c2 }));
     await api('POST', '/api/live', { tvNoImg: false });
@@ -1644,23 +1682,27 @@ async function main() {
     await c.eval(`(() => { const m = document.querySelector('#tmMin'); m.value = '3'; m.dispatchEvent(new Event('input')); document.querySelector('#tmGo').click(); return 1; })()`); await sleep(800);
     const t2 = await c.eval(`snap.live.timer`);
     ok(t2 && !t2.clock && Math.abs(t2.end - Date.now() - 180000) < 5000, '3분 타이머가 아님: ' + JSON.stringify(t2));
-    ok(await c.eval(`(() => { const b = document.querySelector('#tmUntilGo').getBoundingClientRect(), p = document.querySelector('#tools').getBoundingClientRect(); return b.right <= p.right + 1; })()`), '[까지 시작] 단추가 칸 밖으로 잘림');
+    ok(await seen(`(() => { const b = document.querySelector('#tmUntilGo').getBoundingClientRect(), p = document.querySelector('#tools').getBoundingClientRect(); return b.right <= p.right + 1; })()`), '[까지 시작] 단추가 칸 밖으로 잘림');
     await api('POST', '/api/live', { timer: null }); noErr();
   });
   await check('타이머: 배경 위에 타이머만(로고처럼) + 유튜브에도, 0이 되면 슬라이드로', async () => {
     const media = await api('GET', '/api/media');
     await api('POST', '/api/live', { itemId: song.id, index: 0 });
     await api('POST', '/api/live', { mediaBg: media.find(m => /mp4$/i.test(m.name)).url });
-    await api('POST', '/api/live', { timer: { min: 0.08, label: '예배 시작까지', tv: 'over', obs: true } });
-    await c.go(BASE + '/output?nohint', 1500);
-    const tv = await c.eval(`({ tm: !!document.querySelector('.wc-tm-over'), text: document.querySelector('#screen > .wc-layer:last-of-type .wc-text-main')?.innerText || '', bg: !!document.querySelector('.wc-mlayer video') })`);
+    await api('POST', '/api/live', { timer: { min: 0.25, label: '예배 시작까지', tv: 'over', obs: true } });
+    await c.go(BASE + '/output?nohint', 800);
+    const tvq = () => c.eval(`({ tm: !!document.querySelector('.wc-tm-over'), text: document.querySelector('#screen > .wc-layer:last-of-type .wc-text-main')?.innerText || '', bg: !!document.querySelector('.wc-mlayer video') })`);
+    await until(async () => { const x = await tvq(); return x.tm && !x.text && x.bg; }, 5000);
+    const tv = await tvq();
     ok(tv.tm && !tv.text && tv.bg, '예배당: ' + JSON.stringify(tv));
-    await c.go(BASE + '/overlay', 1500);
-    const ob = await c.eval(`({ tm: !!document.querySelector('.wc-tm-over'), bar: !!document.querySelector('.wc-ov') })`);
+    await c.go(BASE + '/overlay', 800);
+    const obq = () => c.eval(`({ tm: !!document.querySelector('.wc-tm-over'), bar: !!document.querySelector('.wc-ov') })`);
+    await until(async () => { const x = await obq(); return x.tm && !x.bar; }, 5000);
+    const ob = await obq();
     ok(ob.tm && !ob.bar, '유튜브: ' + JSON.stringify(ob));
     await c.go(BASE + '/output?nohint', 800);
     let back = false;
-    for (let i = 0; i < 16 && !back; i++) { await sleep(500); back = await c.eval(`!document.querySelector('.wc-tm-over') && (document.querySelector('#screen > .wc-layer:last-of-type .wc-text-main')?.innerText || '').includes('첫 줄')`); }
+    for (let i = 0; i < 40 && !back; i++) { await sleep(500); back = await c.eval(`!document.querySelector('.wc-tm-over') && (document.querySelector('#screen > .wc-layer:last-of-type .wc-text-main')?.innerText || '').includes('첫 줄')`); }
     ok(back, '0이 된 뒤 슬라이드로 안 돌아옴');
     await api('POST', '/api/live', { timer: null, reset: true }); noErr();
   });
@@ -1678,12 +1720,13 @@ async function main() {
     await sleep(1500);
     ok(v1 && v1 === await c.eval(`document.querySelector('.wc-tm-v')?.textContent`), '예배당 화면 숫자가 멈추지 않음: ' + v1);
     await openControl();
-    await c.eval(`(document.querySelector('#tmPause').click(), 1)`); await sleep(700);
+    await c.eval(`(document.querySelector('#tmPause').click(), 1)`);
+    await until(() => c.eval(`snap.live.timer && snap.live.timer.paused == null`), 5000);
     const t2 = await c.eval(`snap.live.timer`);
     ok(t2.paused == null && Math.abs(t2.end - Date.now() - p1.paused) < 4000, '계속하니 남은 시간부터 다시가 아님: ' + JSON.stringify(t2));
     // 숨기기
     await c.eval(`(document.querySelector('#tmHide').click(), 1)`); await sleep(700);
-    ok(await c.eval(`snap.live.timer.hidden === true && /보이기/.test(document.querySelector('#tmHide').textContent)`), '숨기기가 안 됨');
+    ok(await seen(`snap.live.timer.hidden === true && /보이기/.test(document.querySelector('#tmHide').textContent)`), '숨기기가 안 됨');
     await c.go(BASE + '/output?nohint', 1200);
     ok(!(await c.eval(`!!document.querySelector('.wc-tm')`)), '숨겼는데 예배당 화면에 타이머가 보임');
     await c.go(BASE + '/overlay', 1200);
@@ -1692,7 +1735,7 @@ async function main() {
     ok(/숨김/.test(await c.eval(`document.querySelector('.wc-tm-l')?.textContent || ''`)), '프롬프터에 숨김 표시가 없음');
     await api('POST', '/api/live', { timerHide: false });
     await c.go(BASE + '/output?nohint', 1200);
-    ok(await c.eval(`!!document.querySelector('.wc-tm-big')`), '보이기로 돌아오지 않음');
+    ok(await seen(`!!document.querySelector('.wc-tm-big')`), '보이기로 돌아오지 않음');
     await api('POST', '/api/live', { timer: null, reset: true }); noErr();
   });
   await check('▶ 유튜브 영상: 운영 화면에서 띄우고 예배당·프롬프터에 나오고 끄기', async () => {
@@ -1701,21 +1744,41 @@ async function main() {
     await sleep(1000);
     let st = await api('GET', '/api/state');
     ok(st.live.live.yt?.id === 'aqz-KE-bpKQ' && st.live.live.yt.playing, '띄우기 안 됨: ' + JSON.stringify(st.live.live.yt));
-    ok(await c.eval(`!document.querySelector('#ytCtl').classList.contains('hidden') && !!document.querySelector('#pvMain > .wc-yt')`), '조작판·미리보기가 안 보임');
+    ok(await seen(`!document.querySelector('#ytCtl').classList.contains('hidden') && !!document.querySelector('#pvMain > .wc-yt')`), '조작판·미리보기가 안 보임');
     await c.eval(`(document.querySelector('#ytPlay').click(), 1)`); await sleep(600);
     st = await api('GET', '/api/state'); ok(!st.live.live.yt.playing, '⏸ 일시정지 안 됨');
     await c.eval(`(document.querySelector('#ytStage').click(), 1)`); await sleep(400);   // 프롬프터에서 빼기
     st = await api('GET', '/api/state'); ok(st.live.live.yt.stage === false, '프롬프터 끄기 안 됨');
     await c.go(BASE + '/output?nohint', 1500);
-    ok(await c.eval(`!!document.querySelector('#screen > .wc-yt .wc-yt-in')`), '예배당 화면에 영상 자리가 없음');
+    ok(await seen(`!!document.querySelector('#screen > .wc-yt .wc-yt-in')`), '예배당 화면에 영상 자리가 없음');
     await c.go(BASE + '/stage', 1200);
     ok(!(await c.eval(`!!document.querySelector('#screen > .wc-yt')`)), '프롬프터에서 뺐는데 나옴');
     await api('POST', '/api/live', { yt: { stage: true } }); await sleep(600);
-    ok(await c.eval(`!!document.querySelector('#screen > .wc-yt')`), '프롬프터에 다시 안 나옴');
+    ok(await seen(`!!document.querySelector('#screen > .wc-yt')`), '프롬프터에 다시 안 나옴');
     await openControl();
     await c.eval(`(document.querySelector('#ytStop').click(), 1)`); await sleep(600);
     st = await api('GET', '/api/state'); ok(st.live.live.yt === null, '⏹ 끄기 안 됨');
-    ok(await c.eval(`document.querySelector('#ytCtl').classList.contains('hidden')`), '끈 뒤에도 조작판이 보임');
+    ok(await seen(`document.querySelector('#ytCtl').classList.contains('hidden')`), '끈 뒤에도 조작판이 보임');
+  });
+  await check('곡 구성(송폼): 같은 묶음을 두 번(1절 1절 후렴 1절)·묶음 여러 칸 펼쳐짐 · 두 번째 1절이 나가는 중에 고쳐도 그 자리 그대로 · 곡 구성 단추도 두 번', async () => {
+    const it = await api('POST', '/api/items', { type: 'song', title: '송폼 점검', arr: ['1절', '1절', '후렴', '1절'],
+      slides: [{ text: '일절 첫 장', label: '1절' }, { text: '일절 둘째 장' }, { text: '후렴 첫 장', label: '후렴' }] });
+    try {
+      const S1 = (await api('GET', '/api/state')).items.find(x => x.id === it.id);
+      await openControl();
+      await c.eval(`(selId = '${it.id}', renderSlides(), 1)`);
+      const cards = JSON.parse(await c.eval(`JSON.stringify([...document.querySelectorAll('#slides .slide[data-item="${it.id}"]:not(.hid)')].map(d => d.dataset.i))`));
+      ok(cards.length === 7, '같은 묶음이 두 번 펼쳐지지 않음 (7칸이어야): ' + cards.length);
+      const nav = JSON.parse(await c.eval(`JSON.stringify([...document.querySelectorAll('#secNav .secbtn')].map(b => b.textContent))`));
+      ok(nav.join() === '1절,1절,후렴,1절', '곡 구성 단추가 부를 순서대로가 아님: ' + nav.join());
+      // 두 번째 1절의 둘째 장(4번째 칸, index 3)을 띄운 채 후렴 글자를 고침 → 그대로 index 3
+      await api('POST', '/api/live', { itemId: it.id, index: 3 });
+      const sl = S1.slides.map(x => ({ ...x })); sl[2].text = '후렴 첫 장 (고침)';
+      await api('PUT', '/api/items/' + it.id, { slides: sl });
+      const L = (await api('GET', '/api/state')).live.live;
+      ok(L.index === 3, '두 번째 1절에서 고쳤더니 다른 자리로 감: index ' + L.index);
+    } finally { await api('POST', '/api/live', { itemId: null }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
   });
   await check('↶ 되돌리기·↷ 다시 하기: 자료 고치기·지우기를 되돌림 · 운영 화면 ⌘Z · 다시 하기 · 2초 안의 잇단 고치기는 한 번으로 · 송출은 되돌리기에 안 쌓임', async () => {
     const it = await api('POST', '/api/items', { type: 'song', title: '되돌리기 점검', slides: [{ text: '하나' }, { text: '둘' }] });
@@ -1738,7 +1801,7 @@ async function main() {
       await api('DELETE', '/api/items/' + it.id);
       ok(await title() === undefined, '지우기가 안 됨');
       await openControl();
-      ok(await c.eval(`!!document.querySelector('#undoBtn') && !document.querySelector('#undoBtn').disabled`), '↶ 되돌리기 단추가 없거나 꺼져 있음');
+      ok(await seen(`!!document.querySelector('#undoBtn') && !document.querySelector('#undoBtn').disabled`), '↶ 되돌리기 단추가 없거나 꺼져 있음');
       await c.eval(`(document.activeElement && document.activeElement.blur && document.activeElement.blur(), dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, bubbles: true })), 1)`);
       for (let i = 0; i < 15 && await title() === undefined; i++) await sleep(200);
       ok(await title() === '바꾼 제목', '⌘Z 로 지운 자료가 돌아오지 않음');
@@ -1765,7 +1828,7 @@ async function main() {
     let r = await api('POST', '/api/obs/refresh');
     ok(r.ok && r.obs === null, '새로고침 응답이 이상함: ' + JSON.stringify(r));
     await sleep(1500);
-    ok(await c.eval(`window.__mark === undefined`), '방송 자막 화면이 새로고침되지 않음');
+    ok(await seen(`window.__mark === undefined`), '방송 자막 화면이 새로고침되지 않음');
     // 가짜 OBS (OBS WebSocket 5.x, 비밀번호 있음)
     const { WebSocketServer } = require('ws');
     const obsws = require(path.join(ROOT, 'lib', 'obsws'));
@@ -1817,29 +1880,54 @@ async function main() {
     }
     noErr();
   });
-  await check('📜 성경 말씀 두루마리: 예배당 화면은 펼친 두루마리 위에 먹색 글자·구절 · 방송 자막도 두루마리 바 · 찬양은 그대로 · 🎨 말씀 탭에서 끄면 예전 모양', async () => {
+  await check('📜 성경 말씀 두루마리: 기본은 예전 모양(두루마리 없음) · 자료마다 📜 두루마리를 고르면 펼친 두루마리 위에 먹색 글자·구절, 방송 자막도 두루마리 바 · 🎨 말씀 탭에서 켜면 모든 말씀 · 찬양은 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'bible', title: '점검 말씀', slides: [{ text: '점검용 첫 줄\n둘째 줄', ref: '점검 1:1' }] });
     const song = await api('POST', '/api/items', { type: 'song', title: '점검 두루마리 찬양', slides: [{ text: '점검 가사' }] });
     const st0 = (await api('GET', '/api/state')).style;
+    const tvPaper = async () => { await api('POST', '/api/live', { itemId: it.id, index: 0 }); await c.go(BASE + '/output?nohint', 1000); return c.eval(`!!document.querySelector('.wc-paper')`); };
+    const ovScroll = async () => { await c.go(BASE + '/overlay', 1000); return c.eval(`!!document.querySelector('.wc-ov.wc-ov-scroll')`); };
     try {
-      await api('POST', '/api/live', { itemId: it.id, index: 0 });
-      await c.go(BASE + '/output?nohint', 1200);
+      // 기본: 두루마리 없음 (예전 모양)
+      ok(!(await tvPaper()) && await c.eval(`!!document.querySelector('.wc-textwrap')`), '처음 만든 말씀에 두루마리가 나옴 (기본은 없어야)');
+      ok(!(await ovScroll()), '처음 만든 말씀의 방송 자막이 두루마리');
+      // 이 자료만 📜 두루마리
+      await api('PUT', '/api/items/' + it.id, { scroll: 'on' });
+      ok(await tvPaper(), "자료를 '두루마리'로 골랐는데 두루마리가 아님");
       const m = JSON.parse(await c.eval(`(() => { const L = [...document.querySelectorAll('#screen > .wc-layer')].pop(); const p = L && L.querySelector('.wc-paper'); const t = p && p.querySelector('.wc-text-main');
-        return JSON.stringify({ rods: L ? L.querySelectorAll('.wc-rod').length : 0, paper: !!p, color: t && getComputedStyle(t).color, ref: p && p.querySelector('.wc-ref')?.textContent, txt: t && t.textContent }); })()`));
-      ok(m.paper && m.rods === 2 && m.ref === '점검 1:1' && /첫 줄/.test(m.txt), '예배당 화면에 두루마리가 없음: ' + JSON.stringify(m));
+        return JSON.stringify({ rods: L ? L.querySelectorAll('.wc-rod').length : 0, color: t && getComputedStyle(t).color, ref: p && p.querySelector('.wc-ref')?.textContent, txt: t && t.textContent }); })()`));
+      ok(m.rods === 2 && m.ref === '점검 1:1' && /첫 줄/.test(m.txt), '두루마리 모양이 이상함: ' + JSON.stringify(m));
       ok(m.color === 'rgb(58, 36, 16)', '두루마리 글자가 먹색이 아님: ' + m.color);
-      await c.go(BASE + '/overlay', 1200);
-      ok(await c.eval(`!!document.querySelector('.wc-ov.wc-ov-scroll')`), '방송 자막이 두루마리 바가 아님');
+      ok(await ovScroll(), '방송 자막이 두루마리 바가 아님');
+      // 찬양은 그대로
       await api('POST', '/api/live', { itemId: song.id, index: 0 });
       await c.go(BASE + '/output?nohint', 1000);
-      ok(await c.eval(`!document.querySelector('.wc-paper') && !!document.querySelector('.wc-textwrap')`), '찬양에도 두루마리가 나옴');
-      // 🎨 자막 스타일 → 말씀 탭에서 끄기
-      await api('PUT', '/api/style', { ...st0, byType: { ...(st0.byType || {}), bible: { main: { scroll: false }, overlay: { scroll: false } } } });
-      await api('POST', '/api/live', { itemId: it.id, index: 0 });
-      await c.go(BASE + '/output?nohint', 1000);
-      ok(await c.eval(`!document.querySelector('.wc-paper') && !!document.querySelector('.wc-textwrap')`), '끄기를 했는데 두루마리가 나옴');
-      await c.go(BASE + '/overlay', 1000);
-      ok(await c.eval(`!!document.querySelector('.wc-ov') && !document.querySelector('.wc-ov-scroll')`), '끄기를 했는데 방송 자막이 두루마리');
+      ok(await seen(`!document.querySelector('.wc-paper') && !!document.querySelector('.wc-textwrap')`), '찬양에도 두루마리가 나옴');
+      // 🎨 자막 스타일 → 말씀 탭에서 켜면 '설정 따르기' 말씀은 모두 두루마리, '기존 모양'으로 고른 자료는 그대로
+      await api('PUT', '/api/style', { ...st0, byType: { ...(st0.byType || {}), bible: { main: { scroll: true }, overlay: { scroll: true } } } });
+      await api('PUT', '/api/items/' + it.id, { scroll: '' });
+      ok(await tvPaper() && await ovScroll(), '말씀 탭에서 켰는데 두루마리가 아님');
+      await api('PUT', '/api/items/' + it.id, { scroll: 'off' });
+      ok(!(await tvPaper()) && !(await ovScroll()), "자료를 '기존 모양'으로 골랐는데 두루마리가 나옴");
+      const bad = await api('PUT', '/api/items/' + it.id, { scroll: '<x>' });
+      ok(bad.scroll === '', '이상한 배경 값이 저장됨: ' + bad.scroll);
+      await api('PUT', '/api/style', { ...st0, byType: st0.byType || {} });
+      await api('PUT', '/api/items/' + it.id, { scroll: 'off' });
+      // 운영 화면: ✎ 편집 창의 '말씀 배경' 칸 · ＋ 성경 창은 처음에 '기존 모양'
+      await openControl();
+      const ui = JSON.parse(await c.eval(`(async () => {
+        try { localStorage.removeItem('wc-bible-scroll'); } catch {}
+        openItemEditor('${it.id}'); await new Promise(r => setTimeout(r, 300));
+        const sel = document.querySelector('#eScroll'); const r = { edit: !!sel && !sel.classList.contains('hidden') && sel.value };
+        closeDlg();
+        const sg = S.items.find(i => i.type === 'song'); openItemEditor(sg.id); await new Promise(r => setTimeout(r, 300));
+        r.songHidden = document.querySelector('#eScroll').classList.contains('hidden'); closeDlg();
+        r.pick = bibleScrollPick();
+        document.querySelector('#newBible')?.click(); await new Promise(r => setTimeout(r, 400));
+        const cb = document.querySelector('#bScroll'); r.box = !!cb && cb.type === 'checkbox' && !cb.checked && /두루마리 보이기/.test(cb.parentElement.textContent); closeDlg();
+        return JSON.stringify(r); })()`));
+      ok(ui.edit === 'off' && ui.songHidden, '편집 창의 말씀 배경 칸이 이상함: ' + JSON.stringify(ui));
+      ok(ui.pick === 'off', '＋ 성경 창의 처음 선택이 기존 모양이 아님: ' + ui.pick);
+      ok(ui.box, '＋ 성경 창에 「📜 말씀 두루마리 보이기」 체크 칸이 없거나 처음부터 켜져 있음');
     } finally {
       await api('PUT', '/api/style', { ...st0, byType: st0.byType || {} });
       await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/items/' + song.id);
@@ -1890,8 +1978,10 @@ async function main() {
     ok(y?.error === 'file' && !y.playing, '못 튼 영상이 표시되지 않음: ' + JSON.stringify(y));
     await sleep(500);
     ok(!(await out.eval(`!!document.querySelector('#screen > .wc-yt')`)), '못 튼 영상이 예배당 화면에 남아 있음');
+    await until(() => c.eval(`document.querySelector('#ytState').textContent.includes('⚠')`), 5000);
     ok((await c.eval(`document.querySelector('#ytState').textContent`)).includes('⚠'), '운영 화면 상태에 ⚠ 가 없음');
     ok((await c.eval(`document.querySelector('#toast').textContent`)).includes('영상 파일을 열 수 없습니다'), '운영 화면 알림이 없음: ' + await c.eval(`document.querySelector('#toast').textContent`));
+    await until(async () => (await tag()).startsWith('⚠'), 5000);
     ok((await tag()).startsWith('⚠'), '미리보기에 ⚠ 가 없음: ' + await tag());
     // ▶ 다시: 오류 지우고 한 번 더 시도 → 또 못 틀면 다시 알림
     await api('POST', '/api/live', { yt: { playing: true } });
@@ -1928,10 +2018,10 @@ async function main() {
     const before = (await api('GET', '/api/state')).items.length;
     // 예전에 '글자로'를 골라 둔 컴퓨터에서도 언제나 '그림으로'가 먼저 골라져 있음 (사용자 요청)
     await c.eval(`(localStorage.setItem('wc-ppt-mode', 'text'), document.querySelector('#newPpt').click(), 1)`); await sleep(300);
-    ok(await c.eval(`!!document.querySelector('#pptIn') && document.querySelectorAll('[name=pptMode]').length === 2 && document.querySelector('[name=pptMode][value=image]').checked`), '방식 고르는 창이 없거나 기본이 그림이 아님 (예전에 글자로를 골랐던 경우)');
+    ok(await seen(`!!document.querySelector('#pptIn') && document.querySelectorAll('[name=pptMode]').length === 2 && document.querySelector('[name=pptMode][value=image]').checked`), '방식 고르는 창이 없거나 기본이 그림이 아님 (예전에 글자로를 골랐던 경우)');
     await c.eval(`(() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([80,75,3,4])], '강의자료.pptx')); const i = document.querySelector('#pptIn'); i.files = dt.files; document.querySelector('#pptGo').click(); return 1; })()`);
     let it = null;
-    for (let i = 0; i < 40 && !it; i++) { await sleep(300); const st = await api('GET', '/api/state'); if (st.items.length > before) it = st.items.find(x => x.title === '강의자료'); }
+    for (let i = 0; i < 100 && !it; i++) { await sleep(300); const st = await api('GET', '/api/state'); if (st.items.length > before) it = st.items.find(x => x.title === '강의자료'); }
     ok(it, '자료가 만들어지지 않음: ' + await c.eval(`document.querySelector('#pptProg')?.textContent || ''`));
     ok(it.type === 'ppt' && it.slides.length === 2, '종류·장 수: ' + it.type + ' ' + it.slides.length);
     ok(it.slides.every(s => /^\/media\/ppt_.+\.jpg$/.test(s.bg) && !s.text && s.fit === 'contain'), '그림 슬라이드가 아님: ' + JSON.stringify(it.slides[0]));
@@ -1941,11 +2031,11 @@ async function main() {
     ok(svc, '예배 순서에 들어가지 않음');
     await api('POST', '/api/live', { itemId: it.id, index: 0 }); await sleep(400);
     await c.go(BASE + '/output?nohint', 1200);
-    ok(await c.eval(`!!document.querySelector('#screen img, #screen .wc-bg, #screen [style*="ppt_"]')`), '예배당 화면에 그림이 안 나옴');
+    ok(await seen(`!!document.querySelector('#screen img, #screen .wc-bg, #screen [style*="ppt_"]')`), '예배당 화면에 그림이 안 나옴');
     await api('POST', '/api/live', { reset: true }).catch(() => {});
     await openControl();
     await c.eval(`(document.querySelector('#newPpt').click(), document.querySelector('[name=pptMode][value=text]').click(), 1)`); await sleep(200);
-    ok(await c.eval(`document.querySelector('[name=pptMode][value=text]').checked`), '글자로 가져오기를 고를 수 없음');
+    ok(await seen(`document.querySelector('[name=pptMode][value=text]').checked`), '글자로 가져오기를 고를 수 없음');
     await c.eval(`(document.querySelector('[name=pptMode][value=image]').click(), document.querySelector('#dlg [data-x]').click(), 1)`);
     try { await c.eval(`localStorage.removeItem('wc-ppt-mode')`); } catch {}
     noErr();
@@ -1961,7 +2051,7 @@ async function main() {
     // 운영 화면에서 골라 틀기
     await openControl(); c.errors.splice(0);
     await c.eval(`(document.querySelector('#ytBox').open = true, 1)`); await sleep(800);
-    ok(await c.eval(`[...document.querySelector('#ytFile').options].some(o => o.value === ${JSON.stringify(vid.url)})`), '내 영상 목록에 파일이 없음');
+    ok(await seen(`[...document.querySelector('#ytFile').options].some(o => o.value === ${JSON.stringify(vid.url)})`), '내 영상 목록에 파일이 없음');
     await c.eval(`(document.querySelector('#ytFile').value = ${JSON.stringify(vid.url)}, document.querySelector('#ytFileOpen').click(), 1)`); await sleep(1000);
     let y = (await api('GET', '/api/state')).live.live.yt;
     ok(y?.file === vid.url && y.playing && y.tv, '틀기 안 됨: ' + JSON.stringify(y));
@@ -1975,8 +2065,10 @@ async function main() {
     // 길이를 서버에 알림 → 멈춤·이동이 화면에 맞춰짐
     for (let i = 0; i < 10 && !((await api('GET', '/api/state')).live.live.yt.dur > 0); i++) await sleep(300);
     ok((await api('GET', '/api/state')).live.live.yt.dur > 0, '영상 길이를 모름');
-    await api('POST', '/api/live', { yt: { playing: false } }); await api('POST', '/api/live', { yt: { seek: 2 } }); await sleep(1200);
-    v = await c.eval(`(() => { const v = document.querySelector('#screen > .wc-yt video.wc-yt-v'); return { paused: v.paused, t: v.currentTime }; })()`);
+    await api('POST', '/api/live', { yt: { playing: false } }); await api('POST', '/api/live', { yt: { seek: 2 } });
+    const vq = () => c.eval(`(() => { const v = document.querySelector('#screen > .wc-yt video.wc-yt-v'); return { paused: v.paused, t: v.currentTime }; })()`);
+    await until(async () => { const x = await vq(); return x.paused && Math.abs(x.t - 2) < 0.6; }, 6000);
+    v = await vq();
     ok(v.paused && Math.abs(v.t - 2) < 0.6, '멈춤·이동이 화면에 안 맞음: ' + JSON.stringify(v));
     // 방송(OBS) 끄면 방송 화면엔 안 나옴 (녹화본에 넣지 않기)
     await api('POST', '/api/live', { yt: { obs: false } });
@@ -1994,7 +2086,7 @@ async function main() {
   await check('휴대폰 리모컨: 허용·PIN 화면', async () => {
     await api('PUT', '/api/settings', { remote: true });
     await c.go(BASE + '/remote', 1500);
-    ok(await c.eval(`!!document.querySelector('.big') || !!document.querySelector('#pin')`), '리모컨이 안 그려짐'); noErr();
+    ok(await seen(`!!document.querySelector('.big') || !!document.querySelector('#pin')`), '리모컨이 안 그려짐'); noErr();
   });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });
@@ -2024,13 +2116,26 @@ async function main() {
     await c.eval(`(document.querySelector('[data-bg]').click(), 1)`); await sleep(900);
     let s = await api('GET', '/api/state');
     ok(s.live.live.mediaBg === r.url, '눌러도 배경이 안 나감: ' + s.live.live.mediaBg);
-    ok(await c.eval(`document.querySelector('[data-bg].live')?.dataset.bg === ${JSON.stringify(r.url)} && !document.querySelector('[data-m=off]').disabled`), '나가는 배경 표시가 없음');
+    ok(await seen(`document.querySelector('[data-bg].live')?.dataset.bg === ${JSON.stringify(r.url)} && !document.querySelector('[data-m=off]').disabled`), '나가는 배경 표시가 없음');
     await c.eval(`(document.querySelector('[data-m=obs]').click(), 1)`); await sleep(800);
     ok((await api('GET', '/api/state')).live.live.mediaObs === true, '방송에도가 안 켜짐');
     await c.eval(`(document.querySelector('[data-m=obs]').click(), 1)`); await sleep(800);
     await c.eval(`(document.querySelector('[data-m=off]').click(), 1)`); await sleep(800);
     s = await api('GET', '/api/state');
     ok(!s.live.live.mediaBg && !s.live.live.mediaObs, '배경 끄기·방송에도 끄기가 안 됨: ' + JSON.stringify({ bg: s.live.live.mediaBg, obs: s.live.live.mediaObs }));
+    // 🌌 움직이는 배경: 고르면 켜지고 그 배경으로, 끄기 (운영 화면 🌌 단추와 같은 설정)
+    const st0 = (await api('GET', '/api/state')).style;
+    try {
+      ok(await seen(`document.querySelectorAll('[data-mo]').length >= 8`), '움직이는 배경 고르기 칸이 없음');
+      await c.eval(`(document.querySelector('[data-mo=aurora]').click(), 1)`);
+      await until(async () => (await api('GET', '/api/state')).style.main.motion === 'aurora', 5000);
+      let m = (await api('GET', '/api/state')).style.main;
+      ok(m.motion === 'aurora' && m.motionOn !== false, '리모컨에서 고른 움직이는 배경이 안 됨: ' + JSON.stringify({ motion: m.motion, on: m.motionOn }));
+      ok(await seen(`document.querySelector('[data-mo=aurora]').classList.contains('on')`), '고른 움직이는 배경 표시가 없음');
+      await c.eval(`(document.querySelector('[data-mo=off]').click(), 1)`);
+      await until(async () => (await api('GET', '/api/state')).style.main.motionOn === false, 5000);
+      ok((await api('GET', '/api/state')).style.main.motionOn === false, '리모컨에서 움직이는 배경 끄기가 안 됨');
+    } finally { await api('PUT', '/api/style', { ...st0, byType: st0.byType || {} }); }
     noErr();
   });
 
@@ -2079,7 +2184,10 @@ async function main() {
         ok(u.notes.includes('점검용 새 기능') && !u.notes.includes('받기'), '업데이트 내용이 이상함: ' + u.notes);
         // 운영 화면에 안내 창이 저절로 뜸
         await c.go(B2 + '/control', 2500);
-        const dl = await c.eval(`({ open: !!document.querySelector('#updDlg')?.open, t: document.querySelector('#updDlg')?.innerText || '', btn: !!document.querySelector('#updBtn') })`);
+        await until(() => c.eval(`!!document.querySelector('#updDlg')?.open`), 6000);   // 바쁜 컴퓨터에서도 창이 뜰 때까지
+        const dl = await c.eval(`({ open: !!document.querySelector('#updDlg')?.open, t: document.querySelector('#updDlg')?.innerText || '', btn: !!document.querySelector('#updBtn'),
+          why: { dlg: typeof dlg !== 'undefined' && dlg.open ? (document.querySelector('#dlg h3')?.textContent || '창') : '', live: snap?.live?.itemId || null, clear: !!snap?.live?.clear,
+            later: localStorage.getItem('wc-upd-later'), notice: !!document.querySelector('#winNotice'), url: location.href } })`);
         ok(dl.open && dl.t.includes('v99.0.0') && dl.t.includes('점검용 새 기능') && dl.t.includes('지금 업데이트') && dl.btn, '안내 창: ' + JSON.stringify(dl));
         await c.eval(`(document.querySelector('#updDlg .upd-later').click(), 1)`);
         // 확인값이 틀리면 설치하지 않음
@@ -2130,7 +2238,7 @@ async function main() {
 }
 
 main().catch(e => { results.push([false, '점검 도중 멈춤', e.stack]); console.log(e); }).finally(async () => {
-  chrome?.close(); srv?.kill();
+  global.__wcDone = true; chrome?.close(); srv?.kill();
   await sleep(300);
   try { fs.rmSync(DATA, { recursive: true, force: true }); fs.rmSync(TEST_PDF, { force: true }); fs.rmSync(FAKE_LAUNCH, { force: true }); } catch {}
   const bad = results.filter(r => !r[0]);

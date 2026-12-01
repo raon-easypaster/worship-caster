@@ -271,8 +271,9 @@
     return safeMain({ ...snap.style.main, ...t, ...ty });
   }
   const ovStyle = snap => safeOverlay({ ...(snap.style.overlay || {}), ...typeStyle(snap).overlay });
-  // 📜 성경 말씀 두루마리 배경: 말씀(성경·교독문) 글자 슬라이드는 펼친 두루마리 위에 (🎨 자막 스타일 → 말씀 탭에서 끌 수 있음)
-  const scrollOn = (snap, grp) => snap.item?.type === 'bible' && typeStyle(snap)[grp].scroll !== false;
+  // 📜 성경 말씀 두루마리 배경 (고를 때만 — 기본은 예전 모양): 말씀(성경·교독문) 글자 슬라이드를 펼친 두루마리 위에
+  //   자료마다(✎ 편집·＋ 성경): 'on' 두루마리 · 'off' 기존 모양 · 비우면 🎨 자막 스타일 → 말씀 탭 체크(기본 꺼짐)
+  const scrollOn = (snap, grp) => snap.item?.type === 'bible' && (snap.item.scroll === 'on' || (snap.item.scroll !== 'off' && typeStyle(snap)[grp].scroll === true));
   // 이 슬라이드 뒤에 깔 움직이는 배경 (그림·PPT·HTML 슬라이드에는 깔지 않음)
   function motionKey(snap, st) {
     const L = snap.live || {}, s = snap.slide, main = snap.style.main || {};

@@ -132,6 +132,8 @@ function itemFields(b, it = {}) {
     }) : (it.slides || []),
     noBroadcast: b.noBroadcast !== undefined ? !!b.noBroadcast : !!it.noBroadcast,
     bcFull: b.bcFull !== undefined ? !!b.bcFull : !!it.bcFull,
+    // 말씀 배경: 'on' 📜 두루마리 · 'off' 기존 모양 · '' 🎨 자막 스타일(말씀 탭) 설정을 따름
+    scroll: b.scroll !== undefined ? (['on', 'off'].includes(b.scroll) ? b.scroll : '') : (it.scroll || ''),
     // 곡 구성 순서 (예: ['1절','후렴','2절','후렴'])
     arr: Array.isArray(b.arr) ? b.arr.map(x => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60) : (it.arr || []),
     // 찬양마다 저장해 두는 움직이는 배경 영상 (자료실 영상을 가사 칸에 끌어다 놓음). '' = 없음
@@ -211,7 +213,7 @@ function snapshot() {
   return {
     type: 'live', live: { ...live }, style: db.style, now: Date.now(), prop,
     logo: { url: db.settings.logo, ...db.settings.logoStyle }, obs: db.settings.obsScenes, themes: db.settings.themes || {},
-    item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
+    item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, scroll: item.scroll || '', theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
     slide, next,
   };
 }
@@ -424,12 +426,16 @@ app.post('/api/items', needAuth, (req, res) => { const it = addItem(req.body || 
 app.put('/api/items/:id', needAuth, (req, res) => {
   const it = db.items.find(i => i.id === req.params.id);
   if (!it) return res.status(404).json({ error: '없음' });
-  const liveId = live.itemId === it.id ? store.seq(it)[live.index]?.id : null;   // 지금 나가는 슬라이드
+  const old = live.itemId === it.id ? store.seq(it) : [];
+  const liveId = old[live.index]?.id || null;   // 지금 나가는 슬라이드
+  // 곡 구성에서 같은 묶음(1절 두 번·후렴 여러 번)이면 같은 슬라이드가 여러 번 나옴 → 몇 번째로 나온 것인지 기억 (두 번째 1절을 고쳐도 첫 1절로 돌아가지 않게)
+  const occ = liveId ? old.slice(0, live.index).filter(s => s.id === liveId).length : 0;
   Object.assign(it, itemFields(req.body || {}, it), { updatedAt: Date.now() });
   it.slides.forEach(s => (s.id ||= store.uid()));
   if (live.itemId === it.id) {
     // 앞 슬라이드를 숨기거나 넣어도 지금 나가는 슬라이드가 그대로 나가게 (없어졌으면 그 자리)
-    const ns = store.seq(it), j = liveId ? ns.findIndex(s => s.id === liveId) : -1;
+    const ns = store.seq(it), hits = liveId ? ns.map((s, i) => (s.id === liveId ? i : -1)).filter(i => i >= 0) : [];
+    const j = hits.length ? hits[Math.min(occ, hits.length - 1)] : -1;
     live.index = j >= 0 ? j : Math.min(live.index, Math.max(0, ns.length - 1)); pushLive();
   }
   changed(); res.json(it);

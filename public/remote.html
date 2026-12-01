@@ -42,6 +42,11 @@
   .mbar { display: flex; gap: 6px; margin-bottom: 8px; }
   .mbar button { flex: 1; padding: 10px 8px; font-size: 14px; }
   .mbar button.on { background: var(--live); border-color: var(--live); }
+  /* 🌌 움직이는 배경: 고르면 글자 슬라이드 뒤에 (미디어 배경이 켜져 있으면 쉼) */
+  .motion { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .motion b { font-size: 13px; opacity: .8; margin-right: 2px; }
+  .motion button { margin: 0; padding: 8px 10px; font-size: 13px; }
+  .motion button.on { background: var(--live); border-color: var(--live); }
   .list.media { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; align-content: start; }
   .list.media button { margin: 0; padding: 0; overflow: hidden; display: flex; flex-direction: column; text-align: left; }
   .list.media button.live { box-shadow: 0 0 0 3px var(--live); border-color: var(--live); }
@@ -78,7 +83,9 @@
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let S = null, snap = null, tab = 'slides', media = null;   // media: 배경 칸에 보일 미디어 파일 목록 (배경 칸을 열 때 불러옴)
+let S = null, snap = null, tab = 'slides', media = null;
+// 움직이는 배경 (render.js 의 MOTIONS 와 같은 이름 — '내 동영상'은 운영 화면에서만)
+const MOTIONS = [['galaxy', '은하수'], ['water', '물결'], ['rays', '빛줄기'], ['bokeh', '빛망울'], ['aurora', '오로라'], ['dawn', '새벽 하늘'], ['embers', '촛불빛']];   // media: 배경 칸에 보일 미디어 파일 목록 (배경 칸을 열 때 불러옴)
 const isVid = u => /\.(mp4|mov|m4v|webm)$/i.test(u);
 const loadMedia = () => api('GET', '/api/media').then(j => { media = j; draw(); }).catch(() => { media = []; draw(); });
 
@@ -141,6 +148,8 @@ function draw() {
     <div class="pick">
     <div class="seg"><button data-tab="slides" class="${tab === 'slides' ? 'on' : ''}">슬라이드</button><button data-tab="items" class="${tab === 'items' ? 'on' : ''}">예배 순서</button><button data-tab="media" class="${tab === 'media' ? 'on' : ''}">배경</button></div>
     ${tab === 'media' ? `<div class="mbar"><button data-m="off" ${L.mediaBg ? '' : 'disabled'}>■ 배경 끄기</button><button data-m="obs" class="${L.mediaObs ? 'on' : ''}" title="같은 배경을 유튜브(OBS)에도">🎥 방송에도</button></div>
+    <div class="motion"><b>🌌 움직이는 배경</b>${(() => { const M = snap?.style?.main || {}, on = M.motionOn !== false;
+      return [['off', '끄기'], ...MOTIONS].map(([k, n]) => `<button data-mo="${k}" class="${k === 'off' ? (on ? '' : 'on') : (on && M.motion === k ? 'on' : '')}">${esc(n)}</button>`).join(''); })()}</div>
     <div class="list media">${media == null ? '<p class="msg">불러오는 중…</p>' : media.map(f => `<button data-bg="${esc(f.url)}" class="${f.url === L.mediaBg ? 'live' : ''}">${isVid(f.url)
       ? `<video disablepictureinpicture class="th" src="${esc(f.url)}#t=0.5" muted playsinline preload="metadata"></video>` : `<img class="th" src="${esc(f.url)}" loading="lazy" alt="">`}<span class="nm">${esc(decodeURIComponent(f.name))}</span></button>`).join('') || '<p class="msg">미디어 파일이 없습니다. 운영 노트북의 🖼 미디어에서 올리세요</p>'}</div></div>` : `
     <div class="list ${tab === 'slides' ? 'slides' : 'items'}">${tab === 'slides'
@@ -159,6 +168,8 @@ function draw() {
   // 배경: 누르면 예배당 화면 배경으로 (슬라이드는 그대로) · 끄기 · 방송에도
   $('#app').querySelectorAll('[data-bg]').forEach(b => b.onclick = () => go({ mediaBg: b.dataset.bg }));
   $('#app').querySelectorAll('[data-m]').forEach(b => b.onclick = () => go(b.dataset.m === 'off' ? { mediaBg: null } : { mediaObs: !L.mediaObs }));
+  // 🌌 움직이는 배경: 운영 화면의 🌌 단추·🎨 자막 스타일과 같은 설정 (자료마다 모양(테마)에 정한 배경이 있으면 그것이 먼저)
+  $('#app').querySelectorAll('[data-mo]').forEach(b => b.onclick = () => api('PUT', '/api/style', { main: b.dataset.mo === 'off' ? { motionOn: false } : { motion: b.dataset.mo, motionOn: true } }).catch(e => alert(e.message || '바꾸지 못했습니다')));
   $('#app').querySelectorAll('[data-i]').forEach(b => b.onclick = () => go({ itemId: L.itemId, index: +b.dataset.i }));
   $('#app').querySelectorAll('[data-sec]').forEach(b => b.onclick = () => go({ itemId: L.itemId, index: +b.dataset.sec }));
   $('#app').querySelectorAll('[data-item]').forEach(b => b.onclick = () => { tab = 'slides'; go({ itemId: b.dataset.item }); });
