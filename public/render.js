@@ -215,7 +215,10 @@
     const w = num(b.w, 100, 5, 300), h = num(b.h, 100, 5, 300);
     return { x: num(b.x, 0, -w + 5, 95), y: num(b.y, 0, -h + 5, 95), w, h };
   }
-  const boxCss = b => `left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%;inset:auto;`;
+  // inset:auto 를 맨 앞에: 뒤에 두면 inset(=top·right·bottom·left 한꺼번에)이 left·top 을 지워 자리가 안 바뀌던 문제
+  const boxCss = b => `inset:auto;left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%;`;
+  // ⤡ 배경 그림(PPT·악보·사진 장)을 줄였는지 — 줄였으면 남은 자리에 미디어 배경이 보이게 (검게 가리지 않음)
+  const boxedBg = s => !!(s && s.bg && !s.html && !s.htmlFile && boxOf(s) && !mediaUrl(s.img));
   function bgHTML(url, cover = true, sound = false, still = false, box = null) {
     if (!url) return '';
     if (box) cover = false;   // 상자 안에서는 잘리지 않게
@@ -382,7 +385,7 @@
       return `<div class="wc-layer" style="background:${see ? 'transparent' : '#000'}">${logo}</div>`;
     }
     const mk = motionKey(snap, st);
-    const under = mk || s._bg || (mediaUrl(L.mediaBg) && !s.bg && !isHtmlFile(s)) || (camBg(L) && !s.bg && !isHtmlFile(s));   // 아래에 움직이는 배경이나 미디어 배경이 깔림 → 바탕을 투명하게
+    const under = mk || s._bg || (mediaUrl(L.mediaBg) && (!s.bg || boxedBg(s)) && !isHtmlFile(s)) || (camBg(L) && (!s.bg || boxedBg(s)) && !isHtmlFile(s));   // 아래에 움직이는 배경이나 미디어 배경이 깔림 → 바탕을 투명하게
     const bg = under ? 'transparent' : L.clear ? '#000' : col(s.bgColor, st.bg);   // 글자 지움·모두 끄기는 검정 (악보·밝은 테마의 흰 바탕이 남지 않게)
     const vis = !L.clear && isVisual(s) ? ' data-vis="1"' : '';   // 그림·PPT 장: 그림 장끼리는 서서히 바꾸지 않고 바로 넘김 (깜빡임 없게)
     return `<div class="wc-layer"${under ? ' data-tr="1"' : ''}${vis} style="background:${bg}">${L.clear ? '' : slideInner(snap, st, opts.still, false, opts.audio)}</div>`;
@@ -412,7 +415,8 @@
     if (mode === 'full') {
       const st = mainStyle(snap), mk = motionKey(snap, st), ov = ovStyle(snap);
       const screen = `${motionHTML(mk, opts.still)}${slideInner(snap, st, opts.still, true)}`;
-      const bg = mk ? '#000' : col(s.bgColor, st.bg);
+      const seeMedia = boxedBg(s) && snap.live?.mediaObs && mediaUrl(snap.live?.mediaBg);   // ⤡ 줄인 그림 둘레에 방송용 미디어 배경이 보이게
+      const bg = mk ? '#000' : seeMedia && ov.imgMode !== 'part' && ov.imgMode !== 'circle' ? 'transparent' : col(s.bgColor, st.bg);
       if (ov.imgMode === 'part' && !snap.item?.bcFull) {
         // 화면 일부: 원래 크기로 그린 뒤 줄여서 구석에 → 나머지는 카메라가 보임
         const v = { t: 'top', m: 'center', b: 'bottom' }[ov.partPos[0]], h = ov.partPos[1] === 'r' ? 'right' : 'left';
@@ -531,6 +535,7 @@
     const s = snap.slide, L = snap.live || {}, url = mediaUrl(s?.bg);
     const picOnly = s && !String(s.text || '').trim() && !(s.elements || []).some(e => e.type !== 'image');
     if (!url || L.black || L.logo || L.clear || timerOver(snap) || s.html || s.htmlFile || s.sound || (L.tvNoImg && picOnly)) return { snap, key: '' };
+    if (boxedBg(s)) return { snap, key: '' };   // ⤡ 줄인 배경은 슬라이드 안에서 상자대로 그림 (화면 가득 깔면 크기가 무시됨)
     const cover = s.fit !== 'contain', key = url + '|' + (cover ? 1 : 0);
     const cur = container?.querySelector(':scope > .wc-sbg')?._key;
     if (picOnly && !isVideo(url) && cur !== key) return { snap, key: '' };

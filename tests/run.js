@@ -1833,6 +1833,65 @@ async function main() {
     } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
     noErr();
   });
+  await check('⤡ 그림 자리 옮기기: 가운데를 끌면 예배당 화면·방송에서도 그림 자리가 바뀜 · [모든 장에 같게]면 PPT 그림 장 모두 같은 크기·자리 (글자 장은 그대로)', async () => {
+    const media = await api('GET', '/api/media');
+    const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];
+    const it = await api('POST', '/api/items', { type: 'ppt', title: '자리 점검', slides: [{ bg: pic.url, fit: 'contain' }, { bg: pic.url, fit: 'contain' }, { bg: pic.url, fit: 'contain' }, { text: '글자만' }], place: true });
+    try {
+      await openControl();
+      await c.eval(`(selId = '${it.id}', renderSlides(), 1)`);
+      await c.eval(`(document.querySelector('#slides .slide[data-item="${it.id}"] .srz').click(), 1)`);
+      ok(await seen(`!!document.querySelector('#dlg .rz-box')`), '크기 조절 창이 안 열림');
+      const allTxt = await c.eval(`document.querySelector('#rzAll')?.textContent || ''`);
+      ok(/3장/.test(allTxt), '[모든 장에 같게 (3장)] 단추가 없음: ' + allTxt);
+      // 40% 로 줄이고(가운데 30,30) 가운데를 오른쪽 20%·아래 10% 끌기 → 50,40
+      const r = JSON.parse(await c.eval(`(() => { document.querySelector('#dlg [data-p="40"]').click();
+        const b = document.querySelector('#dlg .rz-box'), bb = b.getBoundingClientRect(), st = document.querySelector('#dlg .rz-stage').getBoundingClientRect();
+        const x = bb.left + bb.width / 2, y = bb.top + bb.height / 2, P = (t, cx, cy, el) => (el || window).dispatchEvent(new PointerEvent(t, { clientX: cx, clientY: cy, bubbles: true, pointerId: 1 }));
+        P('pointerdown', x, y, b); P('pointermove', x + st.width * 0.2, y + st.height * 0.1); P('pointerup', x + st.width * 0.2, y + st.height * 0.1);
+        const img = [...document.querySelectorAll('#dlg .rz-scr .wc-bg')].pop().getBoundingClientRect();
+        return JSON.stringify({ x: parseFloat(b.style.left), y: parseFloat(b.style.top), imgX: Math.round((img.left - st.left) / st.width * 100) }); })()`));
+      ok(Math.abs(r.x - 50) < 2 && Math.abs(r.y - 40) < 2, '가운데를 끌어도 상자 자리가 안 바뀜: ' + JSON.stringify(r));
+      ok(Math.abs(r.imgX - 50) < 3, '미리보기 그림이 상자를 따라 옮겨지지 않음: ' + JSON.stringify(r));
+      await c.eval(`(document.querySelector('#rzAll').click(), 1)`);
+      await until(async () => (await api('GET', '/api/state')).items.find(x => x.id === it.id)?.slides.filter(s => s.box).length === 3, 5000);
+      const sl = (await api('GET', '/api/state')).items.find(x => x.id === it.id).slides;
+      ok(sl.slice(0, 3).every(s => s.box && Math.abs(s.box.x - 50) < 2 && Math.abs(s.box.y - 40) < 2 && Math.abs(s.box.w - 40) < 2), '그림 장 모두에 같은 크기·자리가 저장되지 않음: ' + JSON.stringify(sl.map(s => s.box)));
+      ok(!sl[3].box, '글자 장까지 바뀜');
+      // 예배당 화면·방송: 그림 왼쪽 끝이 화면의 50% 자리 (예전에는 inset:auto 가 left 를 지워 0% 에 붙었음)
+      await api('POST', '/api/live', { itemId: it.id, index: 2 });
+      const at = () => c.eval(`(() => { const e = [...document.querySelectorAll('#screen .wc-bg')].pop(), s = document.querySelector('#screen').getBoundingClientRect(); return e ? Math.round((e.getBoundingClientRect().left - s.left) / s.width * 100) : -1; })()`);
+      for (const pg of ['/output?nohint', '/overlay']) {
+        await c.go(BASE + pg, 800);
+        await until(async () => Math.abs(await at() - 50) < 3, 5000);
+        ok(Math.abs(await at() - 50) < 3, pg + ' 그림 자리가 다름: 왼쪽 ' + await at() + '%');
+      }
+    } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
+  await check('⤡ 줄인 그림 둘레: PPT·그림 장을 줄이면 남은 자리에 미디어 배경이 보임 (검게 가리지 않음) · 줄이지 않은 장은 예전처럼 · 줄인 영상 배경도 크기 그대로 · 방송에도 켜면 방송도', async () => {
+    await openControl();
+    const r = JSON.parse(await c.eval(`(() => {
+      const box = { x: 30, y: 30, w: 40, h: 40 }, M = '/media/m.jpg';
+      const go = (slide, live, mode = 'main') => { const d = document.createElement('div'); document.body.appendChild(d);
+        WC.render(d, { slide, style: S.style, live: { itemId: 'x', ...live }, item: { id: 'x', type: 'ppt' } }, mode, { fade: false });
+        const L = [...d.querySelectorAll(':scope > .wc-layer')].pop(), bg = L && getComputedStyle(L).backgroundColor;
+        const out = { clear: bg === 'rgba(0, 0, 0, 0)', media: !!d.querySelector(':scope > .wc-mlayer'), sbg: !!d.querySelector(':scope > .wc-sbg'),
+          inLayer: !!(L && L.querySelector('.wc-bg')), left: L?.querySelector('.wc-bg')?.style.left || '' }; d.remove(); return out; };
+      return JSON.stringify({
+        boxed: go({ bg: '/media/p.png', fit: 'contain', box }, { mediaBg: M }),
+        full: go({ bg: '/media/p.png', fit: 'contain' }, { mediaBg: M }),
+        vid: go({ bg: '/media/p.mp4', box }, { mediaBg: M }),
+        ov: go({ bg: '/media/p.png', fit: 'contain', box }, { mediaBg: M, mediaObs: true }, 'overlay'),
+        ovNo: go({ bg: '/media/p.png', fit: 'contain', box }, { mediaBg: M }, 'overlay'),
+      }); })()`));
+    ok(r.boxed.clear && r.boxed.media && r.boxed.inLayer && r.boxed.left === '30%', '줄인 그림 둘레가 미디어 배경 대신 검게 가려짐: ' + JSON.stringify(r.boxed));
+    ok(!r.full.clear, '줄이지 않은 그림 장의 바탕이 바뀜 (예전처럼 그림이 미디어 배경을 가려야 함): ' + JSON.stringify(r.full));
+    ok(r.vid.clear && !r.vid.sbg && r.vid.inLayer && r.vid.left === '30%', '줄인 영상 배경이 화면 가득 깔려 크기가 무시됨: ' + JSON.stringify(r.vid));
+    ok(r.ov.clear && r.ov.media, '방송에도 켠 미디어 배경이 줄인 그림 둘레에 안 보임: ' + JSON.stringify(r.ov));
+    ok(!r.ovNo.clear, '방송에도를 끈 때 방송 바탕이 바뀜: ' + JSON.stringify(r.ovNo));
+    noErr();
+  });
   await check('🚦 방송 전 점검: 인터넷·유튜브 서버·예배당 화면·OBS 자막 화면·예배 순서·저장 공간 · OBS 연결 때 방송 키·카메라·마이크(음소거)·녹화 공간·부담 · 방송 키 값은 내보내지 않음 · 운영 화면 창', async () => {
     let r = await api('GET', '/api/precheck');
     const by = k => r.items.find(x => x.key === k) || {};

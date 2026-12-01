@@ -226,7 +226,7 @@ function slideCard(it, s, i, tag) {
     d.appendChild(q);
   }
   // 칸 오른쪽 위 [⤡ 크기]: 그림(PPT 그림·악보·사진·추가 그림)이 있는 장은 마우스로 크기·자리 조절
-  if (!IS_EDITOR && (s.img || s.bg) && !s.html && !s.htmlFile && !s.elements?.length) {
+  if (!IS_EDITOR && canResize(s)) {
     const z = document.createElement('button');
     z.type = 'button'; z.className = 'srz'; z.textContent = '⤡ 크기'; z.title = '그림 크기·자리를 마우스로 바꿉니다 (송출하지 않음)';
     z.onclick = e => { e.stopPropagation(); openResize(it, s); };
@@ -1689,15 +1689,18 @@ const bibleScrollDefault = () => S.style?.byType?.bible?.main?.scroll === true; 
 function bibleScrollPick() { let v = null; try { v = localStorage.getItem('wc-bible-scroll'); } catch {} return v === 'on' || v === 'off' ? v : (bibleScrollDefault() ? 'on' : 'off'); }
 
 // ⤡ 그림 크기·자리: 모서리를 끌면 크기(비율 그대로, Shift 는 자유롭게), 가운데를 끌면 자리. 화면에 대한 % 로 슬라이드에 저장(box)
+const canResize = s => !!(s.img || s.bg) && !s.html && !s.htmlFile && !s.elements?.length;   // 그림(PPT 그림·악보·사진·추가 그림)이 있는 장
+const resizeDef = s => s.img ? { x: 5, y: 5, w: 90, h: 90 } : { x: 0, y: 0, w: 100, h: 100 };
 function openResize(it, s) {
-  const def = s.img ? { x: 5, y: 5, w: 90, h: 90 } : { x: 0, y: 0, w: 100, h: 100 };
+  const def = resizeDef(s);
+  const many = item(it.id).slides.filter(canResize).length;   // 이 자료에서 크기를 바꿀 수 있는 장 수
   let box = { ...(WC.boxOf(s) || def) };
   const body = openDlg(`
     <div class="dlg-head"><h3>⤡ 그림 크기·자리</h3><button class="icon" data-x>✕</button></div>
     <p class="muted small" style="margin:0 0 8px">그림의 모서리를 끌면 크기(비율 그대로 · Shift 를 누르면 자유롭게), 가운데를 끌면 자리가 바뀝니다. 저장하면 예배당 화면과 방송(그림 그대로 보낼 때)에 같이 적용됩니다.</p>
     <div class="rz-stage"><div class="wc-screen rz-scr"></div><div class="rz-box" title="끌어서 옮기기"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
     <div class="row" style="margin-top:8px"><button class="btn sm" data-p="100">꽉 차게</button><button class="btn sm" data-p="80">80%</button><button class="btn sm" data-p="60">60%</button><button class="btn sm" data-p="40">40%</button><span class="muted small" id="rzInfo"></span></div>
-    <div class="dlg-foot"><button class="btn" id="rzReset">원래대로</button><div class="grow"></div><button class="btn" data-x>취소</button><button class="btn primary" id="rzSave">저장</button></div>`);
+    <div class="dlg-foot"><button class="btn" id="rzReset">원래대로</button><div class="grow"></div><button class="btn" data-x>취소</button>${many > 1 ? `<button class="btn" id="rzAll" title="이 자료의 그림 장 ${many}장 모두 같은 크기·자리로 저장합니다">모든 장에 같게 (${many}장)</button>` : ''}<button class="btn primary" id="rzSave">${many > 1 ? '이 장만 저장' : '저장'}</button></div>`);
   const scr = body.querySelector('.rz-scr'), bx = body.querySelector('.rz-box'), stage = body.querySelector('.rz-stage'), info = body.querySelector('#rzInfo');
   const r1 = v => Math.round(v * 10) / 10;
   const paint = () => {
@@ -1727,16 +1730,21 @@ function openResize(it, s) {
   body.querySelector('#rzReset').onclick = () => { box = { ...def }; paint(); };
   const done = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); closeDlg(); };
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = done));
-  body.querySelector('#rzSave').onclick = async () => {
+  // all: 이 자료의 그림 장 모두에 같은 크기·자리 (PPT 를 통째로 줄이거나 옮길 때). 장마다 원래 크기와 같으면 크기 정보를 뺌
+  const save = async all => {
     const same = ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - def[k]) < 0.05);
     const slides = item(it.id).slides.map(x => {
-      if (x.id !== s.id) return x;
-      const { box: _old, ...rest } = x;
-      return same ? rest : { ...rest, box: { x: r1(box.x), y: r1(box.y), w: r1(box.w), h: r1(box.h) } };
+      if (all ? !canResize(x) : x.id !== s.id) return x;
+      const { box: _old, ...rest } = x, d = resizeDef(x);
+      return ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - d[k]) < 0.05) ? rest : { ...rest, box: { x: r1(box.x), y: r1(box.y), w: r1(box.w), h: r1(box.h) } };
     });
-    try { await api('PUT', '/api/items/' + it.id, { slides }); done(); toast(same ? '그림을 원래 크기로 되돌렸습니다' : '그림 크기·자리를 저장했습니다'); }
-    catch (e) { toast(e.message || '저장하지 못했습니다'); }
+    try {
+      await api('PUT', '/api/items/' + it.id, { slides }); done();
+      toast(all ? (same ? `그림 ${many}장을 모두 원래 크기로 되돌렸습니다` : `그림 ${many}장 모두 같은 크기·자리로 저장했습니다`) : same ? '그림을 원래 크기로 되돌렸습니다' : '그림 크기·자리를 저장했습니다');
+    } catch (e) { toast(e.message || '저장하지 못했습니다'); }
   };
+  body.querySelector('#rzSave').onclick = () => save(false);
+  const allBtn = body.querySelector('#rzAll'); if (allBtn) allBtn.onclick = () => save(true);
   paint();
 }
 
