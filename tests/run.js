@@ -1869,7 +1869,7 @@ async function main() {
     } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
     noErr();
   });
-  await check('⤡ 줄인 그림 둘레: PPT·그림 장을 줄이면 남은 자리에 미디어 배경이 보임 (검게 가리지 않음) · 줄이지 않은 장은 예전처럼 · 줄인 영상 배경도 크기 그대로 · 방송에도 켜면 방송도', async () => {
+  await check('⤡ 줄인 그림 둘레: PPT·그림 장을 줄이면 남은 자리에 미디어 배경이 보임 (검게 가리지 않음) · 둘레 배경 저절로(크기 창에서 고름, 방송에도) · 줄이지 않은 장은 예전처럼 · 줄인 영상 배경도 크기 그대로 · 방송에도 켜면 방송도 · 방송 화면 일부(구석)에도', async () => {
     await openControl();
     const r = JSON.parse(await c.eval(`(() => {
       const box = { x: 30, y: 30, w: 40, h: 40 }, M = '/media/m.jpg';
@@ -1884,7 +1884,42 @@ async function main() {
         vid: go({ bg: '/media/p.mp4', box }, { mediaBg: M }),
         ov: go({ bg: '/media/p.png', fit: 'contain', box }, { mediaBg: M, mediaObs: true }, 'overlay'),
         ovNo: go({ bg: '/media/p.png', fit: 'contain', box }, { mediaBg: M }, 'overlay'),
+        ar: go({ bg: '/media/p.png', fit: 'contain', box, around: '/media/a.mp4' }, {}),
+        arMedia: go({ bg: '/media/p.png', fit: 'contain', box, around: '/media/a.mp4' }, { mediaBg: M }),
+        arHtml: (() => { const d = document.createElement('div'); WC.render(d, { slide: { bg: '/media/p.png', box, around: '/media/a.mp4' }, style: S.style, live: { itemId: 'x' }, item: { id: 'x', type: 'ppt' } }, 'main', { fade: false });
+          return { sbg: d.querySelector(':scope > .wc-sbg')?.innerHTML.includes('/media/a.mp4') || false }; })(),
+        arOv: (() => { const d = document.createElement('div'); WC.render(d, { slide: { bg: '/media/p.png', box, around: '/media/a.mp4' }, style: S.style, live: { itemId: 'x' }, item: { id: 'x', type: 'ppt', bcFull: true } }, 'overlay', { fade: false });
+          return { has: d.innerHTML.includes('/media/a.mp4') }; })(),
       }); })()`));
+    ok(r.ar.clear && r.ar.inLayer && r.ar.left === '30%' && r.arHtml.sbg, '둘레 배경(저절로)이 줄인 그림 아래에 안 깔림: ' + JSON.stringify([r.ar, r.arHtml]));
+    ok(r.arMedia.media && !r.arMedia.sbg, '미디어 배경을 띄웠는데 둘레 배경이 그 위를 가림: ' + JSON.stringify(r.arMedia));
+    ok(r.arOv.has, '방송(그림 그대로)에 둘레 배경이 안 보임: ' + JSON.stringify(r.arOv));
+    // 방송 '화면 일부'(구석 작은 화면): 예배당 화면을 줄여 넣는 것 → '방송에도'를 꺼도 구석 화면 안 둘레에 미디어 배경 (카메라 전체는 덮지 않음)
+    const pr = JSON.parse(await c.eval(`(() => { const box = { x: 30, y: 30, w: 40, h: 40 }, sty = { ...S.style, overlay: { ...S.style.overlay, imgMode: 'part' } };
+      const go = live => { const d = document.createElement('div'); document.body.appendChild(d);
+        WC.render(d, { slide: { bg: '/media/p.png', fit: 'contain', box }, style: sty, live: { itemId: 'x', ...live }, item: { id: 'x', type: 'ppt' } }, 'overlay', { fade: false });
+        const part = d.querySelector('.wc-part'), o = { part: !!part, inPart: !!part?.querySelector('.wc-media'), full: !!d.querySelector(':scope > .wc-mlayer'), clear: part ? getComputedStyle(part).backgroundColor === 'rgba(0, 0, 0, 0)' : null }; d.remove(); return o; };
+      return JSON.stringify({ off: go({ mediaBg: '/media/m.jpg' }), on: go({ mediaBg: '/media/m.jpg', mediaObs: true }), none: go({}) }); })()`));
+    ok(pr.off.part && pr.off.inPart && !pr.off.full, '화면 일부: 구석 화면 안 둘레에 미디어 배경이 안 보이거나 카메라 전체를 덮음: ' + JSON.stringify(pr.off));
+    ok(pr.on.part && pr.on.clear && pr.on.full, '화면 일부 + 방송에도: 구석 화면이 검게 가림: ' + JSON.stringify(pr.on));
+    ok(pr.none.part && !pr.none.inPart && !pr.none.clear, '미디어 배경이 없을 때 구석 화면이 바뀜: ' + JSON.stringify(pr.none));
+    // ⤡ 크기 창: 처음 줄이면 자료실의 첫 영상(없으면 사진)이 둘레 배경으로 저절로 골라지고, 저장하면 슬라이드에 남음
+    const media = await api('GET', '/api/media');
+    const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];
+    const first = (media.find(m => /\.(mp4|mov|m4v|webm)$/i.test(m.url)) || media.find(m => /\.(png|jpe?g|webp|gif)$/i.test(m.url)))?.url;
+    const it = await api('POST', '/api/items', { type: 'ppt', title: '둘레 점검', slides: [{ bg: pic.url, fit: 'contain' }], place: true });
+    try {
+      await c.eval(`(localStorage.removeItem('wc-rz-around'), 1)`);
+      await openControl();
+      await until(() => c.eval(`(selId = '${it.id}', renderSlides(), !!document.querySelector('#slides .slide[data-item="${it.id}"] .srz'))`), 5000);
+      await c.eval(`(document.querySelector('#slides .slide[data-item="${it.id}"] .srz').click(), 1)`);
+      await until(() => c.eval(`(document.querySelector('#rzAround')?.options.length || 0) > 1`), 5000);
+      ok(await c.eval(`document.querySelector('#rzAround').value`) === first, '둘레 배경이 저절로 골라지지 않음');
+      await c.eval(`(document.querySelector('#dlg [data-p="60"]').click(), document.querySelector('#rzSave').click(), 1)`);
+      await until(async () => !!(await api('GET', '/api/state')).items.find(x => x.id === it.id)?.slides[0].box, 5000);
+      const s0 = (await api('GET', '/api/state')).items.find(x => x.id === it.id).slides[0];
+      ok(s0.around === first, '둘레 배경이 저장되지 않음: ' + JSON.stringify(s0));
+    } finally { await api('DELETE', '/api/items/' + it.id); }
     ok(r.boxed.clear && r.boxed.media && r.boxed.inLayer && r.boxed.left === '30%', '줄인 그림 둘레가 미디어 배경 대신 검게 가려짐: ' + JSON.stringify(r.boxed));
     ok(!r.full.clear, '줄이지 않은 그림 장의 바탕이 바뀜 (예전처럼 그림이 미디어 배경을 가려야 함): ' + JSON.stringify(r.full));
     ok(r.vid.clear && !r.vid.sbg && r.vid.inLayer && r.vid.left === '30%', '줄인 영상 배경이 화면 가득 깔려 크기가 무시됨: ' + JSON.stringify(r.vid));

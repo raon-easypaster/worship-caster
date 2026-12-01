@@ -1695,16 +1695,20 @@ function openResize(it, s) {
   const def = resizeDef(s);
   const many = item(it.id).slides.filter(canResize).length;   // 이 자료에서 크기를 바꿀 수 있는 장 수
   let box = { ...(WC.boxOf(s) || def) };
+  // 🖼 둘레 배경: 처음 줄일 때는 지난번에 고른 것(처음이면 자료실의 첫 영상·사진)이 저절로
+  let around = s.around !== undefined ? (s.around || '') : null;
   const body = openDlg(`
     <div class="dlg-head"><h3>⤡ 그림 크기·자리</h3><button class="icon" data-x>✕</button></div>
     <p class="muted small" style="margin:0 0 8px">그림의 모서리를 끌면 크기(비율 그대로 · Shift 를 누르면 자유롭게), 가운데를 끌면 자리가 바뀝니다. 저장하면 예배당 화면과 방송(그림 그대로 보낼 때)에 같이 적용됩니다.</p>
     <div class="rz-stage"><div class="wc-screen rz-scr"></div><div class="rz-box" title="끌어서 옮기기"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
     <div class="row" style="margin-top:8px"><button class="btn sm" data-p="100">꽉 차게</button><button class="btn sm" data-p="80">80%</button><button class="btn sm" data-p="60">60%</button><button class="btn sm" data-p="40">40%</button><span class="muted small" id="rzInfo"></span></div>
+    <div class="row" style="margin-top:6px"${s.img ? ' hidden' : ''}><label class="small">🖼 줄인 그림 둘레 배경 <select id="rzAround"><option value="">없음 (검정)</option></select></label>
+      <span class="muted small">미디어 배경을 따로 띄우면 그것이 먼저 보입니다</span></div>
     <div class="dlg-foot"><button class="btn" id="rzReset">원래대로</button><div class="grow"></div><button class="btn" data-x>취소</button>${many > 1 ? `<button class="btn" id="rzAll" title="이 자료의 그림 장 ${many}장 모두 같은 크기·자리로 저장합니다">모든 장에 같게 (${many}장)</button>` : ''}<button class="btn primary" id="rzSave">${many > 1 ? '이 장만 저장' : '저장'}</button></div>`);
   const scr = body.querySelector('.rz-scr'), bx = body.querySelector('.rz-box'), stage = body.querySelector('.rz-stage'), info = body.querySelector('#rzInfo');
   const r1 = v => Math.round(v * 10) / 10;
   const paint = () => {
-    WC.thumb(scr, { ...s, box }, S.style, it, true);
+    WC.thumb(scr, { ...s, box, around: around || undefined }, S.style, it, true);
     Object.assign(bx.style, { left: box.x + '%', top: box.y + '%', width: box.w + '%', height: box.h + '%' });
     info.textContent = `가로 ${Math.round(box.w)}% · 세로 ${Math.round(box.h)}%`;
   };
@@ -1728,6 +1732,19 @@ function openResize(it, s) {
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   body.querySelectorAll('[data-p]').forEach(b => (b.onclick = () => { const p = +b.dataset.p; box = { x: (100 - p) / 2, y: (100 - p) / 2, w: p, h: p }; paint(); }));
   body.querySelector('#rzReset').onclick = () => { box = { ...def }; paint(); };
+  const arSel = body.querySelector('#rzAround');
+  api('GET', '/api/media').then(files => {
+    const pics = files.filter(f => /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm)$/i.test(f.url));
+    if (around === null) {   // 아직 정한 적 없는 장
+      let last = null; try { last = localStorage.getItem('wc-rz-around'); } catch {}
+      around = last !== null && (last === '' || pics.some(f => f.url === last)) ? last
+        : (pics.find(f => /\.(mp4|mov|m4v|webm)$/i.test(f.url)) || pics[0])?.url || '';
+    }
+    arSel.insertAdjacentHTML('beforeend', pics.map(f => `<option value="${esc(f.url)}">${esc(f.name)}</option>`).join(''));
+    if (around && !pics.some(f => f.url === around)) arSel.insertAdjacentHTML('beforeend', `<option value="${esc(around)}">${esc(around.split('/').pop())}</option>`);
+    arSel.value = around; paint();
+  }).catch(() => { if (around === null) around = ''; });
+  arSel.onchange = () => { around = arSel.value; try { localStorage.setItem('wc-rz-around', around); } catch {} paint(); };
   const done = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); closeDlg(); };
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = done));
   // all: 이 자료의 그림 장 모두에 같은 크기·자리 (PPT 를 통째로 줄이거나 옮길 때). 장마다 원래 크기와 같으면 크기 정보를 뺌
@@ -1735,8 +1752,9 @@ function openResize(it, s) {
     const same = ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - def[k]) < 0.05);
     const slides = item(it.id).slides.map(x => {
       if (all ? !canResize(x) : x.id !== s.id) return x;
-      const { box: _old, ...rest } = x, d = resizeDef(x);
-      return ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - d[k]) < 0.05) ? rest : { ...rest, box: { x: r1(box.x), y: r1(box.y), w: r1(box.w), h: r1(box.h) } };
+      const { box: _old, around: _a, ...rest } = x, d = resizeDef(x);
+      return ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - d[k]) < 0.05) ? rest
+        : { ...rest, box: { x: r1(box.x), y: r1(box.y), w: r1(box.w), h: r1(box.h) }, ...(x.img ? {} : { around: around || '' }) };
     });
     try {
       await api('PUT', '/api/items/' + it.id, { slides }); done();

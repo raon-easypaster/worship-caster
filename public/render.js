@@ -219,6 +219,16 @@
   const boxCss = b => `inset:auto;left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%;`;
   // ⤡ 배경 그림(PPT·악보·사진 장)을 줄였는지 — 줄였으면 남은 자리에 미디어 배경이 보이게 (검게 가리지 않음)
   const boxedBg = s => !!(s && s.bg && !s.html && !s.htmlFile && boxOf(s) && !mediaUrl(s.img));
+  // ⤡ 줄인 그림 둘레에 저절로 까는 배경(⤡ 크기 창에서 고름, 슬라이드의 around). 미디어 배경을 따로 띄우면 그것이 먼저
+  // ov: 방송 화면 — '방송에도'를 켠 미디어 배경이 있을 때만 그것이 먼저
+  function aroundOf(snap, ov) {
+    const s = snap.slide, L = snap.live || {};
+    if (!boxedBg(s)) return '';
+    const u = mediaUrl(s.around); if (!u) return '';
+    if (mediaUrl(L.mediaBg) && (!ov || L.mediaObs)) return '';
+    if (!ov && camBg(L)) return '';
+    return u;
+  }
   function bgHTML(url, cover = true, sound = false, still = false, box = null) {
     if (!url) return '';
     if (box) cover = false;   // 상자 안에서는 잘리지 않게
@@ -341,6 +351,8 @@
     // ⤡ 크기 상자는 '추가 그림'이 있으면 그 그림에, 없으면 배경 그림(PPT·악보·사진 장)에
     const img = mediaUrl(s.img), bx = boxOf(s);
     let inner = bgHTML(s.bg, s.fit !== 'contain', !!(audio && s.sound), still, img ? null : bx);
+    const ar = s._bg ? '' : aroundOf(snap, noScript);   // 예배당 화면에서는 아래 층(wc-sbg)에 깔림 → 여기서는 방송·미리보기
+    if (ar) inner = bgHTML(ar, true, false, still) + inner;
     // 추가 그림: 배경 위에 따로 얹음 (포스터·사진) — 빼도 배경은 그대로
     const ibs = img && bx ? boxCss(bx) : '';
     if (img) inner += isVideo(img) && still ? vstill(img, 'wc-img', ibs) : isVideo(img) ? `<video disablepictureinpicture class="wc-img" src="${esc(img)}" autoplay muted loop playsinline${ibs ? ` style="${ibs}"` : ''}></video>` : `<div class="wc-img" style="${ibs}background-image:url('${esc(img)}')"></div>`;
@@ -414,9 +426,13 @@
     if (mode === 'off') return '<div class="wc-layer"></div>';
     if (mode === 'full') {
       const st = mainStyle(snap), mk = motionKey(snap, st), ov = ovStyle(snap);
-      const screen = `${motionHTML(mk, opts.still)}${slideInner(snap, st, opts.still, true)}`;
+      // 화면 일부(구석 작은 화면): 예배당 화면을 줄여 넣는 것이므로, 줄인 그림 둘레에 예배당 화면의 미디어 배경도 같이 ('방송에도'를 꺼도)
+      //   ('방송에도'를 켜면 그 배경이 OBS 화면 전체(카메라 위)에 깔리므로 구석 화면은 이것으로 충분)
+      const L1 = snap.live || {}, part = ov.imgMode === 'part' && !snap.item?.bcFull;
+      const partBg = part && boxedBg(s) && !L1.mediaObs ? mediaUrl(L1.mediaBg) : '';
+      const screen = `${motionHTML(mk, opts.still)}${partBg ? mediaHTML(partBg, L1.mediaFit, opts.still) : ''}${slideInner(partBg ? { ...snap, live: { ...L1, mediaObs: true } } : snap, st, opts.still, true)}`;
       const seeMedia = boxedBg(s) && snap.live?.mediaObs && mediaUrl(snap.live?.mediaBg);   // ⤡ 줄인 그림 둘레에 방송용 미디어 배경이 보이게
-      const bg = mk ? '#000' : seeMedia && ov.imgMode !== 'part' && ov.imgMode !== 'circle' ? 'transparent' : col(s.bgColor, st.bg);
+      const bg = mk ? '#000' : seeMedia && ov.imgMode !== 'circle' ? 'transparent' : col(s.bgColor, st.bg);
       if (ov.imgMode === 'part' && !snap.item?.bcFull) {
         // 화면 일부: 원래 크기로 그린 뒤 줄여서 구석에 → 나머지는 카메라가 보임
         const v = { t: 'top', m: 'center', b: 'bottom' }[ov.partPos[0]], h = ov.partPos[1] === 'r' ? 'right' : 'left';
@@ -535,7 +551,9 @@
     const s = snap.slide, L = snap.live || {}, url = mediaUrl(s?.bg);
     const picOnly = s && !String(s.text || '').trim() && !(s.elements || []).some(e => e.type !== 'image');
     if (!url || L.black || L.logo || L.clear || timerOver(snap) || s.html || s.htmlFile || s.sound || (L.tvNoImg && picOnly)) return { snap, key: '' };
-    if (boxedBg(s)) return { snap, key: '' };   // ⤡ 줄인 배경은 슬라이드 안에서 상자대로 그림 (화면 가득 깔면 크기가 무시됨)
+    // ⤡ 줄인 배경은 슬라이드 안에서 상자대로 그림 (화면 가득 깔면 크기가 무시됨). 둘레 배경이 있으면 그것을 아래 층에 깔아
+    //    장을 넘겨도 영상이 처음부터 다시 시작하지 않게
+    if (boxedBg(s)) { const a = aroundOf(snap, false); return a ? { snap: { ...snap, slide: { ...s, _bg: a } }, key: a + '|1', url: a, cover: true } : { snap, key: '' }; }
     const cover = s.fit !== 'contain', key = url + '|' + (cover ? 1 : 0);
     const cur = container?.querySelector(':scope > .wc-sbg')?._key;
     if (picOnly && !isVideo(url) && cur !== key) return { snap, key: '' };
