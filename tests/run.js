@@ -2081,15 +2081,92 @@ async function main() {
       ok(o.rec && calls.join() === 'start,start,stop', '사람이 켠 녹화를 껐음: ' + calls.join());
     } finally { await api('PUT', '/api/autorec', { on: false }); await api('PUT', '/api/obsws', { on: false, pw: '' }); fake.close(); }
   });
-  await check('🖼 연결이 안 될 때(그림 안내): /help 쪽이 열림 · 그림(SVG)·여섯 가지 문제 · 운영 화면 ❓·🚦 창·휴대폰 리모컨에서 연결', async () => {
+  await check('📖 교독문 인도자·회중 구분: 줄마다 이름표·색 (예배당·방송·프롬프터 같게) · 다같이 · 이름표만/색만 끄기 · 줄 수가 바뀌면 예전처럼 · ⚙︎ 설정에서 저장', async () => {
+    const fd = new FormData(); fd.append('file', new Blob(['97. 구분 점검\n첫째 줄\n둘째 줄\n셋째 줄\n(다같이)\n넷째 줄\n']), 'rd.txt');
+    await api('POST', '/api/readings/upload', fd);
+    const g = await api('GET', '/api/readings/97?lines=2');
+    ok(JSON.stringify(g.slides.map(x => x.roles)) === '[["lead","cong"],["lead"],["hdr","all"]]', '줄마다 읽는 사람이 이상함: ' + JSON.stringify(g.slides));
+    const g1 = await api('GET', '/api/readings/97?lines=1');
+    ok(JSON.stringify(g1.slides.map(x => x.roles)) === '[["lead"],["cong"],["lead"],["hdr","all"]]', '1줄씩에서 번갈아 나오지 않음: ' + JSON.stringify(g1.slides.map(x => x.roles)));
+    const before = (await api('GET', '/api/state')).style.main;
+    ok(before.rdTag === true && before.rdColor === true, '처음 기본값이 이름표·색 켜기가 아님: ' + JSON.stringify(before));
+    const it = await api('POST', '/api/items', { type: 'bible', title: '교독문 97 구분 점검', slides: [...g.slides, { text: '고친 한 줄', roles: ['lead', 'cong'] }] });
+    const rows = `JSON.stringify([...document.querySelectorAll('#screen .wc-rl')].map(e => [e.querySelector('.wc-rtag')?.textContent || '', e.textContent.replace(e.querySelector('.wc-rtag')?.textContent || '', ''), getComputedStyle(e).color]))`;
+    const look = async (page, idx) => { await api('POST', '/api/live', { itemId: it.id, index: idx }); await c.go(BASE + page, 1200); return JSON.parse(await c.eval(rows)); };
+    try {
+      for (const page of ['/output?nohint', '/overlay', '/stage?nohint']) {
+        let r = await look(page, 0);
+        ok(r.length === 2 && r[0][0] === '인도자' && r[0][1] === '첫째 줄' && r[1][0] === '회중' && r[1][2] === 'rgb(255, 215, 106)' && r[0][2] !== r[1][2], `${page} 인도자·회중이 안 나뉨: ` + JSON.stringify(r));
+        r = await look(page, 2);
+        ok(r.length === 1 && r[0][0] === '다같이' && r[0][1] === '넷째 줄' && r[0][2] === 'rgb(143, 211, 255)', `${page} 다같이가 이상함 ('(다같이)' 줄은 이름표로): ` + JSON.stringify(r));
+      }
+      // 글을 고쳐 줄 수가 달라진 장은 예전처럼 (구분 없이)
+      let r = await look('/output?nohint', 3);
+      ok(!r.length && await c.eval(`document.querySelector('#screen .wc-text-main').textContent.includes('고친 한 줄')`), '줄 수가 다른데 구분하려 함: ' + JSON.stringify(r));
+      // 이름표만 끄기 → 색만 · '(다같이)' 줄은 그대로 보임
+      await api('PUT', '/api/style', { main: { rdTag: false } });
+      r = await look('/output?nohint', 2);
+      ok(r.length === 2 && !r[0][0] && r[0][1] === '(다같이)' && r[1][2] === 'rgb(143, 211, 255)', '이름표를 껐을 때 이상함: ' + JSON.stringify(r));
+      // 둘 다 끄기 → 예전 그대로
+      await api('PUT', '/api/style', { main: { rdColor: false } });
+      r = await look('/output?nohint', 0);
+      ok(!r.length && await c.eval(`document.querySelector('#screen .wc-text-main').innerHTML.includes('첫째 줄<br>둘째 줄')`), '둘 다 껐는데 예전 모양이 아님: ' + JSON.stringify(r));
+      // ⚙︎ 설정 → 📖 교독문: 켜고 회중 색 바꾸기가 저장됨
+      await openControl();
+      await c.eval(`(openSettings(), 1)`); await until(() => c.eval(`!!document.querySelector('#rdTag')`), 5000);
+      await c.eval(`(() => { const b = document.querySelector('#dlg'); const t = b.querySelector('#rdTag'), k = b.querySelector('#rdColor'), cc = b.querySelector('#rdCong');
+        t.checked = true; k.checked = true; cc.value = '#ff8800'; cc.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+      const m = await until(async () => { const x = (await api('GET', '/api/state')).style.main; return x.rdTag && x.rdColor && x.rdCong === '#ff8800' ? x : null; }, 5000);
+      ok(m, '설정 창에서 저장이 안 됨: ' + JSON.stringify((await api('GET', '/api/state')).style.main));
+      await c.eval(`(closeDlg(), 1)`);
+      noErr();
+    } finally {
+      await api('PUT', '/api/style', { main: { rdTag: true, rdColor: true, rdCong: '#ffd76a', rdAll: '#8fd3ff' } });
+      await api('POST', '/api/live', { clear: false, itemId: null }).catch(() => {});
+      await api('DELETE', '/api/items/' + it.id).catch(() => {});
+    }
+  });
+  await check('🎨 첫 줄 제목 크기·나머지 줄 크기: 모양(테마)에서 고름 (예: 예배의 부름 크게 · 다음 줄 작게) · 범위 밖 값은 막음 · 고르지 않으면 예전 1.2배·0.8배 · 모양 고치기 창', async () => {
+    const K = 'my_headsz01';
+    await api('PUT', '/api/themes/' + K, { name: '크기 점검', base: 'title', headline: true, headColor: '#ffd76a', headSize: 2, subSize: 0.5 });
+    let th = (await api('GET', '/api/state')).settings.themes[K];
+    ok(th.headSize === 2 && th.subSize === 0.5, '크기가 저장되지 않음: ' + JSON.stringify(th));
+    await api('PUT', '/api/themes/my_headsz02', { name: '범위 점검', headline: true, headSize: 9, subSize: 0.01 });
+    th = (await api('GET', '/api/state')).settings.themes.my_headsz02;
+    ok(th.headSize === 3 && th.subSize === 0.3, '범위 밖 크기를 막지 않음: ' + JSON.stringify(th));
+    const it = await api('POST', '/api/items', { type: 'text', title: '크기 점검', theme: K, slides: [{ text: '예배의 부름\n지금은 기도로 준비하는 시간입니다' }, { text: '한 줄 제목' }] });
+    const it2 = await api('POST', '/api/items', { type: 'text', title: '예전 크기 점검', theme: 'title', slides: [{ text: '예배의 부름\n둘째 줄' }] });
+    const size = `(() => { const m = document.querySelector('#screen .wc-text-main'), h = m.querySelector('.wc-head'), s = m.querySelector('.wc-sub'); const f = e => parseFloat(getComputedStyle(e).fontSize);
+      return JSON.stringify({ h: +(f(h) / f(m)).toFixed(2), s: s ? +(f(s) / f(m)).toFixed(2) : null, hc: getComputedStyle(h).color }); })()`;
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 }); await c.go(BASE + '/output?nohint', 1200);
+      let r = JSON.parse(await c.eval(size));
+      ok(r.h === 2 && r.s === 0.5 && r.hc === 'rgb(255, 215, 106)', '고른 크기·색으로 안 나옴: ' + JSON.stringify(r));
+      await api('POST', '/api/live', { itemId: it.id, index: 1 }); await sleep(800);
+      r = JSON.parse(await c.eval(size));
+      ok(Math.abs(r.h - 2 * 1.3 / 1.2) < 0.02 && r.s === null, '한 줄뿐인 제목 크기가 이상함: ' + JSON.stringify(r));
+      await api('POST', '/api/live', { itemId: it2.id, index: 0 }); await sleep(800);
+      r = JSON.parse(await c.eval(size));
+      ok(r.h === 1.2 && r.s === 0.8, '크기를 고르지 않은 모양이 예전과 다름: ' + JSON.stringify(r));
+      await openControl();
+      await c.eval(`(openThemeEditor('${K}'), 1)`);
+      ok(await seen(`document.querySelector('#tmHeadSize')?.value === '2' && document.querySelector('#tmSubSize')?.value === '0.5' && document.querySelector('#tmHeadSizeV').textContent === '200%'`), '모양 고치기 창에 크기 막대가 없거나 값이 다름');
+      await c.eval(`(closeDlg(), 1)`);
+      noErr();
+    } finally {
+      for (const x of [it, it2]) await api('DELETE', '/api/items/' + x.id).catch(() => {});
+      for (const k of [K, 'my_headsz02']) await api('DELETE', '/api/themes/' + k).catch(() => {});
+    }
+  });
+  await check('🖼 연결이 안 될 때(그림 안내): /help 쪽이 열림 · 그림(SVG)·일곱 가지 문제(줄인 PPT 둘레 · 🎤 마이크 끄기 · ⏺ 녹화 안내 포함) · 운영 화면 ❓·🚦 창·휴대폰 리모컨에서 연결', async () => {
     const r = await fetch(BASE + '/help');
     const html = await r.text();
     ok(r.status === 200 && /no-store/.test(r.headers.get('cache-control') || ''), '/help 가 안 열림: ' + r.status);
-    ok((html.match(/<svg /g) || []).length >= 3 && ['id="tv"', 'id="wifi"', 'id="obs"', 'id="sound"', 'id="yt"', 'id="mac"'].every(x => html.includes(x)), '그림 안내 내용이 모자람');
+    ok((html.match(/<svg /g) || []).length >= 3 && ['id="tv"', 'id="wifi"', 'id="obs"', 'id="sound"', 'id="yt"', 'id="mac"', 'id="around"', '줄인 그림 둘레 배경', '모든 장에 같게', '음악이 방송에 나갈 때 마이크 잠시 끄기', '방송하면서 이 컴퓨터에도 녹화'].every(x => html.includes(x)), '그림 안내 내용이 모자람');
     await openControl();
     ok(await seen(`document.querySelector('#helpBtn')?.getAttribute('href') === '/help'`), '운영 화면에 ❓ 단추가 없음');
     await c.go(BASE + '/help', 800);
-    ok(await seen(`document.querySelectorAll('main section').length === 6`), '/help 화면이 안 그려짐');
+    ok(await seen(`document.querySelectorAll('main section').length === 7`), '/help 화면이 안 그려짐');
     const rm = await (await fetch(BASE + '/remote')).text();
     ok(rm.includes('href="/help"'), '휴대폰 리모컨에 그림 안내 연결이 없음');
     noErr();

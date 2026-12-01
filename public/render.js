@@ -292,6 +292,27 @@
     const { motionOn, aspect, ...ty } = typeStyle(snap).main;
     return safeMain({ ...snap.style.main, ...t, ...ty });
   }
+  // 📖 교독문 인도자·회중 구분: 슬라이드에 줄마다 읽는 사람(roles)이 있고 줄 수가 맞을 때만 (글을 고쳐 줄 수가 달라지면 예전처럼)
+  //   설정은 🎨 자막 스타일 전체(main)의 rdTag(이름표)·rdColor(색)·rdCong(회중 색)·rdAll(다같이 색) — 예배당·방송·프롬프터 같은 설정
+  const RD_TAG = { lead: '인도자', cong: '회중', all: '다같이' };
+  function readingBody(snap, s, base) {
+    const roles = s && Array.isArray(s.roles) ? s.roles : null;
+    if (!roles) return null;
+    const lines = String(s.text || '').split('\n');
+    if (lines.length !== roles.length) return null;
+    const m = snap.style?.main || {};
+    const tag = m.rdTag !== false, colorOn = m.rdColor !== false;
+    if (!tag && !colorOn) return null;
+    const cc = col(m.rdCong, '#ffd76a'), ca = col(m.rdAll, '#8fd3ff');
+    const out = [];
+    lines.forEach((l, i) => {
+      const r = roles[i];
+      if (r === 'hdr') { if (!tag) out.push(`<div class="wc-rl wc-rl-hdr"${colorOn ? ` style="color:${ca}"` : ''}>${esc(l)}</div>`); return; }   // 이름표가 있으면 '(다같이)' 줄 대신 이름표로
+      const c = colorOn && r === 'cong' ? cc : colorOn && r === 'all' ? ca : '';
+      out.push(`<div class="wc-rl wc-rl-${RD_TAG[r] ? r : 'lead'}"${c ? ` style="color:${c}"` : ''}>${tag && RD_TAG[r] ? `<span class="wc-rtag">${esc(T(RD_TAG[r]))}</span>` : ''}${esc(l)}</div>`);
+    });
+    return out.join('');
+  }
   const ovStyle = snap => safeOverlay({ ...(snap.style.overlay || {}), ...typeStyle(snap).overlay });
   // 📜 성경 말씀 두루마리 배경 (고를 때만 — 기본은 예전 모양): 말씀(성경·교독문) 글자 슬라이드를 펼친 두루마리 위에
   //   자료마다(✎ 편집·＋ 성경): 'on' 두루마리 · 'off' 기존 모양 · 비우면 🎨 자막 스타일 → 말씀 탭 체크(기본 꺼짐)
@@ -365,9 +386,11 @@
     let body;
     if (st.headline && lines[0].trim()) {
       const rest = lines.slice(1).join('\n').trim();
-      body = `<div class="wc-head" style="color:${sc || st.headColor};font-size:${rest ? 1.2 : 1.3}em">${esc(lines[0])}</div>` +
-        (rest ? `<div class="wc-sub" style="font-size:.8em">${esc(rest).replace(/\n/g, '<br>')}</div>` : '');
-    } else body = esc(s.text).replace(/\n/g, '<br>');
+      // 첫 줄 크기·나머지 줄 크기: 모양(테마)에서 고름 (없으면 예전 1.2배 · 0.8배, 한 줄뿐이면 첫 줄을 1.3/1.2 만큼 더 크게)
+      const hs = num(st.headSize, 1.2, 0.6, 3), ss = num(st.subSize, 0.8, 0.3, 1.5);
+      body = `<div class="wc-head" style="color:${sc || st.headColor};font-size:${+(rest ? hs : hs * 1.3 / 1.2).toFixed(3)}em">${esc(lines[0])}</div>` +
+        (rest ? `<div class="wc-sub" style="font-size:${ss}em">${esc(rest).replace(/\n/g, '<br>')}</div>` : '');
+    } else body = readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>');
     if (scrollOn(snap, 'main')) {
       const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
       return inner + `<div class="wc-scrollwrap"><div class="wc-scroll"><i class="wc-rod"></i>
@@ -458,7 +481,7 @@
     const scr = scrollOn(snap, 'overlay');
     return `<div class="wc-layer"><div class="wc-ov${scr ? ' wc-ov-scroll' : ''}" style="${pos};${scr ? '' : `background:${hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
       ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * 0.55).toFixed(2)}cqh">${esc(title)}</div>` : ''}
-      <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;${scr ? '' : `color:${st.color};`}font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${esc(s.text).replace(/\n/g, '<br>')}</div>
+      <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;${scr ? '' : `color:${st.color};`}font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>')}</div>
     </div></div>`;
   }
 
@@ -470,7 +493,7 @@
     const txt = x => x?.htmlFile ? (x.text || T('[HTML 화면]')) : x?.html ? T('[HTML 화면]') : (x?.text || (x?.bg || x?.img || x?.elements?.length ? T('[그림]') : ''));
     return `<div class="wc-layer wc-stage">
       <div class="wc-st-top"><span>${esc(snap.item?.title || T('대기'))}</span><span>${snap.item ? `${L.index + 1} / ${snap.item.count}` : ''}</span><span class="wc-st-status">${status}</span><span class="wc-clock">${now}</span></div>
-      <div class="wc-st-cur" dir="auto" style="line-height:${lhFor(txt(s), 1.35)}">${esc(txt(s)).replace(/\n/g, '<br>')}${s?.ref ? `<div class="wc-st-ref">${esc(s.ref)}</div>` : ''}</div>
+      <div class="wc-st-cur" dir="auto" style="line-height:${lhFor(txt(s), 1.35)}">${(s && !s.html && !s.htmlFile && readingBody(snap, s)) || esc(txt(s)).replace(/\n/g, '<br>')}${s?.ref ? `<div class="wc-st-ref">${esc(s.ref)}</div>` : ''}</div>
       <div class="wc-st-next"><b>${T('다음')}</b> ${esc(n ? txt(n) : T('— 끝 —')).replace(/\n/g, ' / ')}</div>
     </div>`;
   }

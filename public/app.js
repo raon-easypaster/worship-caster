@@ -792,7 +792,7 @@ function openReading() {
     <div class="row"><input id="rdQ" placeholder="번호, 제목, 본문 한 줄 (예: 13, 시편 23, 목자)" style="flex:1;font-size:18px" autofocus>
       <select id="rdLines" style="width:auto" title="한 화면에 몇 줄씩 (바꾸면 기억합니다)">${[1, 2, 3, 4].map(n => `<option value="${n}">${n}줄씩</option>`).join('')}</select>
       <button class="btn primary" id="rdGo">찾기</button></div>
-    <p class="muted small" style="margin:6px 0 0">번호만 치고 Enter면 바로 넣습니다. 2줄씩이면 한 화면에 인도자·회중 한 줄씩, '(다같이)' 부분은 따로 나옵니다.</p>
+    <p class="muted small" style="margin:6px 0 0">번호만 치고 Enter면 바로 넣습니다. 2줄씩이면 한 화면에 인도자·회중 한 줄씩, '(다같이)' 부분은 따로 나옵니다. 줄마다 인도자·회중·다같이 이름표와 색으로 구분됩니다 (⚙︎ 설정 → 📖 교독문에서 끄거나 색을 바꿈).</p>
     <div id="rdRes" style="margin-top:10px;max-height:52vh;overflow:auto">${S.readingCount ? '' : '<div class="notebox small">아직 가져온 교독문이 없습니다. ⚙︎ 설정 → 📖 교독문에서 교회가 가진 교독문 파일(.txt)을 한 번 가져오세요.</div>'}</div>
     <div class="dlg-foot"><button class="btn" data-x>닫기</button></div>`);
   const qIn = body.querySelector('#rdQ'), res = body.querySelector('#rdRes'), linesSel = body.querySelector('#rdLines');
@@ -1814,7 +1814,8 @@ function openThemeEditor(key, draft) {
     const t = { ...mainSt, ...(WC.THEMES[base] || {}) };
     return { base, font: t.font || WC.FONTS[0][0], size: +t.size || 6.2, color: t.color || '#ffffff', bg: t.bg || '#000000', bgImg: '',
       motion: t.motion && t.motion !== 'video' ? t.motion : 'none', headline: !!t.headline, headColor: t.headColor || '#ffd76a',
-      refColor: t.refColor || '#ffe9a8', lineHeight: +t.lineHeight || 1.45, bold: t.bold !== false, shadow: t.shadow !== false };
+      refColor: t.refColor || '#ffe9a8', lineHeight: +t.lineHeight || 1.45, bold: t.bold !== false, shadow: t.shadow !== false,
+      headSize: +t.headSize || 1.2, subSize: +t.subSize || 0.8 };   // 첫 줄 제목 크기·나머지 줄 크기 (글자 크기의 몇 배)
   };
   const d = draft || (key ? { ...fromBase(S.settings.themes[key].base || ''), ...S.settings.themes[key] } : { name: '', ...fromBase('word') });
   const k = key || 'my_' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
@@ -1829,6 +1830,8 @@ function openThemeEditor(key, draft) {
       <label>줄 간격</label><input type="range" id="tmLh" min="1" max="2.2" step="0.05" value="${d.lineHeight}">
       <label>글자 색</label><div class="row" style="margin:0"><input type="color" id="tmColor" style="width:56px;flex:none" value="${d.color}"><label class="small" style="white-space:nowrap"><input type="checkbox" id="tmBold" ${d.bold ? 'checked' : ''}> 굵게</label><label class="small" style="white-space:nowrap"><input type="checkbox" id="tmShadow" ${d.shadow ? 'checked' : ''}> 그림자</label></div>
       <label>첫 줄 제목</label><div class="row" style="margin:0"><label class="small" style="white-space:nowrap"><input type="checkbox" id="tmHead" ${d.headline ? 'checked' : ''}> 크게·다른 색으로</label><input type="color" id="tmHeadColor" style="width:56px;flex:none" value="${d.headColor}"></div>
+      <label>첫 줄 크기</label><div class="row" style="margin:0"><input type="range" id="tmHeadSize" min="0.8" max="2.5" step="0.05" value="${d.headSize}" class="grow"><span class="small" id="tmHeadSizeV" style="width:44px;text-align:right">${Math.round(d.headSize * 100)}%</span></div>
+      <label>나머지 줄 크기</label><div class="row" style="margin:0"><input type="range" id="tmSubSize" min="0.4" max="1.2" step="0.05" value="${d.subSize}" class="grow"><span class="small" id="tmSubSizeV" style="width:44px;text-align:right">${Math.round(d.subSize * 100)}%</span></div>
       <label>성경 장절 색</label><input type="color" id="tmRef" style="width:56px;flex:none" value="${d.refColor}">
       <label>배경 색</label><input type="color" id="tmBg" style="width:56px;flex:none" value="${d.bg}">
       <label>움직이는 배경</label><select id="tmMotion">${motions.map(([m, n]) => `<option value="${m}" ${m === d.motion ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
@@ -1840,9 +1843,11 @@ function openThemeEditor(key, draft) {
   const $b = sel => body.querySelector(sel);
   const read = () => Object.assign(d, { name: $b('#tmName').value.trim(), font: $b('#tmFont').value, size: +$b('#tmSize').value, lineHeight: +$b('#tmLh').value,
     color: $b('#tmColor').value, bold: $b('#tmBold').checked, shadow: $b('#tmShadow').checked, headline: $b('#tmHead').checked, headColor: $b('#tmHeadColor').value,
+    headSize: +$b('#tmHeadSize').value, subSize: +$b('#tmSubSize').value,
     refColor: $b('#tmRef').value, bg: $b('#tmBg').value, motion: $b('#tmMotion').value });
   const draw = () => {
     read();
+    $b('#tmHeadSizeV').textContent = Math.round(d.headSize * 100) + '%'; $b('#tmSubSizeV').textContent = Math.round(d.subSize * 100) + '%';
     const prev = S.settings.themes || {};
     WC.setThemes({ ...prev, [k]: { ...d } });
     WC.thumb($b('#tmPv'), { text: '여호와는 나의 목자시니\n내게 부족함이 없으리로다', ref: '시편 23:1' }, S.style, { theme: k });
@@ -1931,6 +1936,12 @@ function openSettings() {
       ${S.readingCount ? '<button class="btn sm" id="stReadingDel">모두 지우기</button>' : ''}</div>
     <p class="muted small">교독문은 성경 본문이라 저작권이 있어 프로그램에 넣지 않았습니다. 교회가 가진 교독문 파일(.txt)을 한 번 가져오면 ＋ 교독문에서 번호·제목으로 바로 넣습니다.</p>
     <p class="muted small">형식: "1. 시편 1편"처럼 번호와 제목 줄로 시작하고, 그 아래 한 줄씩 번갈아 읽을 본문, 다 같이 읽는 부분 앞에는 "(다같이)" 줄. UTF-8 또는 EUC-KR.</p>
+    <div class="row wrap" id="stRd" style="margin:8px 0 0;gap:6px 14px">
+      <label class="small"><input type="checkbox" id="rdTag" ${S.style?.main?.rdTag !== false ? 'checked' : ''}> 줄 앞에 인도자·회중·다같이 이름표</label>
+      <label class="small"><input type="checkbox" id="rdColor" ${S.style?.main?.rdColor !== false ? 'checked' : ''}> 줄마다 색 구분</label>
+      <span class="small">회중 색</span><input type="color" id="rdCong" value="${esc(S.style?.main?.rdCong || '#ffd76a')}" style="width:44px;flex:none">
+      <span class="small">다같이 색</span><input type="color" id="rdAll" value="${esc(S.style?.main?.rdAll || '#8fd3ff')}" style="width:44px;flex:none"></div>
+    <p class="muted small">＋ 교독문으로 넣은 교독문을 인도자·회중·다같이로 나눠 보여 줍니다 (예배당 화면·방송 자막·프롬프터). 인도자 줄은 자막 글자 색 그대로입니다. 예전에 넣어 둔 교독문은 다시 넣으면 나뉩니다.</p>
     <h4 style="margin:18px 0 8px">🔤 내 글꼴</h4>
     <div class="row wrap"><span>${(S.settings.fonts || []).length ? `올린 글꼴 ${S.settings.fonts.length}개` : '<span class="muted">아직 올린 글꼴이 없습니다</span>'}</span>
       <label class="btn sm" title="여러 파일을 한꺼번에 골라도 됩니다">글꼴 파일 올리기<input type="file" id="stFont" accept=".ttf,.otf,.woff,.woff2" multiple hidden></label></div>
@@ -2007,6 +2018,12 @@ function openSettings() {
     if (!f || !confirm(`'${f.name}' 글꼴을 지울까요?\n(이 글꼴을 쓰던 자막은 기본 글꼴로 보입니다)`)) return;
     try { await api('DELETE', '/api/fonts/' + f.id); WC.reloadMyFonts(); await reload(); openSettings(); } catch {}
   });
+  // 📖 교독문 인도자·회중 구분 (🎨 자막 스타일 전체에 저장 → 예배당·방송·프롬프터 모두)
+  const rdSave = async () => {
+    const main = { rdTag: body.querySelector('#rdTag').checked, rdColor: body.querySelector('#rdColor').checked, rdCong: body.querySelector('#rdCong').value, rdAll: body.querySelector('#rdAll').value };
+    try { const st = await api('PUT', '/api/style', { main }); if (S.style) S.style = st; toast('저장했습니다'); } catch {}
+  };
+  ['#rdTag', '#rdColor', '#rdCong', '#rdAll'].forEach(q => body.querySelector(q)?.addEventListener('change', rdSave));
   body.querySelector('#stReadingDel')?.addEventListener('click', async () => { if (!confirm('가져온 교독문을 모두 지울까요?\n(예배 순서에 이미 넣은 교독문은 남습니다)')) return; await api('DELETE', '/api/readings'); await reload(); openSettings(); });
   // 🎨 모양: 기본 모양 정하기 · 내 모양 고치기/지우기/새로
   body.querySelectorAll('#stThemeDefs select').forEach(sel => sel.onchange = async () => {

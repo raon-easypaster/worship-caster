@@ -100,6 +100,7 @@ function cleanTheme(t) {
   if (/^[\w\s',\-가-힣]{1,120}$/.test(String(t.font ?? ''))) out.font = String(t.font);
   ['color', 'bg', 'headColor', 'refColor'].forEach(hex);
   n('size', 1, 30); n('lineHeight', 0.8, 3);
+  n('headSize', 0.6, 3); n('subSize', 0.3, 1.5);   // 첫 줄 제목 크기·나머지 줄 크기 (글자 크기의 몇 배, 없으면 예전 1.2 · 0.8)
   if (THEME_MOTIONS.includes(t.motion)) out.motion = t.motion;
   if (LOGO_RE.test(String(t.bgImg ?? ''))) out.bgImg = String(t.bgImg);   // 배경 사진·영상 (미디어)
   for (const k of ['headline', 'bold', 'shadow']) if (t[k] !== undefined && t[k] !== null && t[k] !== '') out[k] = !!t[k];
@@ -609,6 +610,7 @@ const STYLE_RULES = {
   motion: ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'video'], motionVideo: 'media',
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
+  rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
 };
 function cleanStyle(src, base) {
   const out = { ...base };
