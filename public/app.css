@@ -188,6 +188,7 @@ body.editor .center-main { padding: 14px 18px; }
 .mb-th { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; outline: 2px solid transparent; }
 .mb-th img, .mb-th video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mb-item:hover .mb-th { outline-color: var(--line); }
+.mb-item.mb-drop .mb-th { outline: 3px solid #2f6df6; outline-offset: 2px; }   /* 🎞 끌어서 순서 바꾸기: 이 칸 앞으로 */
 .mb-item.live .mb-th { outline: 3px solid var(--live); }
 .mb-tag { display: none; position: absolute; left: 4px; top: 4px; background: var(--live); color: #fff; font: 700 10px sans-serif; padding: 1px 5px; border-radius: 4px; }
 .mb-item.live .mb-tag { display: block; }

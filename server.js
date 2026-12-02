@@ -75,6 +75,12 @@ function pruneOrphans() {
   return gone.length;
 }
 if (pruneOrphans()) store.save();
+// PDF·악보에서 뽑은 장 그림(pdf_…) 중 어느 자료도 쓰지 않는 것은 켤 때 정리 (자료를 지운 뒤 남은 것 — 사용자 의견)
+//   지울 때 바로 지우지 않는 까닭: ↶ 되돌리기로 자료를 살리면 그림이 있어야 함. 되돌리기 기억은 끄면 지워지므로 켤 때 정리해도 안전
+(function prunePdfPages() {
+  let used; try { used = JSON.stringify(db.items); } catch { return; }
+  try { for (const f of fs.readdirSync(MEDIA_DIR)) if (/^pdf_/.test(f) && !used.includes('/media/' + f) && !used.includes('/media/' + encodeURIComponent(f))) fs.rmSync(path.join(MEDIA_DIR, f), { force: true }); } catch {}
+})();
 
 // 새 자료를 지금 예배 순서에 넣기 (after: 이 자료 다음에, 없으면 맨 끝)
 function placeInService(id, after) {
@@ -611,7 +617,7 @@ const STYLE_RULES = {
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',
-  textW: [40, 100], textX: [-30, 30],   // 글자 영역 너비(%)·가로 위치(가운데에서 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
+  textW: [40, 100], textM: [0, 30], textX: [-30, 30], textY: [-30, 30],   // 글자 영역 — 좌우 여백(%)·가로 위치·세로 위치 미세 조정 (textW 는 예전 이름: 너비 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
 };
 function cleanStyle(src, base) {
   const out = { ...base };
@@ -907,6 +913,16 @@ app.delete('/api/fonts/:id', needLocal, (req, res) => {
   fs.rm(path.join(FONTS_DIR, path.basename(f.file)), { force: true }, () => {});
   changed(); res.json({ ok: true });
 });
+// 🎞 미디어 배경 순서 저장: 끌어서 바꾼 순서 (있는 파일 이름만, 같은 이름은 한 번)
+app.put('/api/media/order', needAuth, (req, res) => {
+  const names = Array.isArray(req.body?.names) ? req.body.names : null;
+  if (!names) return res.status(400).json({ error: '순서가 없습니다' });
+  const have = new Set(fs.readdirSync(MEDIA_DIR).map(f => f.normalize('NFC')));
+  const seen = new Set(), out = [];
+  for (const n of names.slice(0, 3000)) { const k = String(n || '').normalize('NFC'); if (have.has(k) && !seen.has(k)) { seen.add(k); out.push(k); } }
+  db.settings.mediaOrder = out; changed(); res.json({ ok: true, count: out.length });
+});
+const OLD_PAGE_RE = /_p\d{1,4}(?:_\d)?_[0-9a-f]{4}\.jpe?g$/i;
 app.get('/api/media', needAuth, (req, res) => {
   // PPT·PDF·악보에서 뽑아낸 장 그림(ppt_·pdf_…, 예전에 가져온 악보 장 그림 포함)은 미디어 배경 목록에 섞지 않음 (사용자 의견: 다시 켜면 배경 목록에 PDF 그림이 들어가 있음)
   const pageImgs = new Set();
@@ -915,8 +931,15 @@ app.get('/api/media', needAuth, (req, res) => {
     let n = s.bg.slice(7); try { n = decodeURIComponent(n); } catch {}   // 깨진 % 글자가 든 주소여도 목록이 열리게
     pageImgs.add(n.normalize('NFC'));
   }
-  const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !/^(ppt|pdf)_/.test(f) && !pageImgs.has(f.normalize('NFC')))
+  // 예전(0.18.0 까지) PDF·악보 장 그림 중 자료를 지워 주인 없이 남은 것: 이름 모양 '…_p숫자(_칸)_xxxx.jpg' 로 알아봄 — 배경 목록에서는 빼고,
+  //   🖼 미디어 창(?all=1)에는 보여서 직접 지울 수 있게
+  const all = req.query.all === '1';
+  const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !/^(ppt|pdf)_/.test(f) && !pageImgs.has(f.normalize('NFC')) && (all || !OLD_PAGE_RE.test(f)))
     .map(f => ({ url: '/media/' + f, name: f, size: fs.statSync(path.join(MEDIA_DIR, f)).size }));
+  // 🎞 순서 (사용자 의견: 자주 쓰는 배경을 앞으로): 끌어서 정한 순서(settings.mediaOrder) 먼저, 나머지는 예전처럼 이름 순
+  const at = new Map((db.settings.mediaOrder || []).map((n, i) => [String(n).normalize('NFC'), i]));
+  const rank = f => (at.has(f.name.normalize('NFC')) ? at.get(f.name.normalize('NFC')) : Infinity);
+  files.sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   res.json(files);
 });
 app.post('/api/media', needAuth, upload.array('files', 50), (req, res) => {
@@ -929,6 +952,9 @@ app.post('/api/media', needAuth, upload.array('files', 50), (req, res) => {
     fs.renameSync(f.path, path.join(MEDIA_DIR, name));
     out.push({ url: '/media/' + name, name });
   }
+  // 새로 올린 배경은 맨 앞에 (장 그림 ppt_·pdf_ 는 목록에 안 나오므로 빼고)
+  const fresh = out.map(o => o.name).filter(n => !/^(ppt|pdf)_/.test(n));
+  if (fresh.length) { db.settings.mediaOrder = [...fresh, ...(db.settings.mediaOrder || []).filter(n => !fresh.includes(n))].slice(0, 3000); changed(); }
   res.json(out);
 });
 // 미디어 파일 하나 지우기: 지금 화면에 쓰는 중이면 먼저 끔
@@ -1007,6 +1033,7 @@ function cleanRestore(src) {
       themes: cleanThemes(S0.themes),
       themeDefaults: cleanThemeDefaults(S0.themeDefaults, cleanThemes(S0.themes)),
       fonts: cleanFonts([...myFonts(), ...(Array.isArray(S0.fonts) ? S0.fonts : [])]),
+      mediaOrder: (Array.isArray(S0.mediaOrder) ? S0.mediaOrder : []).map(n => String(n).slice(0, 200)).filter(n => !/[\\/]/.test(n)).slice(0, 3000),   // 🎞 미디어 배경 순서
     },
   };
 }

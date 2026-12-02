@@ -300,15 +300,17 @@
     return `inset:auto;width:${w}cqw;height:${+(w * 9 / 16).toFixed(3)}cqw;${p[0] === 't' ? 'top' : 'bottom'}:${m}cqh;${p[1] === 'r' ? 'right' : 'left'}:${m}cqw;` +
       'border-radius:1.2cqh;overflow:hidden;box-shadow:0 1cqh 3cqh rgba(0,0,0,.55);';
   }
-  // 글자 영역 너비·가로 위치 (🎨 자막 스타일 → 예배당 화면, 사용자 의견: 큰 LED에서 구절이 너무 길게 펼쳐짐 · 왼쪽과 가운데 사이에 두고 싶음)
-  //   textW: 화면 너비의 몇 % (40~100, 예전 그대로는 88) · textX: 가운데에서 왼쪽(-)·오른쪽(+)으로 몇 % (-30~30)
-  //   둘 다 고르지 않았거나 예전 값이면 '' (CSS 그대로 — 기존 화면은 바뀌지 않음)
-  function areaCss(st) {
-    const w = num(st.textW, 88, 40, 100), x = num(st.textX, 0, -30, 30);
-    if (st.textW == null && st.textX == null) return '';
-    if (w === 88 && x === 0) return '';
-    const side = (100 - w) / 2, l = Math.max(0, side + x), r = Math.max(0, side - x);
-    return `left:${+l.toFixed(2)}cqw;right:${+r.toFixed(2)}cqw;`;
+  // 글자 영역: 좌우 여백·가로 위치·세로 위치 미세 조정 (🎨 자막 스타일 → 예배당 화면, 사용자 의견: 큰 LED에서 구절이 너무 길게 · 3단계뿐이라 미세 조정이 어려움)
+  //   textM: 좌우 여백(화면 너비의 %, 0~30, 예전 그대로는 6) — 예전(0.19 개발 중) textW(너비 %)로 저장된 값도 읽음
+  //   textX: 가로 위치(가운데에서 왼쪽 − · 오른쪽 + %, -30~30) · textY: 세로 위치 미세 조정(위 − · 아래 + %, -30~30)
+  //   모두 예전 값이면 '' (CSS 그대로 — 기존 화면은 바뀌지 않음)
+  function areaCss(st, scroll = false) {
+    const m = st.textM != null ? num(st.textM, 6, 0, 30) : st.textW != null ? (100 - num(st.textW, 88, 40, 100)) / 2 : 6;
+    const x = num(st.textX, 0, -30, 30), y = num(st.textY, 0, -30, 30);
+    if (m === 6 && x === 0 && y === 0) return '';
+    const bx = scroll && m === 6 ? 3.5 : m, by = scroll ? 4 : 7;
+    const l = Math.max(0, bx + x), r = Math.max(0, bx - x), t = Math.max(0, by + y), b = Math.max(0, by - y);
+    return `left:${+l.toFixed(2)}cqw;right:${+r.toFixed(2)}cqw;top:${+t.toFixed(2)}cqh;bottom:${+b.toFixed(2)}cqh;`;
   }
   // 📖 교독문 인도자·회중 구분: 슬라이드에 줄마다 읽는 사람(roles)이 있고 줄 수가 맞을 때만 (글을 고쳐 줄 수가 달라지면 예전처럼)
   //   설정은 🎨 자막 스타일 전체(main)의 rdTag(이름표)·rdColor(색)·rdCong(회중 색)·rdAll(다같이 색) — 예배당·방송·프롬프터 같은 설정
@@ -411,7 +413,7 @@
     } else body = readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>');
     if (scrollOn(snap, 'main')) {
       const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
-      return inner + `<div class="wc-scrollwrap" style="${areaCss(st)}"><div class="wc-scroll"><i class="wc-rod"></i>
+      return inner + `<div class="wc-scrollwrap" style="${areaCss(st, true)}"><div class="wc-scroll"><i class="wc-rod"></i>
         <div class="wc-paper" style="justify-content:${jc};text-align:${st.align}">
         <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;font-weight:${st.bold ? 700 : 400};
           line-height:${lhFor(s.text || '', st.lineHeight)}${sc ? `;color:${sc}` : ''}">${body}</div>${rf}</div><i class="wc-rod"></i></div></div>`;

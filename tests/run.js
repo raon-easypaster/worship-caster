@@ -2158,32 +2158,37 @@ async function main() {
       for (const k of [K, 'my_headsz02']) await api('DELETE', '/api/themes/' + k).catch(() => {});
     }
   });
-  await check('↔ 글자 영역 너비·가로 위치 (예배당 화면): 좁히면 그 안에서 줄 바꿈 · 영역을 왼쪽/오른쪽으로 · 처음 값(88%·가운데)이면 예전 그대로 · 종류별(말씀만) · 두루마리에도 · 자막 스타일 창 (사용자 의견)', async () => {
+  await check('↔ 글자 영역 좌우 여백·가로 위치·세로 미세 조정 (예배당 화면): 여백을 늘리면 그 안에서 줄 바꿈 · 왼쪽/오른쪽 · 위/아래로 조금 · 처음 값(6%·0·0)이면 예전 그대로 · 예전 이름(너비 %)도 읽음 · 종류별(말씀만) · 두루마리에도 · 자막 스타일 창 막대 3개 (사용자 의견)', async () => {
     const it = await api('POST', '/api/items', { type: 'bible', title: '영역 점검', slides: [{ text: '(예시) 아주 긴 구절이 큰 LED 화면에서 이쪽 끝에서 저쪽 끝까지 길게 펼쳐지지 않도록 영역 안에서 줄이 바뀌는지 봅니다', ref: '예시 1:1' }] });
     const area = `(() => { const s = document.querySelector('#screen').getBoundingClientRect(), w = document.querySelector('#screen .wc-textwrap, #screen .wc-scrollwrap'); const r = w.getBoundingClientRect();
-      return JSON.stringify({ l: +((r.left - s.left) / s.width).toFixed(3), r: +((s.right - r.right) / s.width).toFixed(3), inl: w.getAttribute('style') || '' }); })()`;
+      return JSON.stringify({ l: +((r.left - s.left) / s.width).toFixed(3), r: +((s.right - r.right) / s.width).toFixed(3), t: +((r.top - s.top) / s.height).toFixed(3), b: +((s.bottom - r.bottom) / s.height).toFixed(3), inl: w.getAttribute('style') || '' }); })()`;
     const before = JSON.parse(JSON.stringify((await api('GET', '/api/state')).style));
+    const near = (a, b) => Math.abs(a - b) < 0.012;
     try {
       await api('POST', '/api/live', { itemId: it.id, index: 0 }); await c.go(BASE + '/output?nohint', 1200);
       let r = JSON.parse(await c.eval(area));
-      ok(Math.abs(r.l - 0.06) < 0.01 && Math.abs(r.r - 0.06) < 0.01 && !/left:/.test(r.inl), '처음 값인데 예전과 다름: ' + JSON.stringify(r));
-      await api('PUT', '/api/style', { main: { textW: 60, textX: -10 } }); await sleep(700);
+      ok(near(r.l, 0.06) && near(r.r, 0.06) && near(r.t, 0.07) && !/left:/.test(r.inl), '처음 값인데 예전과 다름: ' + JSON.stringify(r));
+      // 예전 이름(너비 %) — 이 맥에 먼저 설치된 0.19 개발판에서 저장했을 수 있음 (새 이름 좌우 여백이 없을 때만)
+      await api('PUT', '/api/style', { main: { textW: 60 } }); await sleep(700);
       r = JSON.parse(await c.eval(area));
-      ok(Math.abs(r.l - 0.10) < 0.01 && Math.abs(r.r - 0.30) < 0.01, '너비 60%·왼쪽 10 이 아님: ' + JSON.stringify(r));
-      await api('PUT', '/api/style', { main: { textW: 88, textX: 0 } }); await sleep(700);
+      ok(near(r.l, 0.20) && near(r.r, 0.20), '예전 이름(너비 60%)을 못 읽음: ' + JSON.stringify(r));
+      await api('PUT', '/api/style', { main: { textM: 20, textX: -10, textY: 5 } }); await sleep(700);
       r = JSON.parse(await c.eval(area));
-      ok(!/left:/.test(r.inl), '88%·가운데로 되돌렸는데 예전과 다름: ' + JSON.stringify(r));
-      // 종류별: 말씀만 좁게
-      await api('PUT', '/api/style', { byType: { bible: { main: { textW: 50 }, overlay: {} } } }); await sleep(700);
+      ok(near(r.l, 0.10) && near(r.r, 0.30) && near(r.t, 0.12) && near(r.b, 0.02), '여백 20%·왼쪽 10·아래 5 가 아님: ' + JSON.stringify(r));
+      await api('PUT', '/api/style', { main: { textM: 6, textX: 0, textY: 0 } }); await sleep(700);
       r = JSON.parse(await c.eval(area));
-      ok(Math.abs(r.l - 0.25) < 0.01 && Math.abs(r.r - 0.25) < 0.01, '말씀 탭에서 정한 너비가 안 맞음: ' + JSON.stringify(r));
+      ok(!/left:/.test(r.inl), '처음 값으로 되돌렸는데 예전과 다름: ' + JSON.stringify(r));
+      // 종류별: 말씀만 여백 25%
+      await api('PUT', '/api/style', { byType: { bible: { main: { textM: 25 }, overlay: {} } } }); await sleep(700);
+      r = JSON.parse(await c.eval(area));
+      ok(near(r.l, 0.25) && near(r.r, 0.25), '말씀 탭에서 정한 여백이 안 맞음: ' + JSON.stringify(r));
       // 두루마리에도
       await api('PUT', '/api/items/' + it.id, { scroll: 'on' }); await sleep(700);
       r = JSON.parse(await c.eval(area));
-      ok(Math.abs(r.l - 0.25) < 0.01, '두루마리 영역에 너비가 안 맞음: ' + JSON.stringify(r));
+      ok(near(r.l, 0.25), '두루마리 영역에 여백이 안 맞음: ' + JSON.stringify(r));
       await openControl();
       await c.eval(`(document.querySelector('#styleBtn').click(), 1)`);
-      ok(await seen(`!!document.querySelector('#m_textW') && !!document.querySelector('#m_textX')`), '자막 스타일 창에 글자 영역 막대가 없음');
+      ok(await seen(`!!document.querySelector('#m_textM') && !!document.querySelector('#m_textX') && !!document.querySelector('#m_textY') && !document.querySelector('#m_textW')`), '자막 스타일 창에 좌우 여백·가로 위치·세로 미세 조정 막대가 없음');
       await c.eval(`(closeDlg(), 1)`);
       noErr();
     } finally {
@@ -2456,10 +2461,10 @@ async function main() {
       return [sliceCanvas(mk(1600, 900), 2).length, sliceCanvas(mk(1000, 1000), 3).length, sliceCanvas(mk(900, 1600), 2).length, sliceCanvas(mk(900, 1600), 1).length].join(','); })()`);
     ok(r === '1,1,2,1', '나눈 장 수(가로·정사각·세로2칸·안 나눔) 기대 1,1,2,1 실제 ' + r);
     await c.eval(`(document.querySelector('#newScore').click(), 1)`); await sleep(300);
-    await c.eval(`(() => { const s = document.querySelector('#scSplit'); s.value = '1'; s.dispatchEvent(new Event('change')); closeDlg(); document.querySelector('#newScore').click(); return 1; })()`); await sleep(300);
+    await c.eval(`(() => { const s = document.querySelector('#scSplit'); s.value = '3'; s.dispatchEvent(new Event('change')); closeDlg(); document.querySelector('#newScore').click(); return 1; })()`); await sleep(300);
     const kept = await c.eval(`document.querySelector('#scSplit').value`);
-    await c.eval(`(localStorage.removeItem('wc-score-split2'), closeDlg(), 1)`);
-    ok(kept === '1', "'나누지 않음'을 고른 것을 다음에 기억하지 않음: " + kept);
+    await c.eval(`(localStorage.removeItem('wc-score-split3'), closeDlg(), 1)`);
+    ok(kept === '3', "고른 가져오는 방식(악보 3칸)을 다음에 기억하지 않음: " + kept);
     // 세로로 긴 사진(포스터)은 '위·아래 2칸'이 골라져 있어도 한 장 그대로 (사용자 요청)
     await c.eval(`(async () => { closeDlg(); document.querySelector('#newScore').click(); await new Promise(r => setTimeout(r, 200));
       const cv = document.createElement('canvas'); cv.width = 600; cv.height = 1400; const g = cv.getContext('2d'); g.fillStyle = '#246'; g.fillRect(0, 0, 600, 1400);
@@ -2470,30 +2475,39 @@ async function main() {
     for (let i = 0; i < 30 && !poster; i++) { await sleep(300); poster = (await api('GET', '/api/state')).items.find(x => x.title === '세로포스터'); }
     ok(poster && poster.slides.length === 1, '세로 사진이 나뉨: ' + (poster ? poster.slides.length + '장' : '안 들어감'));
   });
-  await check('📄 PDF 가져오기 자동(처음 값): 가로 페이지는 나누지도 여백을 자르지도 않고 원본 그대로 · 예전에 기억한 나누기 값은 한 번 지움 · PDF 장 그림(pdf_·예전 악보 장 그림)은 미디어 배경 목록에 안 섞임 (사용자 의견)', async () => {
+  await check('📄 PDF 가져오기 「원본 그대로」(처음 값): 세로·가로 모두 나누지도 흰 여백을 자르지도 않음 (표만 남지 않음) · 악보 칸 나누기는 여백 자르기 · 예전에 기억한 값은 한 번 지움 · PDF 장 그림(pdf_·예전 악보 장·주인 없는 예전 장 그림)은 미디어 배경 목록에 안 섞임 · 🖼 미디어 창에는 보여서 지울 수 있음 · 자료를 지워도 그림은 남김(↶ 되돌리기) (사용자 의견)', async () => {
     await openControl();
-    await c.eval(`(localStorage.removeItem('wc-score-split2'), localStorage.setItem('wc-score-split', '2'), closeDlg(), document.querySelector('#newScore').click(), 1)`); await sleep(300);
-    ok(await seen(`document.querySelector('#scSplit')?.value === 'auto'`), '처음 값이 자동이 아님 (예전에 기억한 2칸이 남음): ' + await c.eval(`document.querySelector('#scSplit')?.value`));
-    // 흰 바탕 가로 PDF(가운데에 작은 도형) — 예전에는 여백을 잘라 도형만 남았음
-    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Contents 4 0 R >>'];
-    const body = '0.2 0.3 0.5 rg 400 220 160 100 re f';
-    objs.push(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
-    let out = '%PDF-1.4\n'; const offs = [];
-    objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-    const x = out.length;
-    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
-    const b64 = Buffer.from(out, 'latin1').toString('base64');
-    await c.eval(`(() => { const bin = atob('${b64}'), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      const dt = new DataTransfer(); dt.items.add(new File([u], '가로문서.pdf', { type: 'application/pdf' }));
-      document.querySelector('#scFiles').files = dt.files; document.querySelector('#scGo').click(); return 1; })()`);
-    let it = null;
-    for (let i = 0; i < 40 && !it; i++) { await sleep(300); it = (await api('GET', '/api/state')).items.find(x => x.title === '가로문서'); }
-    ok(it && it.slides.length === 1 && /^\/media\/pdf_/.test(it.slides[0].bg), '가로 PDF가 한 장 pdf_ 그림으로 안 들어감: ' + JSON.stringify(it?.slides));
-    const ratio = await c.eval(`new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth / im.naturalHeight); im.onerror = () => r(0); im.src = ${JSON.stringify(it.slides[0].bg)}; })`);
-    ok(Math.abs(ratio - 16 / 9) < 0.05, '가로 페이지 여백이 잘림 (원본 16:9 아님): ' + ratio);
-    // 미디어 배경 목록: pdf_ 그림 · 예전 이름의 악보 장 그림은 빠지고, 보통 사진은 그대로
-    const fd = new FormData(); fd.append('files', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/jpeg' }), '예전악보장.jpg');
-    fd.append('files', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), '보통사진.png');
+    await c.eval(`(localStorage.removeItem('wc-score-split3'), localStorage.setItem('wc-score-split2', '2'), closeDlg(), document.querySelector('#newScore').click(), 1)`); await sleep(300);
+    ok(await seen(`document.querySelector('#scSplit')?.value === '1' && !document.querySelector('#scTrim')`), '처음 값이 원본 그대로가 아님: ' + await c.eval(`document.querySelector('#scSplit')?.value`));
+    // 흰 바탕 세로 문서(가운데에 작은 표) — 예전에는 여백을 잘라 표만 남았음
+    const mk = (w, h, body) => { const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Contents 4 0 R >>`, `<< /Length ${body.length} >>\nstream\n${body}\nendstream`];
+      let out = '%PDF-1.4\n'; const offs = []; objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; }); const x = out.length;
+      out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+      return Buffer.from(out, 'latin1').toString('base64'); };
+    const put = async (b64, name, split) => {
+      await c.eval(`(() => { closeDlg(); document.querySelector('#newScore').click(); return 1; })()`); await sleep(300);
+      await c.eval(`(() => { const bin = atob('${b64}'), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        const dt = new DataTransfer(); dt.items.add(new File([u], '${name}.pdf', { type: 'application/pdf' }));
+        document.querySelector('#scFiles').files = dt.files; ${split ? `document.querySelector('#scSplit').value = '${split}';` : ''} document.querySelector('#scGo').click(); return 1; })()`);
+      let it = null; for (let i = 0; i < 40 && !it; i++) { await sleep(300); it = (await api('GET', '/api/state')).items.find(x => x.title === name); }
+      return it;
+    };
+    const ratio = u => c.eval(`new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth / im.naturalHeight); im.onerror = () => r(0); im.src = ${JSON.stringify(u)}; })`);
+    const tall = await put(mk(540, 960, '0.2 0.3 0.5 rg 170 430 200 100 re f'), '세로문서');
+    ok(tall && tall.slides.length === 1 && /^\/media\/pdf_/.test(tall.slides[0].bg), '세로 문서가 한 장 pdf_ 그림으로 안 들어감: ' + JSON.stringify(tall?.slides));
+    let r = await ratio(tall.slides[0].bg);
+    ok(Math.abs(r - 540 / 960) < 0.03, '세로 문서의 여백이 잘림 (표만 남음): 비율 ' + r);
+    const wide = await put(mk(960, 540, '0.2 0.3 0.5 rg 400 220 160 100 re f'), '가로문서');
+    r = await ratio(wide.slides[0].bg);
+    ok(Math.abs(r - 16 / 9) < 0.05, '가로 문서의 여백이 잘림: 비율 ' + r);
+    const score = await put(mk(540, 960, '0 0 0 rg 40 40 460 880 re f'), '악보칸', '2');
+    ok(score && score.slides.length === 2, '악보 — 위·아래 2칸으로 안 나뉨: ' + score?.slides.length);
+    // 미디어 배경 목록: pdf_ · 예전 악보 장 · 주인 없는 예전 장 그림은 빠지고, 보통 사진·직접 고른 배경은 그대로 · 🖼 미디어 창(?all=1)에는 주인 없는 예전 장 그림이 보임
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const fd = new FormData();
+    fd.append('files', new Blob([png], { type: 'image/jpeg' }), '예전악보장.jpg');
+    fd.append('files', new Blob([png], { type: 'image/png' }), '보통사진.png');
+    fd.append('files', new Blob([png], { type: 'image/jpeg' }), '지운자료_p3.jpg');
     const up = await api('POST', '/api/media', fd);
     const old = await api('POST', '/api/items', { type: 'score', title: '예전 악보', slides: [{ text: '', bg: up[0].url, fit: 'contain', bgColor: '#ffffff' }] });
     const mine = await api('POST', '/api/items', { type: 'score', title: '직접 고른 배경', slides: [{ text: '', bg: up[1].url, fit: 'contain' }] });
@@ -2501,11 +2515,47 @@ async function main() {
     const media = await api('GET', '/api/media');   // 깨진 % 주소가 든 악보 자료가 있어도 목록이 열림 (보안 검토)
     ok(!media.some(m => m.url.startsWith('/media/pdf_')), 'PDF 장 그림이 미디어 목록에 섞임');
     ok(!media.some(m => m.url === up[0].url), '예전에 가져온 악보 장 그림이 미디어 목록에 섞임');
+    ok(!media.some(m => m.url === up[2].url), '자료를 지워 주인 없이 남은 예전 장 그림이 미디어 목록에 섞임');
     ok(media.some(m => m.url === up[1].url), '악보 자료에 직접 배경으로 고른 보통 사진이 미디어 목록에서 빠짐');
-    for (const x of [it, old, mine, bad]) await api('DELETE', '/api/items/' + x.id).catch(() => {});
-    await api('DELETE', '/api/media/' + encodeURIComponent(up[1].name)).catch(() => {});
-    await c.eval(`(localStorage.removeItem('wc-score-split'), localStorage.removeItem('wc-score-split2'), 1)`);
+    const all = await api('GET', '/api/media?all=1');
+    ok(all.some(m => m.url === up[2].url), '🖼 미디어 창에 주인 없는 예전 장 그림이 안 보여서 지울 수 없음');
+    // 자료를 지워도 장 그림 파일은 남김 (↶ 되돌리기로 살리면 그림이 있어야 함 — 켤 때 정리)
+    const pg = tall.slides[0].bg;
+    await api('DELETE', '/api/items/' + tall.id);
+    ok((await fetch(BASE + pg)).status === 200, '자료를 지우자마자 장 그림까지 지워짐 (되돌리기로 살려도 그림이 없음)');
+    for (const x of [wide, score, old, mine, bad]) await api('DELETE', '/api/items/' + x.id).catch(() => {});
+    for (const u of up) await api('DELETE', '/api/media/' + encodeURIComponent(u.name)).catch(() => {});
+    await c.eval(`(localStorage.removeItem('wc-score-split2'), localStorage.removeItem('wc-score-split3'), closeDlg(), 1)`);
     noErr();
+  });
+  await check('🎞 미디어 배경 순서: 새로 올린 것은 맨 앞 · 끌어서 바꾼 순서가 저장되어 목록·리모컨 배경에도 그대로 · 이상한 이름은 걸러짐 · 백업에 들어감 · 슬라이드 칸에 끌어 놓기는 그대로 (사용자 의견)', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const fd = new FormData(); fd.append('files', new Blob([png], { type: 'image/png' }), '순서가.png'); fd.append('files', new Blob([png], { type: 'image/png' }), '순서나.png');
+    const up = await api('POST', '/api/media', fd);
+    try {
+      let m = await api('GET', '/api/media');
+      ok(m[0].url === up[0].url && m[1].url === up[1].url, '새로 올린 배경이 맨 앞이 아님: ' + m.slice(0, 3).map(x => x.name).join(', '));
+      const last = m[m.length - 1];
+      await api('PUT', '/api/media/order', { names: [last.name, '../밖.png', up[1].name, up[1].name] });
+      m = await api('GET', '/api/media');
+      ok(m[0].name === last.name && m[1].name === up[1].name, '저장한 순서대로 안 나옴: ' + m.slice(0, 3).map(x => x.name).join(', '));
+      ok(!(await api('GET', '/api/state')).settings.mediaOrder.some(n => /밖/.test(n)), '이상한 이름이 순서에 들어감');
+      // 운영 화면: 끌어서 옮기기 (moveMedia) → 서버 순서
+      await openControl();
+      await c.eval(`(loadMediaBin(), 1)`); await sleep(600);
+      await c.eval(`moveMedia(${JSON.stringify(up[0].url)}, ${JSON.stringify(m[0].url)})`); await sleep(600);
+      m = await api('GET', '/api/media');
+      ok(m[0].url === up[0].url, '운영 화면에서 끌어 옮긴 순서가 저장 안 됨: ' + m.slice(0, 3).map(x => x.name).join(', '));
+      ok(await seen(`document.querySelector('#mbGrid .mb-item')?.dataset.url === ${JSON.stringify(up[0].url)}`), '미디어 배경 칸이 새 순서로 안 그려짐');
+      // 백업에 순서가 들어감
+      const zip = await (await fetch(BASE + '/api/backup', { headers: { Origin: BASE } })).arrayBuffer();
+      const JSZip = require(path.join(ROOT, 'node_modules', 'jszip'));
+      const db = JSON.parse(await (await JSZip.loadAsync(zip)).file('db.json').async('string'));
+      ok(Array.isArray(db.settings?.mediaOrder) && db.settings.mediaOrder[0] === up[0].name, '백업에 배경 순서가 없음');
+      noErr();
+    } finally {
+      for (const u of up) await api('DELETE', '/api/media/' + encodeURIComponent(u.name)).catch(() => {});
+    }
   });
   await check('＋ PPT 그림으로 가져오기(화면): 방식 고르는 창(언제나 그림으로가 먼저) · 원본 모양 그대로 장마다 그림 슬라이드(PPT 자료) · 방송에는 그림으로 · 글자로 가져오기도 남아 있음', async () => {
     await openControl();

@@ -1409,27 +1409,26 @@ function openScore() {
     <div class="form">
       <label>파일</label><input type="file" id="scFiles" multiple accept="application/pdf,image/*">
       <label>제목</label><input id="scTitle" placeholder="비우면 파일 이름">
-      <label>PDF 한 페이지 나누기</label><select id="scSplit"><option value="auto" selected>자동 — 가로 페이지는 원본 그대로, 세로 악보는 위·아래 2칸 (권장)</option><option value="1">나누지 않음 (PDF 문서·주보)</option><option value="2">위·아래 2칸 (악보)</option><option value="3">3칸</option><option value="4">4칸</option></select>
-      <label>흰 여백 잘라내기</label><input type="checkbox" id="scTrim" checked>
+      <label>가져오는 방식</label><select id="scSplit"><option value="1" selected>원본 그대로 — 문서·주보·워크북·PPT (권장)</option><option value="2">악보 — 위·아래 2칸 (흰 여백 자르기)</option><option value="3">악보 — 3칸 (흰 여백 자르기)</option><option value="4">악보 — 4칸 (흰 여백 자르기)</option></select>
       <label>배경색</label><div class="row"><select id="scBg" style="width:auto"><option value="#ffffff">흰색 (악보)</option><option value="#000000">검정</option></select></div>
     </div>
-    <p class="muted small">PDF는 페이지마다, 사진(jpg·png)은 장마다 슬라이드가 됩니다. 사진은 나누지 않고 한 장 그대로 들어갑니다(화면 비율이 달라도 화면 안에 맞춰 보임). '한 페이지 나누기'는 PDF에만 쓰입니다. 「자동」은 가로 페이지(PPT를 PDF로 저장한 것 등)를 나누지도 여백을 자르지도 않고 원본 그대로 넣고, 세로로 긴 악보만 위·아래로 나눠 TV에서 크게 보이게 합니다(고른 것은 다음에도 기억합니다).
+    <p class="muted small">PDF는 페이지마다, 사진(jpg·png)은 장마다 슬라이드가 됩니다. 사진은 나누지 않고 한 장 그대로 들어갑니다(화면 비율이 달라도 화면 안에 맞춰 보임). '가져오는 방식'은 PDF에만 쓰입니다. 「원본 그대로」는 나누지도 여백을 자르지도 않아 페이지 비율 그대로 나옵니다(문서·주보·워크북·PPT). 세로로 긴 악보는 「악보 — 위·아래 2칸」을 고르면 흰 여백을 자르고 나눠 TV에서 크게 보입니다(고른 것은 다음에도 기억합니다).
     악보·그림 슬라이드는 유튜브(OBS)에도 화면 그대로 나갑니다. 예배당에만 보내려면 ✎ 편집 → 유튜브 방송 → '보내지 않기'.</p>
     <div id="scProg" class="muted"></div>
     <div class="dlg-foot"><button class="btn" data-x>취소</button><button class="btn primary" id="scGo">가져오기</button></div>`);
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
   // 한 페이지 나누기는 지난번 고른 것을 기억 (포스터·사진을 넣는 교회는 '나누지 않음'으로 한 번만 바꾸면 됨)
   const scSplit = body.querySelector('#scSplit');
-  //   (0.19.0 부터 처음 값은 '자동' — 예전에 기억해 둔 값은 한 번 지우고 자동부터: 새 이름표 wc-score-split2)
-  try { const v = localStorage.getItem('wc-score-split2'); if (v && scSplit.querySelector(`option[value="${v}"]`)) scSplit.value = v; } catch {}
-  scSplit.onchange = () => { try { localStorage.setItem('wc-score-split2', scSplit.value); } catch {} };
+  //   (0.19.0 부터 처음 값은 '원본 그대로' — 사용자 의견: 여백을 잘라 표만 남음. 예전에 기억해 둔 값은 한 번 지우고 원본 그대로부터: 새 이름표 wc-score-split3)
+  try { const v = localStorage.getItem('wc-score-split3'); if (v && scSplit.querySelector(`option[value="${v}"]`)) scSplit.value = v; } catch {}
+  scSplit.onchange = () => { try { localStorage.setItem('wc-score-split3', scSplit.value); } catch {} };
   body.querySelector('#scGo').onclick = async () => {
     const files = [...body.querySelector('#scFiles').files];
     if (!files.length) return toast('파일을 고르세요');
     if (!askDup(body.querySelector('#scTitle').value || files[0].name.replace(/\.[^.]+$/, ''))) return;   // 자료실에 똑같은 악보가 있으면 먼저 알림
-    const split = body.querySelector('#scSplit').value, trim = body.querySelector('#scTrim').checked, bgColor = body.querySelector('#scBg').value;
-    // 자동: 가로 페이지(PPT를 PDF로 저장한 것 등)는 나누지도 여백을 자르지도 않고 원본 그대로 · 세로 페이지(악보)는 위·아래 2칸 + 여백 자르기
-    const plan = c => { const wide = c.width >= c.height; return split === 'auto' ? { n: wide ? 1 : 2, trim: trim && !wide } : { n: +split || 1, trim }; };
+    const split = +body.querySelector('#scSplit').value || 1, bgColor = body.querySelector('#scBg').value;
+    // 원본 그대로(1): 나누지도 흰 여백을 자르지도 않음 — 페이지 비율 그대로 · 악보(2~4칸): 흰 여백을 자르고 위·아래로 나눔 (가로 페이지는 나누지 않음, sliceCanvas)
+    const plan = () => ({ n: split, trim: split > 1 });
     const prog = body.querySelector('#scProg'), go = body.querySelector('#scGo'); go.disabled = true;
     const pages = []; // { canvas, name }
     try {
@@ -1442,7 +1441,7 @@ function openScore() {
       const slides = [];
       let k = 0;
       for (const pg of pages) {
-        const p = plan(pg.canvas), tr = p.trim;
+        const p = plan(), tr = p.trim && !pg.photo;   // 사진은 언제나 한 장 그대로
         const parts = sliceCanvas(tr ? trimCanvas(pg.canvas) : pg.canvas, pg.photo ? 1 : p.n).map(c => tr ? trimCanvas(c) : c);
         const fd = new FormData();
         // pdf_ 이름표: 미디어 배경 목록에 섞이지 않게 (PPT 장 그림의 ppt_ 처럼)
@@ -1460,7 +1459,7 @@ function openScore() {
 
 // 미디어
 async function openMediaPicker(onPick, onCancel) {
-  const files = await api('GET', '/api/media');
+  const files = await api('GET', '/api/media' + (onPick ? '' : '?all=1'));   // 🖼 미디어 관리 창은 주인 없이 남은 예전 PDF 장 그림도 보여서 지울 수 있게
   const body = openDlg(`
     <div class="dlg-head"><h3>${onPick ? '배경·그림 선택' : '미디어 관리'}</h3><button class="icon" data-x>✕</button></div>
     <div class="row"><label class="btn primary">＋ 사진·영상 올리기<input type="file" id="mUp" multiple accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,video/*,audio/*" hidden></label>
@@ -1518,9 +1517,10 @@ function openStyle(pre, tab) {
         <label>테두리 두께</label><input type="range" id="m_strokeWidth" min="0" max="5" step="0.5" value="${esc(V.main.strokeWidth)}">
         <label>테두리 색</label><input type="color" id="m_stroke" value="${esc(V.main.stroke)}">
         <label>가로 정렬</label><select id="m_align">${['left', 'center', 'right'].map(v => `<option value="${v}" ${v === V.main.align ? 'selected' : ''}>${{ left: '왼쪽', center: '가운데', right: '오른쪽' }[v]}</option>`).join('')}</select>
-        <label>글자 영역 너비</label><input type="range" id="m_textW" min="40" max="100" step="1" value="${esc(V.main.textW ?? 88)}" title="좁히면 그 안에서 줄이 바뀝니다 (큰 LED·가로로 긴 화면). 88%가 예전 그대로">
-        <label>글자 영역 위치</label><input type="range" id="m_textX" min="-30" max="30" step="1" value="${esc(V.main.textX ?? 0)}" title="글자 영역을 통째로 왼쪽(−)·오른쪽(+)으로 옮깁니다. 정렬은 영역 안에서 맞춥니다">
+        <label>좌우 여백</label><input type="range" id="m_textM" min="0" max="30" step="1" value="${esc(V.main.textM ?? (V.main.textW != null ? (100 - V.main.textW) / 2 : 6))}" title="화면 양옆을 비워 둡니다. 늘리면 그 안에서 줄이 바뀝니다 (큰 LED·가로로 긴 화면). 6%가 예전 그대로">
+        <label>가로 위치</label><input type="range" id="m_textX" min="-30" max="30" step="1" value="${esc(V.main.textX ?? 0)}" title="글자를 통째로 왼쪽(−)·오른쪽(+)으로 옮깁니다. 정렬(왼쪽·가운데·오른쪽)은 그 안에서 맞춥니다">
         <label>세로 위치</label><select id="m_valign">${['top', 'middle', 'bottom'].map(v => `<option value="${v}" ${v === V.main.valign ? 'selected' : ''}>${{ top: '위', middle: '가운데', bottom: '아래' }[v]}</option>`).join('')}</select>
+        <label>세로 미세 조정</label><input type="range" id="m_textY" min="-30" max="30" step="1" value="${esc(V.main.textY ?? 0)}" title="고른 세로 위치(위·가운데·아래)에서 조금 올리거나(−) 내립니다(+)">
         <label>화면 비율</label><select id="m_aspect" ${T0 ? 'disabled' : ''} title="옛 프로젝터(4:3)면 4:3으로. 방송(OBS)은 늘 16:9">${[['16:9', '16:9 (TV·요즘 프로젝터)'], ['4:3', '4:3 (옛 프로젝터)']].map(([v, t]) => `<option value="${v}" ${(V.main.aspect || '16:9') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label>배경색</label><input type="color" id="m_bg" value="${esc(V.main.bg)}">
         <label>움직이는 배경</label><select id="m_motion">${Object.entries(WC.MOTIONS).map(([k, n]) => `<option value="${k}" ${k === (V.main.motion || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -1561,8 +1561,10 @@ function openStyle(pre, tab) {
     const out = document.createElement('span'); out.className = 'muted small'; out.style.cssText = 'min-width:36px;text-align:right';
     const wrap = document.createElement('div'); wrap.className = 'row'; wrap.style.margin = '0';
     el.replaceWith(wrap); wrap.append(el, out);
-    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$|textW$/.test(el.id) ? el.value + '%'
-      : /textX$/.test(el.id) ? (I18N.lang === 'en' ? (+el.value === 0 ? 'center' : +el.value < 0 ? 'left ' + -el.value : 'right ' + el.value) : (+el.value === 0 ? '가운데' : +el.value < 0 ? '왼쪽 ' + -el.value : '오른쪽 ' + el.value)) : el.value);
+    const EN = I18N.lang === 'en', v = +el.value;
+    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$|textM$/.test(el.id) ? el.value + '%'
+      : /textX$/.test(el.id) ? (+el.value === 0 ? (EN ? 'center' : '가운데') : +el.value < 0 ? (EN ? 'left ' : '왼쪽 ') + -el.value + '%' : (EN ? 'right ' : '오른쪽 ') + el.value + '%')
+      : /textY$/.test(el.id) ? (+el.value === 0 ? (EN ? 'as is' : '그대로') : +el.value < 0 ? (EN ? 'up ' : '위로 ') + -el.value + '%' : (EN ? 'down ' : '아래로 ') + el.value + '%') : el.value);
     el.addEventListener('input', upd); upd();
   });
   const paint = () => {
@@ -1574,6 +1576,7 @@ function openStyle(pre, tab) {
   body.querySelectorAll('[id^=m_],[id^=o_]').forEach(el => el.addEventListener('input', () => {
     const [grp, key] = [el.id[0] === 'm' ? 'main' : 'overlay', el.id.slice(2)];
     (T0 ? own()[grp] : st[grp])[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+    if (key === 'textM') delete (T0 ? own()[grp] : st[grp]).textW;   // 예전 이름(너비 %)은 지움
     paint();
   }));
   body.querySelector('#sSave').onclick = async () => { await api('PUT', '/api/style', st); closeDlg(); toast('스타일을 적용했습니다'); };
@@ -1626,25 +1629,34 @@ function openOBS() {
     <h4 id="obsPipBox" style="margin:18px 0 6px">👤 그림·악보·PPT를 보낼 때 오른쪽 아래에 사람 화면 (선택)</h4>
     <div class="notebox">${EN ? 'Status:' : '상태:'} ${!obsInfo ? '<span class="muted">OBS 자막 소스가 아직 연결되지 않았습니다</span>'
       : obsInfo.level >= 4 ? '<span class="ok">OBS 장면 전환 가능</span>' : obsInfo.level >= 0 ? '<span class="warn">OBS 권한이 부족합니다 — 아래 3번을 해 주세요</span>' : '<span class="warn">이 OBS는 장면 전환을 지원하지 않습니다 (OBS 28 이상 필요)</span>'}
-      ${EN ? `<ol>
-        <li>Keep your current scene (e.g. <b>Worship</b>) as it is, with this caption browser source above the camera.</li>
-        <li>Make one more scene (e.g. <b>Worship-Picture</b>). Sources ＋ → Browser → <b>Add Existing Source</b> to add the same caption source,
-          then add the camera <b>above</b> it with 'Add Existing Source' and place it small in the lower right.</li>
-        <li>Caption browser source properties → set <b>Page permissions</b> to <b>Advanced access to OBS</b>.</li>
-        <li>Choose the two scenes below and save. OBS switches to 'Worship-Picture' when a picture goes out and back to 'Worship' for text captions.
-          Once saved, it switches automatically when a picture goes out. (The 👤 Camera only (P) button sends only the camera instead of the picture.)</li>
-      </ol>` : `<ol>
-        <li>지금 쓰는 장면(예: <b>예배</b>)은 그대로 둡니다. 카메라 위에 이 자막 브라우저 소스가 있으면 됩니다.</li>
-        <li>장면을 하나 더 만듭니다(예: <b>예배-그림</b>). 소스 ＋ → 브라우저 → <b>기존 소스 추가</b>로 같은 자막 소스를 넣고,
-          그 <b>위에</b> 카메라도 '기존 소스 추가'로 넣어 오른쪽 아래에 작게 놓습니다.</li>
-        <li>자막 브라우저 소스 속성 → <b>페이지 권한</b>을 <b>고급 접근 권한</b>(장면 변경 가능, 영어: Advanced access to OBS)으로 바꿉니다.</li>
-        <li>아래에서 두 장면을 고르고 저장합니다. 그림이 나갈 때는 '예배-그림'으로, 글자 자막으로 돌아오면 '예배'로 OBS가 알아서 바뀝니다.
-          장면을 저장해 두면 그림이 나갈 때 저절로 바뀝니다. (운영 화면의 👤 사람 화면(P)은 그림 대신 사람 화면만 보내는 단추입니다)</li>
-      </ol>`}
-      <p class="small" style="margin:6px 0 0">${EN ? `<b>⭕ Camera circle</b> (Send pictures: 'Full screen + camera circle'): the picture fills the screen with a round hole, and the camera <b>under</b> the caption source shows through it.
-        For the face to fill the circle, make one more scene (e.g. <b>Worship-Circle</b>) with the same caption source on top and the camera <b>below</b> it, shrunk so the face sits in the circle, then choose it as 'Camera circle scene' below.`
-      : `<b>⭕ 사람 원</b> (그림 보내기: '화면 가득 + 사람 원'): 그림은 화면 가득 나가고 동그란 구멍으로 자막 소스 <b>아래</b>의 카메라가 보입니다.
-        얼굴이 원에 꽉 차게 하려면 장면을 하나 더 만들어(예: <b>예배-원</b>) 같은 자막 소스를 맨 위에, 카메라는 그 <b>아래</b>에 두고 얼굴이 원 자리에 오도록 줄여 놓은 뒤 아래 '사람 원 장면'으로 고르세요.`}</p></div>
+      ${EN ? `<p class="small" style="margin:6px 0 4px"><b>What is this?</b> When a picture (score, PPT) goes to YouTube it fills the stream, so viewers can't see the preacher. Set this up and <b>while a picture is on, the camera shows small in the lower right</b>; when text captions return, the stream goes back to normal. (Optional)</p>
+      <div style="display:flex;gap:14px;align-items:center;margin:6px 0 8px;flex-wrap:wrap">
+        <div style="text-align:center"><div style="width:150px;height:84px;border-radius:6px;background:#3b4a63;color:#fff;position:relative;font-size:12px;display:flex;align-items:center;justify-content:center">📷 Camera<div style="position:absolute;left:8px;right:8px;bottom:6px;background:rgba(11,29,58,.85);border-radius:3px;font-size:10px;padding:2px">caption bar</div></div><div class="small muted">Text captions</div></div>
+        <div style="font-size:20px">→</div>
+        <div style="text-align:center"><div style="width:150px;height:84px;border-radius:6px;background:#f3ead6;color:#5a4320;position:relative;font-size:12px;display:flex;align-items:center;justify-content:center">📄 Sermon PPT<div style="position:absolute;right:6px;bottom:6px;width:44px;height:28px;background:#3b4a63;border:2px solid #fff;border-radius:3px;color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center">📷</div></div><div class="small muted">When a picture goes out</div></div></div>
+      <ol>
+        <li><b>Keep your current scene</b> — e.g. <b>Worship</b> (camera with this caption source on top).</li>
+        <li><b>Make one more scene in OBS</b> — e.g. <b>Worship-Picture</b>. Sources ＋ → Browser → <b>Add Existing Source</b> to add the same caption source, then add the camera with <b>Add Existing Source</b> <b>above</b> it, small in the lower right.</li>
+        <li><b>Allow scene switching</b> — in OBS double-click the caption source → <b>Page permissions</b> → <b>Advanced access to OBS</b>.</li>
+        <li><b>Type both scene names below exactly as in OBS and press [Save scenes]</b> — 'Normal scene': Worship, 'Camera scene': Worship-Picture.</li>
+      </ol>
+      <p class="small muted" style="margin:4px 0 0">The 👤 Camera only (P) button on the main screen sends just the camera instead of the picture.</p>
+      <details style="margin-top:6px"><summary class="small">⭕ Camera circle — a round hole instead of a box (optional)</summary>
+        <p class="small" style="margin:4px 0 0">With Send pictures set to 'Full screen + camera circle', the camera shows through a round hole in the picture. For the face to fill the circle, make one more scene (e.g. <b>Worship-Circle</b>) with the caption source on top and the camera <b>below</b> it, shrunk so the face sits in the circle, and type it in 'Camera circle scene' below.</p></details></div>`
+      : `<p class="small" style="margin:6px 0 4px"><b>무엇을 하나요?</b> 악보·PPT 같은 그림을 유튜브에 보내면 그림이 화면을 꽉 채워 설교자가 안 보입니다. 이것을 해 두면 <b>그림이 나가는 동안에만 오른쪽 아래에 카메라가 작게</b> 함께 나가고, 글자 자막으로 돌아오면 원래 화면으로 돌아갑니다. (안 써도 됩니다)</p>
+      <div style="display:flex;gap:14px;align-items:center;margin:6px 0 8px;flex-wrap:wrap">
+        <div style="text-align:center"><div style="width:150px;height:84px;border-radius:6px;background:#3b4a63;color:#fff;position:relative;font-size:12px;display:flex;align-items:center;justify-content:center">📷 카메라<div style="position:absolute;left:8px;right:8px;bottom:6px;background:rgba(11,29,58,.85);border-radius:3px;font-size:10px;padding:2px">자막 바</div></div><div class="small muted">글자 자막일 때</div></div>
+        <div style="font-size:20px">→</div>
+        <div style="text-align:center"><div style="width:150px;height:84px;border-radius:6px;background:#f3ead6;color:#5a4320;position:relative;font-size:12px;display:flex;align-items:center;justify-content:center">📄 설교 PPT<div style="position:absolute;right:6px;bottom:6px;width:44px;height:28px;background:#3b4a63;border:2px solid #fff;border-radius:3px;color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center">📷</div></div><div class="small muted">그림·PPT가 나갈 때</div></div></div>
+      <ol>
+        <li><b>지금 장면은 그대로 둡니다</b> — 예: 「<b>예배</b>」 (카메라 위에 이 자막 소스)</li>
+        <li><b>OBS에서 장면을 하나 더 만듭니다</b> — 예: 「<b>예배-그림</b>」. 소스 ＋ → 브라우저 → <b>기존 소스 추가</b>로 지금 쓰는 자막 소스를 넣고, 카메라도 <b>기존 소스 추가</b>로 그 <b>위에</b> 넣어 오른쪽 아래에 작게 놓습니다.</li>
+        <li><b>장면을 바꿀 수 있게 허락합니다</b> — OBS에서 자막 소스를 두 번 눌러 <b>페이지 권한</b>을 <b>고급 접근 권한</b>으로 바꿉니다.</li>
+        <li><b>아래 칸에 두 장면 이름을 OBS와 똑같이 적고 [장면 저장]</b> — 「평소 장면」에 예배, 「사람 화면 장면」에 예배-그림.</li>
+      </ol>
+      <p class="small muted" style="margin:4px 0 0">운영 화면의 👤 사람 화면(P) 단추는 그림 대신 카메라만 보내는 단추입니다.</p>
+      <details style="margin-top:6px"><summary class="small">⭕ 사람 원 — 네모 대신 동그란 구멍으로 (선택)</summary>
+        <p class="small" style="margin:4px 0 0">그림 보내기를 '화면 가득 + 사람 원'으로 하면 그림 가운데 동그란 구멍으로 카메라가 보입니다. 얼굴이 원에 꽉 차게 하려면 장면을 하나 더 만들어(예: <b>예배-원</b>) 자막 소스를 맨 위, 카메라를 그 <b>아래</b>에 두고 얼굴이 원 자리에 오도록 줄인 뒤 아래 '사람 원 장면'에 적으세요.</p></details></div>`}
     <div class="form" style="margin-top:8px">
       <label>평소 장면</label>${sceneField('obsBase', S.settings.obsScenes?.base)}
       <label>사람 화면 장면</label>${sceneField('obsPip', S.settings.obsScenes?.pip)}
@@ -2216,7 +2228,12 @@ function renderMediaBin() {
       el.addEventListener('mouseenter', () => v.play().catch(() => {}));   // 마우스를 올리면 미리 재생
       el.addEventListener('mouseleave', () => { v.pause(); v.currentTime = 0.5; });
     }
-    el.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-wc-media', el.dataset.url); e.dataTransfer.effectAllowed = 'copy'; });
+    el.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-wc-media', el.dataset.url); e.dataTransfer.effectAllowed = 'copyMove'; mbMoving = el.dataset.url; });
+    el.addEventListener('dragend', () => { mbMoving = null; grid.querySelectorAll('.mb-drop').forEach(x => x.classList.remove('mb-drop')); });
+    // 🎞 순서 바꾸기: 미디어 배경 칸 안에서 끌어다 다른 칸 위에 놓으면 그 앞으로 (슬라이드 칸에 놓으면 예전처럼 그 찬양의 배경 영상)
+    el.addEventListener('dragover', e => { if (!mbMoving || mbMoving === el.dataset.url) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('mb-drop'); });
+    el.addEventListener('dragleave', () => el.classList.remove('mb-drop'));
+    el.addEventListener('drop', e => { if (!mbMoving) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('mb-drop'); moveMedia(mbMoving, el.dataset.url); });
     el.querySelector('.mb-del').onclick = e => { e.stopPropagation(); deleteMedia(el.dataset.url, e.currentTarget.dataset.del); };
     el.querySelector('.mb-top').onclick = e => { e.stopPropagation(); goLive({ mediaTop: el.dataset.url }).then(() => toast('화면 위에 띄웠습니다 — ⏹ 그림 끄기로 뺍니다')).catch(() => {}); };
     el.onclick = e => {
@@ -2228,6 +2245,15 @@ function renderMediaBin() {
   grid.classList.toggle('picking', mbPick);
   mbMark();
   markMediaLive();
+}
+// 🎞 미디어 배경 순서: from 을 to 앞으로 옮기고 저장 (전체·영상·사진 어느 탭에서 옮겨도 전체 순서 기준)
+let mbMoving = null;
+async function moveMedia(from, to) {
+  if (!from || from === to) return;
+  const names = mbFiles.map(f => f.url), i = names.indexOf(from); if (i < 0) return;
+  names.splice(i, 1); const j = names.indexOf(to); names.splice(j < 0 ? names.length : j, 0, from);
+  mbFiles.sort((a, b) => names.indexOf(a.url) - names.indexOf(b.url)); renderMediaBin();
+  await api('PUT', '/api/media/order', { names: names.map(u => decodeURIComponent(u.replace(/^\/media\//, ''))) }).then(() => toast('배경 순서를 바꿨습니다')).catch(() => loadMediaBin());
 }
 // 미디어 파일 삭제: 어디서 쓰는지 알려 주고, 지금 배경이면 끄고 지움
 async function deleteMedia(url, name) {
