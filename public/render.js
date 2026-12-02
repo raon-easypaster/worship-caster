@@ -292,6 +292,24 @@
     const { motionOn, aspect, ...ty } = typeStyle(snap).main;
     return safeMain({ ...snap.style.main, ...t, ...ty });
   }
+  // 유튜브·내 영상 크기·자리 (예배당 화면): 구석에 16:9 상자, 그 뒤로 슬라이드·배경이 그대로 보임
+  function ytPlaceCss(y) {
+    const p = y && ['tr', 'tl', 'br', 'bl'].includes(y.place) ? y.place : '';
+    if (!p) return '';
+    const w = num(y.psz, 35, 20, 60), m = 2.5;
+    return `inset:auto;width:${w}cqw;height:${+(w * 9 / 16).toFixed(3)}cqw;${p[0] === 't' ? 'top' : 'bottom'}:${m}cqh;${p[1] === 'r' ? 'right' : 'left'}:${m}cqw;` +
+      'border-radius:1.2cqh;overflow:hidden;box-shadow:0 1cqh 3cqh rgba(0,0,0,.55);';
+  }
+  // 글자 영역 너비·가로 위치 (🎨 자막 스타일 → 예배당 화면, 사용자 의견: 큰 LED에서 구절이 너무 길게 펼쳐짐 · 왼쪽과 가운데 사이에 두고 싶음)
+  //   textW: 화면 너비의 몇 % (40~100, 예전 그대로는 88) · textX: 가운데에서 왼쪽(-)·오른쪽(+)으로 몇 % (-30~30)
+  //   둘 다 고르지 않았거나 예전 값이면 '' (CSS 그대로 — 기존 화면은 바뀌지 않음)
+  function areaCss(st) {
+    const w = num(st.textW, 88, 40, 100), x = num(st.textX, 0, -30, 30);
+    if (st.textW == null && st.textX == null) return '';
+    if (w === 88 && x === 0) return '';
+    const side = (100 - w) / 2, l = Math.max(0, side + x), r = Math.max(0, side - x);
+    return `left:${+l.toFixed(2)}cqw;right:${+r.toFixed(2)}cqw;`;
+  }
   // 📖 교독문 인도자·회중 구분: 슬라이드에 줄마다 읽는 사람(roles)이 있고 줄 수가 맞을 때만 (글을 고쳐 줄 수가 달라지면 예전처럼)
   //   설정은 🎨 자막 스타일 전체(main)의 rdTag(이름표)·rdColor(색)·rdCong(회중 색)·rdAll(다같이 색) — 예배당·방송·프롬프터 같은 설정
   const RD_TAG = { lead: '인도자', cong: '회중', all: '다같이' };
@@ -393,12 +411,12 @@
     } else body = readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>');
     if (scrollOn(snap, 'main')) {
       const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
-      return inner + `<div class="wc-scrollwrap"><div class="wc-scroll"><i class="wc-rod"></i>
+      return inner + `<div class="wc-scrollwrap" style="${areaCss(st)}"><div class="wc-scroll"><i class="wc-rod"></i>
         <div class="wc-paper" style="justify-content:${jc};text-align:${st.align}">
         <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;font-weight:${st.bold ? 700 : 400};
           line-height:${lhFor(s.text || '', st.lineHeight)}${sc ? `;color:${sc}` : ''}">${body}</div>${rf}</div><i class="wc-rod"></i></div></div>`;
     }
-    return inner + `<div class="wc-textwrap" style="justify-content:${jc};text-align:${st.align}">
+    return inner + `<div class="wc-textwrap" style="${areaCss(st)}justify-content:${jc};text-align:${st.align}">
       <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;color:${sc || st.color};font-weight:${st.bold ? 700 : 400};
         line-height:${lhFor(s.text || '', st.lineHeight)};text-shadow:${textShadow(st)};${st.strokeWidth ? `-webkit-text-stroke:${st.strokeWidth / 10}cqh ${st.stroke};paint-order:stroke fill;` : ''}">${body}</div>${ref}</div>`;
   }
@@ -629,6 +647,9 @@
         : y.file ? `<div class="wc-yt-in${st}"><video disablepictureinpicture class="wc-yt-p wc-yt-v" src="${esc(y.file)}#t=${Math.max(0.5, Math.floor(y.pos || 0))}" muted preload="metadata"></video><div class="wc-yt-thumb" style="background:none"><span class="mine">${esc(ytLabel(y, snap))}</span></div></div>`
         : `<div class="wc-yt-in${st}"><div class="wc-yt-thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(y.id)}/hqdefault.jpg')"><span>${esc(ytLabel(y, snap))}</span></div></div>`, true, fade);
       if (on && real) ytSync(container, snap, xm);
+      // 크기·자리: 예배당 화면만 구석에 작게 (방송·프롬프터는 화면 가득 그대로). 겉 크기만 바꿔서 영상은 처음부터 다시 시작하지 않음
+      const yin = container.querySelector(':scope > .wc-yt .wc-yt-in');
+      if (yin) yin.style.cssText = on && mode === 'main' ? ytPlaceCss(y) : '';
     }
     if (mode === 'main') {
       // 슬라이드에 넣은 배경(사진·영상): 같은 배경이면 슬라이드를 넘겨도 처음부터 다시 시작하지 않고 계속 이어짐

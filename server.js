@@ -66,7 +66,7 @@ function pruneOrphans() {
   db.items = db.items.filter(i => !gone.includes(i));
   // PPT에서 뽑아낸 그림(ppt_…)은 다른 자료가 쓰지 않으면 같이 지움
   const still = JSON.stringify(db.items);
-  for (const f of JSON.stringify(gone).match(/\/media\/ppt_[^"\\]+/g) || []) {
+  for (const f of JSON.stringify(gone).match(/\/media\/(?:ppt|pdf)_[^"\\]+/g) || []) {
     if (!still.includes(f)) fs.rm(path.join(MEDIA_DIR, path.basename(f)), { force: true }, () => {});
   }
   for (const f of JSON.stringify(gone).match(/\/slides\/[a-f0-9]{12}\.html/g) || []) {
@@ -610,7 +610,8 @@ const STYLE_RULES = {
   motion: ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'video'], motionVideo: 'media',
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
-  rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
+  rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',
+  textW: [40, 100], textX: [-30, 30],   // 글자 영역 너비(%)·가로 위치(가운데에서 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
 };
 function cleanStyle(src, base) {
   const out = { ...base };
@@ -907,7 +908,11 @@ app.delete('/api/fonts/:id', needLocal, (req, res) => {
   changed(); res.json({ ok: true });
 });
 app.get('/api/media', needAuth, (req, res) => {
-  const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !f.startsWith('ppt_'))
+  // PPT·PDF·악보에서 뽑아낸 장 그림(ppt_·pdf_…, 예전에 가져온 악보 장 그림 포함)은 미디어 배경 목록에 섞지 않음 (사용자 의견: 다시 켜면 배경 목록에 PDF 그림이 들어가 있음)
+  const pageImgs = new Set();
+  //   예전 이름(이름표 없음)은 PDF·악보 가져오기가 만든 장만: 글자 없이 jpg 배경 + 맞춤(contain) + 바탕색(bgColor) — 직접 배경으로 고른 사진·영상은 그대로 목록에 남김
+  for (const i of db.items) if (i.type === 'score') for (const s of i.slides || []) if (/^\/media\/.+\.jpe?g$/i.test(s.bg || '') && s.fit === 'contain' && s.bgColor && !s.text) pageImgs.add(decodeURIComponent(s.bg.slice(7)).normalize('NFC'));
+  const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !/^(ppt|pdf)_/.test(f) && !pageImgs.has(f.normalize('NFC')))
     .map(f => ({ url: '/media/' + f, name: f, size: fs.statSync(path.join(MEDIA_DIR, f)).size }));
   res.json(files);
 });
@@ -1350,7 +1355,7 @@ app.post('/api/quit', needLocal, (req, res) => {
 });
 
 // ── 유튜브 영상: 예배당 화면·방송(OBS)·프롬프터에서 같은 영상을 같은 자리로 ──
-// live.yt = { id, title, pos(초), at(그 pos를 잰 시각), playing, dur, ended, tv, obs, stage, sound: tv|obs|both|none }
+// live.yt = { id, title, pos(초), at(그 pos를 잰 시각), playing, dur, ended, tv, obs, stage, sound: tv|obs|both|none, place: full|tr|tl|br|bl, psz: 20~60 }
 // 내 영상(🖼 미디어에 올린 영상 파일)도 같은 조작판으로: file = '/media/…', id = file (인터넷 없이)
 function parseYt(v) {
   v = String(v || '').trim().slice(0, 500);
@@ -1384,7 +1389,7 @@ function ytCommand(c) {
     if (!p) return;
     const old = live.yt || {};
     live.yt = { id: p.id, title: '', pos: p.start, at: Date.now(), playing: c.playing !== false, dur: 0, ended: false,
-      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv' };
+      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv', place: old.place || 'full', psz: old.psz || 35 };
     live.black = false;
     ytTitle(p.id);
   } else if (c.file !== undefined) {
@@ -1395,7 +1400,7 @@ function ytCommand(c) {
     const old = live.yt || {};
     let name = m[1]; try { name = decodeURIComponent(name); } catch {}
     live.yt = { id: f, file: f, title: name.replace(/_[0-9a-f]{4}(\.\w+)$/i, '$1'), pos: 0, at: Date.now(), playing: c.playing !== false, dur: 0, ended: false,
-      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv' };
+      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv', place: old.place || 'full', psz: old.psz || 35 };
     live.black = false;
   }
   const y = live.yt;
@@ -1411,6 +1416,9 @@ function ytCommand(c) {
   }
   for (const k of ['tv', 'obs', 'stage']) if (c[k] !== undefined) y[k] = !!c[k];
   if (['tv', 'obs', 'both', 'none'].includes(c.sound)) y.sound = c.sound;
+  // 크기·자리 (예배당 화면만, 사용자 의견: PPT처럼 줄여서 오른쪽 위에): full 화면 가득 · tr/tl/br/bl 구석에 작게 · psz 화면 너비의 %
+  if (['full', 'tr', 'tl', 'br', 'bl'].includes(c.place)) y.place = c.place;
+  if (c.psz !== undefined && Number.isFinite(+c.psz)) y.psz = Math.min(60, Math.max(20, Math.round(+c.psz)));
 }
 
 app.post('/api/live', needControl, (req, res) => {

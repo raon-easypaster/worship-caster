@@ -1409,24 +1409,27 @@ function openScore() {
     <div class="form">
       <label>파일</label><input type="file" id="scFiles" multiple accept="application/pdf,image/*">
       <label>제목</label><input id="scTitle" placeholder="비우면 파일 이름">
-      <label>PDF 한 페이지 나누기</label><select id="scSplit"><option value="1">나누지 않음 (PDF 문서·주보)</option><option value="2" selected>위·아래 2칸 (악보 권장)</option><option value="3">3칸</option><option value="4">4칸</option></select>
+      <label>PDF 한 페이지 나누기</label><select id="scSplit"><option value="auto" selected>자동 — 가로 페이지는 원본 그대로, 세로 악보는 위·아래 2칸 (권장)</option><option value="1">나누지 않음 (PDF 문서·주보)</option><option value="2">위·아래 2칸 (악보)</option><option value="3">3칸</option><option value="4">4칸</option></select>
       <label>흰 여백 잘라내기</label><input type="checkbox" id="scTrim" checked>
       <label>배경색</label><div class="row"><select id="scBg" style="width:auto"><option value="#ffffff">흰색 (악보)</option><option value="#000000">검정</option></select></div>
     </div>
-    <p class="muted small">PDF는 페이지마다, 사진(jpg·png)은 장마다 슬라이드가 됩니다. 사진은 나누지 않고 한 장 그대로 들어갑니다(화면 비율이 달라도 화면 안에 맞춰 보임). '한 페이지 나누기'는 PDF에만 쓰입니다. 세로로 긴 PDF 악보는 위·아래로 나누면 TV에서 훨씬 크게 보입니다(고른 것은 다음에도 기억합니다).
+    <p class="muted small">PDF는 페이지마다, 사진(jpg·png)은 장마다 슬라이드가 됩니다. 사진은 나누지 않고 한 장 그대로 들어갑니다(화면 비율이 달라도 화면 안에 맞춰 보임). '한 페이지 나누기'는 PDF에만 쓰입니다. 「자동」은 가로 페이지(PPT를 PDF로 저장한 것 등)를 나누지도 여백을 자르지도 않고 원본 그대로 넣고, 세로로 긴 악보만 위·아래로 나눠 TV에서 크게 보이게 합니다(고른 것은 다음에도 기억합니다).
     악보·그림 슬라이드는 유튜브(OBS)에도 화면 그대로 나갑니다. 예배당에만 보내려면 ✎ 편집 → 유튜브 방송 → '보내지 않기'.</p>
     <div id="scProg" class="muted"></div>
     <div class="dlg-foot"><button class="btn" data-x>취소</button><button class="btn primary" id="scGo">가져오기</button></div>`);
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
   // 한 페이지 나누기는 지난번 고른 것을 기억 (포스터·사진을 넣는 교회는 '나누지 않음'으로 한 번만 바꾸면 됨)
   const scSplit = body.querySelector('#scSplit');
-  try { const v = localStorage.getItem('wc-score-split'); if (v && scSplit.querySelector(`option[value="${v}"]`)) scSplit.value = v; } catch {}
-  scSplit.onchange = () => { try { localStorage.setItem('wc-score-split', scSplit.value); } catch {} };
+  //   (0.19.0 부터 처음 값은 '자동' — 예전에 기억해 둔 값은 한 번 지우고 자동부터: 새 이름표 wc-score-split2)
+  try { const v = localStorage.getItem('wc-score-split2'); if (v && scSplit.querySelector(`option[value="${v}"]`)) scSplit.value = v; } catch {}
+  scSplit.onchange = () => { try { localStorage.setItem('wc-score-split2', scSplit.value); } catch {} };
   body.querySelector('#scGo').onclick = async () => {
     const files = [...body.querySelector('#scFiles').files];
     if (!files.length) return toast('파일을 고르세요');
     if (!askDup(body.querySelector('#scTitle').value || files[0].name.replace(/\.[^.]+$/, ''))) return;   // 자료실에 똑같은 악보가 있으면 먼저 알림
-    const n = +body.querySelector('#scSplit').value, trim = body.querySelector('#scTrim').checked, bgColor = body.querySelector('#scBg').value;
+    const split = body.querySelector('#scSplit').value, trim = body.querySelector('#scTrim').checked, bgColor = body.querySelector('#scBg').value;
+    // 자동: 가로 페이지(PPT를 PDF로 저장한 것 등)는 나누지도 여백을 자르지도 않고 원본 그대로 · 세로 페이지(악보)는 위·아래 2칸 + 여백 자르기
+    const plan = c => { const wide = c.width >= c.height; return split === 'auto' ? { n: wide ? 1 : 2, trim: trim && !wide } : { n: +split || 1, trim }; };
     const prog = body.querySelector('#scProg'), go = body.querySelector('#scGo'); go.disabled = true;
     const pages = []; // { canvas, name }
     try {
@@ -1439,9 +1442,11 @@ function openScore() {
       const slides = [];
       let k = 0;
       for (const pg of pages) {
-        const parts = sliceCanvas(trim ? trimCanvas(pg.canvas) : pg.canvas, pg.photo ? 1 : n).map(c => trim ? trimCanvas(c) : c);
+        const p = plan(pg.canvas), tr = p.trim;
+        const parts = sliceCanvas(tr ? trimCanvas(pg.canvas) : pg.canvas, pg.photo ? 1 : p.n).map(c => tr ? trimCanvas(c) : c);
         const fd = new FormData();
-        for (let i = 0; i < parts.length; i++) fd.append('files', await canvasBlob(parts[i]), `${pg.name}${parts.length > 1 ? '_' + (i + 1) : ''}.jpg`);
+        // pdf_ 이름표: 미디어 배경 목록에 섞이지 않게 (PPT 장 그림의 ppt_ 처럼)
+        for (let i = 0; i < parts.length; i++) fd.append('files', await canvasBlob(parts[i]), `pdf_${pg.name}${parts.length > 1 ? '_' + (i + 1) : ''}.jpg`);
         prog.textContent = `올리는 중… ${++k}/${pages.length}`;
         const up = await api('POST', '/api/media', fd);
         up.forEach(u => slides.push({ text: '', bg: u.url, fit: 'contain', bgColor }));
@@ -1513,6 +1518,8 @@ function openStyle(pre, tab) {
         <label>테두리 두께</label><input type="range" id="m_strokeWidth" min="0" max="5" step="0.5" value="${esc(V.main.strokeWidth)}">
         <label>테두리 색</label><input type="color" id="m_stroke" value="${esc(V.main.stroke)}">
         <label>가로 정렬</label><select id="m_align">${['left', 'center', 'right'].map(v => `<option value="${v}" ${v === V.main.align ? 'selected' : ''}>${{ left: '왼쪽', center: '가운데', right: '오른쪽' }[v]}</option>`).join('')}</select>
+        <label>글자 영역 너비</label><input type="range" id="m_textW" min="40" max="100" step="1" value="${esc(V.main.textW ?? 88)}" title="좁히면 그 안에서 줄이 바뀝니다 (큰 LED·가로로 긴 화면). 88%가 예전 그대로">
+        <label>글자 영역 위치</label><input type="range" id="m_textX" min="-30" max="30" step="1" value="${esc(V.main.textX ?? 0)}" title="글자 영역을 통째로 왼쪽(−)·오른쪽(+)으로 옮깁니다. 정렬은 영역 안에서 맞춥니다">
         <label>세로 위치</label><select id="m_valign">${['top', 'middle', 'bottom'].map(v => `<option value="${v}" ${v === V.main.valign ? 'selected' : ''}>${{ top: '위', middle: '가운데', bottom: '아래' }[v]}</option>`).join('')}</select>
         <label>화면 비율</label><select id="m_aspect" ${T0 ? 'disabled' : ''} title="옛 프로젝터(4:3)면 4:3으로. 방송(OBS)은 늘 16:9">${[['16:9', '16:9 (TV·요즘 프로젝터)'], ['4:3', '4:3 (옛 프로젝터)']].map(([v, t]) => `<option value="${v}" ${(V.main.aspect || '16:9') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label>배경색</label><input type="color" id="m_bg" value="${esc(V.main.bg)}">
@@ -1554,7 +1561,8 @@ function openStyle(pre, tab) {
     const out = document.createElement('span'); out.className = 'muted small'; out.style.cssText = 'min-width:36px;text-align:right';
     const wrap = document.createElement('div'); wrap.className = 'row'; wrap.style.margin = '0';
     el.replaceWith(wrap); wrap.append(el, out);
-    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$/.test(el.id) ? el.value + '%' : el.value);
+    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$|textW$/.test(el.id) ? el.value + '%'
+      : /textX$/.test(el.id) ? (I18N.lang === 'en' ? (+el.value === 0 ? 'center' : +el.value < 0 ? 'left ' + -el.value : 'right ' + el.value) : (+el.value === 0 ? '가운데' : +el.value < 0 ? '왼쪽 ' + -el.value : '오른쪽 ' + el.value)) : el.value);
     el.addEventListener('input', upd); upd();
   });
   const paint = () => {
@@ -2512,6 +2520,7 @@ function renderTools() {
     $('#ytPlay').textContent = y.playing ? '⏸ 일시정지' : '▶ 재생';
     $('#ytPlay').classList.toggle('primary', !y.playing);
     $('#ytTv').checked = !!y.tv; $('#ytObs').checked = !!y.obs; $('#ytStage').checked = !!y.stage; $('#ytSound').value = y.sound || 'tv';
+    if ($('#ytPlace')) { $('#ytPlace').value = y.place || 'full'; if (!$('#ytSize')._drag) $('#ytSize').value = y.psz || 35; $('#ytSize').closest('label').classList.toggle('hidden', !y.place || y.place === 'full'); }
     if (y.title && !y.file) ytRemember(y.id, y.title);
   }
   tickTools();
@@ -2651,6 +2660,10 @@ function initTools() {
   seek.onchange = () => { seek._drag = false; goLive({ yt: { seek: +seek.value } }); };
   for (const k of ['tv', 'obs', 'stage']) $('#yt' + k[0].toUpperCase() + k.slice(1)).onchange = e => goLive({ yt: { [k]: e.target.checked } });
   $('#ytSound').onchange = e => goLive({ yt: { sound: e.target.value } });
+  // 크기·자리 (예배당 화면): 화면 가득 / 구석에 작게 — 고른 것은 다음 영상에도 그대로
+  $('#ytPlace').onchange = e => goLive({ yt: { place: e.target.value } });
+  $('#ytSize').oninput = () => { $('#ytSize')._drag = true; };
+  $('#ytSize').onchange = e => { $('#ytSize')._drag = false; goLive({ yt: { psz: +e.target.value } }); };
   drawYtRecent();
   $('#propEdit').onclick = openProps;
   $('#autoBtn').onclick = () => {

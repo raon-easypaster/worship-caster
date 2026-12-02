@@ -192,6 +192,9 @@
           </div>
           <div class="row" style="margin:4px 0 0"><span class="small muted">소리</span>
             <select id="ytSound" style="width:auto"><option value="tv">예배당 화면에서</option><option value="obs">방송(OBS)에서</option><option value="both">둘 다</option><option value="none">소리 없음</option></select></div>
+          <div class="row wrap" style="margin:4px 0 0;gap:8px" title="예배당 화면에서 영상을 구석에 작게 띄우면 뒤로 슬라이드(가사·설교 PPT)가 그대로 보입니다. 방송·프롬프터는 화면 가득 그대로"><span class="small muted">크기·자리</span>
+            <select id="ytPlace" style="width:auto"><option value="full">화면 가득</option><option value="tr">오른쪽 위 작게</option><option value="tl">왼쪽 위 작게</option><option value="br">오른쪽 아래 작게</option><option value="bl">왼쪽 아래 작게</option></select>
+            <label class="small row hidden" style="margin:0;gap:4px">크기 <input type="range" id="ytSize" min="20" max="60" step="1" value="35" style="width:110px"></label></div>
         </div>
         <p class="muted small" style="margin:4px 0 0">유튜브는 인터넷이 있어야 하고, 영상에 따라 광고가 나오거나 막힌 영상도 있습니다. <b>내 영상</b>은 이 컴퓨터의 파일이라 인터넷 없이 안정적으로 나옵니다. 녹화본(방송)에 넣지 않으려면 보이는 곳에서 🎥 를 끄세요.</p></details>
       <details><summary>⏱ 타이머 <span id="tmState" class="muted small"></span><b id="tmLeft" class="tm-left"></b></summary>
