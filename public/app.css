@@ -150,6 +150,9 @@ dialog::backdrop { background: rgba(10,14,22,.5); }
 .cards .c { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; background: var(--panel); }
 .cards .c:hover { outline: 2px solid var(--accent); }
 .cards .c .n { font-size: 12px; padding: 5px 8px; white-space: pre-line; overflow: hidden; text-overflow: ellipsis; max-height: 3.4em; }
+.theme-pick { grid-column: 2; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 340px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.theme-pick .c.on { outline: 3px solid var(--accent); }
+.theme-pick .c .n { font-weight: 600; }
 .cat { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 700; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
 .notebox { background: var(--chip); border-radius: 8px; padding: 10px 12px; font-size: 13px; }

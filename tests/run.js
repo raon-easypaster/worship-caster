@@ -792,6 +792,30 @@ async function main() {
     await api('DELETE', '/api/items/' + it.id);
     noErr();
   });
+  await check('🖼 모양(테마) 그림으로 고르기: 편집 창에서 모양마다 이 자료의 글로 작은 화면 · 누르면 그 모양으로 바뀌고 저장됨', async () => {
+    await openControl(); c.errors.splice(0);
+    const it = await api('POST', '/api/items', { type: 'text', title: '모양 그림 점검', theme: '', slides: [{ text: '모양 그림 점검 글' }], place: true });
+    ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(it.id)})`), '조종 화면에 새 자료가 안 들어옴');
+    await c.eval(`(openItemEditor(${JSON.stringify(it.id)}), 1)`); await sleep(600);
+    ok(await c.eval(`document.querySelector('#eThemePick').hidden`), '처음부터 그림 칸이 열려 있음 (접혀 있어야 함)');
+    await c.eval(`(document.querySelector('#eThemeShow').click(), 1)`);
+    ok(await seen(`document.querySelectorAll('#eThemePick [data-pt] .wc-screen *').length > 0`), '그림 칸에 미리보기 화면이 없음');
+    const n = await c.eval(`[document.querySelectorAll('#eThemePick [data-pt]').length, document.querySelectorAll('#eTheme option').length]`);
+    ok(n[0] === n[1], '그림 수와 모양 목록 수가 다름: ' + JSON.stringify(n));
+    ok(await c.eval(`document.querySelector('#eThemePick').textContent.includes('말씀 · 명조')`), '모양 이름이 안 보임');
+    ok(await c.eval(`[...document.querySelectorAll('#eThemePick [data-pt] .wc-screen')].some(e => e.textContent.includes('모양 그림 점검 글'))`), '미리보기에 이 자료의 글이 안 나옴');
+    ok(await c.eval(`document.querySelector('#eThemePick [data-pt=""]').classList.contains('on')`), '지금 모양(기본)이 표시되지 않음');
+    await c.eval(`(document.querySelector('#eThemePick [data-pt="word"]').click(), 1)`); await sleep(200);
+    ok((await c.eval(`document.querySelector('#eTheme').value`)) === 'word', '그림을 눌러도 모양 목록이 안 바뀜');
+    ok(await c.eval(`document.querySelector('#eThemePick [data-pt="word"]').classList.contains('on') && !document.querySelector('#eThemePick [data-pt=""]').classList.contains('on')`), '고른 그림 표시가 안 옮겨감');
+    await c.eval(`(document.querySelector('#eThemeShow').click(), 1)`);
+    ok(await c.eval(`document.querySelector('#eThemePick').hidden`), '그림 접기가 안 됨');
+    await c.eval(`(document.querySelector('#eSave').click(), 1)`); await sleep(800);
+    const th = (await api('GET', '/api/state')).items.find(i => i.id === it.id)?.theme;
+    ok(th === 'word', '저장한 모양이 다름: ' + th);
+    await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
   await check('넘길 때: 잔상 없음(옛 글자는 바로 숨김) · 같은 슬라이드 배경(영상)은 다시 시작하지 않고 이어짐 · 미디어 배경보다 위 · 다른 배경이면 바뀜', async () => {
     c.errors.splice(0);
     const r = JSON.parse(await c.eval(`(async () => {

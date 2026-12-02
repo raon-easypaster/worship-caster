@@ -123,7 +123,7 @@
       'Advances the current item every few seconds. Stops when you show another item or press All off (Esc).',
     '5초': '5 s', '8초': '8 s', '10초': '10 s', '15초': '15 s', '20초': '20 s', '30초': '30 s', '1분': '1 min', '5분 남음': '5 min left',
     // ── 자료 편집 ──
-    '자료 편집': 'Edit item', '새 자료': 'New item', '새 찬양': 'New song', '모양 (테마)': 'Look (theme)', '모양': 'Look', '유튜브 방송(OBS)': 'YouTube stream (OBS)',
+    '자료 편집': 'Edit item', '새 자료': 'New item', '새 찬양': 'New song', '모양 (테마)': 'Look (theme)', '🖼 그림으로 고르기': '🖼 Pick by picture', '▲ 그림 접기': '▲ Hide pictures', '모양': 'Look', '유튜브 방송(OBS)': 'YouTube stream (OBS)',
     '자동 — 글자는 자막 바로, 그림은 화면 그대로': 'Auto — text as a caption bar, pictures as they are',
     '예배당 화면 그대로 보내기 (배경·글꼴까지)': 'Send the main screen as is (background and font)',
     '보내지 않기 — 예배당 화면에만 (기도 제목 등)': "Don't send — main screen only (prayer requests etc.)",

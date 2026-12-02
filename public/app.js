@@ -919,7 +919,9 @@ function openItemEditor(id, focusIndex, preset) {
       <label>제목</label><input id="eTitle" value="${esc(it.title)}">
       <label>종류</label><div class="row" style="margin:0"><select id="eType" style="width:auto">${Object.entries(TYPE).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <span class="muted small" id="eKeepNote"></span></div>
-      <label>모양 (테마)</label><select id="eTheme">${themeOpts(it.theme || '')}</select>
+      <label>모양 (테마)</label><div class="row" style="margin:0"><select id="eTheme" style="flex:1">${themeOpts(it.theme || '')}</select>
+        <button class="btn sm" id="eThemeShow" type="button">🖼 그림으로 고르기</button></div>
+      <div id="eThemePick" class="cards theme-pick" hidden></div>
       <label>유튜브 방송(OBS)</label><select id="eBc">
         <option value="caption" ${bcVal === 'caption' ? 'selected' : ''}>자동 — 글자는 자막 바로, 그림은 화면 그대로</option>
         <option value="full" ${bcVal === 'full' ? 'selected' : ''}>예배당 화면 그대로 보내기 (배경·글꼴까지)</option>
@@ -1134,7 +1136,25 @@ function openItemEditor(id, focusIndex, preset) {
     if (it.type === 'html') it.slides.forEach(x => { if (x.html == null) x.html = ''; });
     typeUI(); draw();
   };
-  body.querySelector('#eTheme').onchange = e => { it.theme = e.target.value; draw(); };
+  // 🖼 그림으로 고르기: 모양마다 이 자료의 첫 글로 작은 화면을 그려 보여 주고, 누르면 그 모양으로
+  const themePick = body.querySelector('#eThemePick'), themeShow = body.querySelector('#eThemeShow');
+  const markPick = () => themePick.querySelectorAll('[data-pt]').forEach(c => c.classList.toggle('on', c.dataset.pt === (it.theme || '')));
+  const drawPick = () => {
+    const s = it.slides.find(x => !x.hidden && (x.text || '').trim());
+    const sample = s ? { text: s.text, ref: s.ref } : { text: '주님과 함께 걷는 길\n오늘도 감사합니다' };
+    themePick.innerHTML = [...body.querySelector('#eTheme').options].map(o => `<div class="c" data-pt="${esc(o.value)}" title="${esc(o.textContent)}"><div class="wc-screen"></div><div class="n">${esc(o.textContent)}</div></div>`).join('');
+    themePick.querySelectorAll('[data-pt]').forEach(c => {
+      WC.thumb(c.querySelector('.wc-screen'), sample, S.style, { type: it.type, title: it.title, theme: c.dataset.pt });
+      c.onclick = () => { body.querySelector('#eTheme').value = c.dataset.pt; it.theme = c.dataset.pt; markPick(); draw(); };
+    });
+    markPick();
+  };
+  themeShow.onclick = () => {
+    themePick.hidden = !themePick.hidden;
+    themeShow.textContent = themePick.hidden ? '🖼 그림으로 고르기' : '▲ 그림 접기';
+    if (!themePick.hidden) { drawPick(); themePick.scrollIntoView({ block: 'nearest' }); }
+  };
+  body.querySelector('#eTheme').onchange = e => { it.theme = e.target.value; markPick(); draw(); };
   body.querySelector('#eBc').onchange = e => { it.noBroadcast = e.target.value === 'none'; it.bcFull = e.target.value === 'full'; };
   body.querySelector('#eScroll').onchange = e => { it.scroll = e.target.value; };
   // 브라우저로 직접 찾기: 사람이 여는 검색 화면은 막히지 않음 → 가사를 복사해 📋 버튼으로 넣음
