@@ -425,6 +425,8 @@
       "Make themes (font, colors, background) for your church and pick them in each item's ✎ Edit → Theme. You can also set which theme new items start with.",
     '＋ 새 모양 만들기': '＋ New theme', '🎨 새 모양 만들기': '🎨 New theme', '🎨 모양 고치기': '🎨 Edit theme', '눌러서 고치기': 'Click to edit', '이 모양 지우기': 'Delete this theme',
     '시작할 모양': 'Start from', '글꼴': 'Font', '글자 크기': 'Text size', '줄 간격': 'Line spacing', '글자 색': 'Text color', '굵게': 'Bold', '그림자': 'Shadow',
+    '☑ 여러 장 골라 남기기·지우기': '☑ Pick slides to keep or delete', '슬라이드를 여러 장 골라서, 고른 것만 남기거나 고른 것을 한 번에 지웁니다 (PPT·악보·사진)': 'Pick several slides, then keep only those or delete them at once (PPT, scores, photos)',
+    '모두 고르기': 'Select all', '모두 풀기': 'Select none', '고른 것만 남기기': 'Keep selected', '고른 것 지우기': 'Delete selected', '그만': 'Done', '그림을 눌러 고릅니다': 'Click a picture to select it', '한 장은 남겨야 합니다': 'Keep at least one slide',
     '첫 줄 제목': 'First line', '배경 순서를 바꿨습니다': 'Background order changed', '크기·자리': 'Size & place', '오른쪽 위 작게': 'Small, top right', '왼쪽 위 작게': 'Small, top left', '오른쪽 아래 작게': 'Small, bottom right', '왼쪽 아래 작게': 'Small, bottom left', '크기': 'Size', '예배당 화면에서 영상을 구석에 작게 띄우면 뒤로 슬라이드(가사·설교 PPT)가 그대로 보입니다. 방송·프롬프터는 화면 가득 그대로': 'Show the video small in a corner of the sanctuary screen so the slide (lyrics, sermon PPT) stays visible behind it. Stream and prompter stay full screen', '좌우 여백': 'Side margins', '가로 위치': 'Horizontal position', '세로 미세 조정': 'Vertical fine-tune', '화면 양옆을 비워 둡니다. 늘리면 그 안에서 줄이 바뀝니다 (큰 LED·가로로 긴 화면). 6%가 예전 그대로': 'Leaves space on both sides. Larger = lines wrap inside (big LED / very wide screens). 6% is the old default', '글자를 통째로 왼쪽(−)·오른쪽(+)으로 옮깁니다. 정렬(왼쪽·가운데·오른쪽)은 그 안에서 맞춥니다': 'Moves the text left (−) or right (+) as a whole. Alignment (left / center / right) applies inside', '고른 세로 위치(위·가운데·아래)에서 조금 올리거나(−) 내립니다(+)': 'Nudges the text up (−) or down (+) from the chosen vertical position (top / middle / bottom)', '첫 줄 크기': 'First line size', '나머지 줄 크기': 'Other lines size', '크게·다른 색으로': 'Larger, in another color', '성경 장절 색': 'Reference color', '배경 색': 'Background color',
     '움직이는 배경': 'Moving background', '배경 사진·영상': 'Background picture/video', '미디어에서 고르기': 'Choose from media', '예: 우리교회 말씀': 'e.g. Our sermon',
     '배경 사진·영상을 고르면 움직이는 배경 대신 깔립니다. 슬라이드에 따로 넣은 배경이 있으면 그것이 먼저입니다.': 'A background picture/video replaces the moving background. A background set on the slide itself comes first.',
@@ -523,6 +525,7 @@
   };
   // 숫자·이름이 들어가는 문장
   const RX = [
+    [/^(\d+)장 고름$/, '$1 selected'], [/^(\d+)장을 뺐습니다 — \[저장\]을 누르면 바뀝니다$/, 'Removed $1 slides — press [Save] to apply'],
     [/^찬양 (\d+)곡을 자료실에 넣었습니다$/, 'Added $1 songs to the library'],
     [/^같은 제목 (\d+)곡은 건너뜀$/, 'skipped $1 with the same title'], [/^가사 없는 (\d+)곡은 건너뜀$/, 'skipped $1 without lyrics'],
     [/^슬라이드 (\d+)장으로 나눴습니다$/, 'Split into $1 slides'], [/^슬라이드 (\d+)장을 가져왔습니다$/, 'Imported $1 slides'],

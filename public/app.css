@@ -342,3 +342,10 @@ table.conti input { width: 100%; padding: 4px 6px; }
 
 .warn-note { color: #b07800; }
 @media (prefers-color-scheme: dark) { .warn-note { color: #f0c050; } }
+
+/* ☑ 편집 창: 여러 장 골라 남기기·지우기 */
+.sel-bar { margin: 6px 0 0; gap: 6px; align-items: center; }
+.slide-edit.picking { position: relative; }
+.slide-edit .sl-pick { position: absolute; left: 6px; top: 16px; z-index: 2; display: flex; gap: 4px; align-items: center; background: rgba(0,0,0,.65); color: #fff; padding: 2px 8px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.slide-edit.picked .wc-screen { outline: 3px solid var(--accent, #4c8dff); outline-offset: 1px; }
+.slide-edit.picking:not(.picked) .wc-screen { opacity: .55; }

@@ -75,11 +75,12 @@ function pruneOrphans() {
   return gone.length;
 }
 if (pruneOrphans()) store.save();
-// PDF·악보에서 뽑은 장 그림(pdf_…) 중 어느 자료도 쓰지 않는 것은 켤 때 정리 (자료를 지운 뒤 남은 것 — 사용자 의견)
+// PDF·악보에서 뽑은 장 그림(pdf_…)과 PPT 장 그림(ppt_…) 중 아무 데서도 쓰지 않는 것은 켤 때 정리
+//   (자료를 지운 뒤, 또는 ☑ 여러 장 골라 지우기로 장을 뺀 뒤 남은 것 — 사용자 의견)
 //   지울 때 바로 지우지 않는 까닭: ↶ 되돌리기로 자료를 살리면 그림이 있어야 함. 되돌리기 기억은 끄면 지워지므로 켤 때 정리해도 안전
 (function prunePdfPages() {
-  let used; try { used = JSON.stringify(db.items); } catch { return; }
-  try { for (const f of fs.readdirSync(MEDIA_DIR)) if (/^pdf_/.test(f) && !used.includes('/media/' + f) && !used.includes('/media/' + encodeURIComponent(f))) fs.rmSync(path.join(MEDIA_DIR, f), { force: true }); } catch {}
+  let used; try { used = JSON.stringify(db); } catch { return; }
+  try { for (const f of fs.readdirSync(MEDIA_DIR)) if (/^(pdf|ppt)_/.test(f) && !used.includes('/media/' + f) && !used.includes('/media/' + encodeURIComponent(f))) fs.rmSync(path.join(MEDIA_DIR, f), { force: true }); } catch {}
 })();
 
 // 새 자료를 지금 예배 순서에 넣기 (after: 이 자료 다음에, 없으면 맨 끝)

@@ -937,16 +937,48 @@ function openItemEditor(id, focusIndex, preset) {
       <label class="no-html">전체 글로 고치기</label><div class="no-html"><button class="btn sm" id="eReflow">📝 모든 슬라이드를 한 글로 보고 고치기</button></div>
     </div>
     <datalist id="labelList"><option>1절</option><option>2절</option><option>3절</option><option>4절</option><option>후렴</option><option>프리코러스</option><option>브리지</option><option>엔딩</option></datalist>
+    <div class="row wrap sel-bar" id="eSelBar"></div>
     <div id="eSlides"></div>
     <div class="row"><button class="btn sm" id="eAdd">＋ 빈 슬라이드</button></div>
     <div class="dlg-foot">${src ? '<button class="btn danger" id="eDel">삭제</button><div class="grow"></div>' : ''}<button class="btn" data-x>취소</button><button class="btn primary" id="eSave">저장</button></div>`);
 
   const list = body.querySelector('#eSlides');
+  // ☑ 여러 장 골라 남기기·지우기 (사용자 의견: PPT를 불러온 뒤 몇 장만 남기고 지우기) — 저장을 눌러야 바뀜, 저장 뒤에도 ↶ 되돌리기
+  let picked = null;   // 고르는 중이면 Set(슬라이드)
+  const selBar = body.querySelector('#eSelBar');
+  function drawSelBar() {
+    if (!picked) {
+      selBar.innerHTML = it.slides.length > 1 ? `<button class="btn sm" data-sel="on" title="슬라이드를 여러 장 골라서, 고른 것만 남기거나 고른 것을 한 번에 지웁니다 (PPT·악보·사진)">☑ 여러 장 골라 남기기·지우기</button>` : '';
+    } else {
+      selBar.innerHTML = `<b class="small">${picked.size}장 고름</b>
+        <button class="btn sm" data-sel="all">모두 고르기</button><button class="btn sm" data-sel="none">모두 풀기</button>
+        <button class="btn sm primary" data-sel="keep" ${picked.size ? '' : 'disabled'}>고른 것만 남기기</button>
+        <button class="btn sm danger" data-sel="rm" ${picked.size ? '' : 'disabled'}>고른 것 지우기</button>
+        <button class="btn sm" data-sel="off">그만</button>
+        <span class="muted small">그림을 눌러 고릅니다</span>`;
+    }
+    selBar.querySelectorAll('[data-sel]').forEach(b => (b.onclick = () => {
+      const k = b.dataset.sel;
+      if (k === 'on') picked = new Set();
+      if (k === 'off') picked = null;
+      if (k === 'all') it.slides.forEach(x => picked.add(x));
+      if (k === 'none') picked.clear();
+      if (k === 'keep' || k === 'rm') {
+        const left = it.slides.filter(x => (k === 'keep') === picked.has(x));
+        if (!left.length) return toast('한 장은 남겨야 합니다');
+        const n = it.slides.length - left.length;
+        it.slides = left; picked = null;
+        toast(`${n}장을 뺐습니다 — [저장]을 누르면 바뀝니다`);
+      }
+      draw();
+    }));
+  }
   function draw() {
     list.innerHTML = '';
+    drawSelBar();
     it.slides.forEach((s, i) => {
       const row = document.createElement('div');
-      row.className = 'slide-edit';
+      row.className = 'slide-edit' + (picked ? ' picking' + (picked.has(s) ? ' picked' : '') : '');
       const elEdit = (s.elements || []).map((e, j) => e.type === 'text'
         ? `<div class="el-edit"><span class="muted small">글자 ${j + 1}</span><textarea data-el="${j}" rows="${Math.min(6, (e.text.match(/\n/g) || []).length + 1)}">${esc(e.text)}</textarea></div>`
         : e.type === 'image' ? `<div class="el-edit"><span class="muted small">그림</span><div class="row"><button class="btn sm" data-img="${j}">그림 바꾸기</button><button class="btn sm" data-imgdel="${j}">그림 삭제</button></div></div>`
@@ -978,6 +1010,14 @@ function openItemEditor(id, focusIndex, preset) {
       const pv = row.querySelector('.wc-screen');
       const repaint = () => { pv._wcHTML = null; WC.thumb(pv, s, S.style, it); };
       repaint();
+      if (picked) {
+        const pk = document.createElement('label'); pk.className = 'sl-pick';
+        pk.innerHTML = `<input type="checkbox" data-pick ${picked.has(s) ? 'checked' : ''}> ${i + 1}`;
+        row.prepend(pk);
+        const flip = on => { on ? picked.add(s) : picked.delete(s); row.classList.toggle('picked', on); pk.querySelector('input').checked = on; drawSelBar(); };
+        pk.querySelector('input').onchange = e => flip(e.target.checked);
+        pv.style.cursor = 'pointer'; pv.onclick = () => flip(!picked.has(s));
+      }
       row.querySelector('[data-text]')?.addEventListener('input', e => { s.text = e.target.value; repaint(); });
       let ht; row.querySelector('[data-html]')?.addEventListener('input', e => { s.html = e.target.value; clearTimeout(ht); ht = setTimeout(repaint, 400); });
       row.querySelector('[data-hfile]')?.addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; s.html = await f.text(); if (!it.title || it.title === '새 HTML') it.title = f.name.replace(/\.html?$/i, ''); draw(); });
@@ -1071,7 +1111,7 @@ function openItemEditor(id, focusIndex, preset) {
         const keep = { ...(old[i] || {}) }; delete keep.id; delete keep.label;   // 배경 등은 같은 자리 슬라이드 것을 유지
         return { ...keep, id: old[i]?.id, text: lines.join('\n'), ...(label ? { label } : {}) };
       });
-      draw(); drawChips(); toast(`슬라이드 ${it.slides.length}장으로 나눴습니다`);
+      picked = null; draw(); drawChips(); toast(`슬라이드 ${it.slides.length}장으로 나눴습니다`);
     };
   };
   const typeUI = () => {

@@ -377,6 +377,21 @@ async function main() {
     const j = JSON.parse(fs.readFileSync(f, 'utf8')); ok(Array.isArray(j.items) && j.items.length > 0, '보관본이 자료가 아님');
     const src = fs.readFileSync(path.join(ROOT, 'lib', 'store.js'), 'utf8'); ok(/KEEP_DAYS = 14/.test(src), '보관 개수 규칙이 바뀜');
   });
+  await check('켤 때 정리: 아무 자료도 쓰지 않는 PPT·PDF 장 그림(ppt_·pdf_)만 지움 · 쓰는 그림·일반 사진은 그대로 (☑ 여러 장 골라 지운 뒤 남은 그림)', async () => {
+    const D = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-prune-')), P = PORT + 41, B = `http://localhost:${P}`;
+    fs.mkdirSync(path.join(D, 'media'));
+    for (const f of ['ppt_쓰는장_ab12.jpg', 'ppt_뺀장_cd34.jpg', 'pdf_뺀장_ef56.jpg', '사진.jpg']) fs.writeFileSync(path.join(D, 'media', f), 'x');
+    fs.writeFileSync(path.join(D, 'db.json'), JSON.stringify({ items: [{ id: 'bbbbbbbbbbbb', title: '설교 PPT', type: 'ppt', slides: [{ id: 'cccccccccccc', text: '', bg: '/media/ppt_쓰는장_ab12.jpg', fit: 'contain' }] }],
+      services: [{ id: 'dddddddddddd', name: '예배', date: '2026-01-01', itemIds: ['bbbbbbbbbbbb'] }], currentServiceId: 'dddddddddddd', settings: { pin: '123456' } }));
+    const s2 = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(P), WC_DATA_DIR: D, NO_OPEN: '1' }, stdio: 'ignore' });
+    try {
+      for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/me'); break; } catch { await sleep(200); } }
+      await sleep(300);
+      const left = fs.readdirSync(path.join(D, 'media')).map(f => f.normalize('NFC'));
+      ok(left.includes('ppt_쓰는장_ab12.jpg') && left.includes('사진.jpg'), '쓰는 그림이나 일반 사진을 지움: ' + left.join(', '));
+      ok(!left.includes('ppt_뺀장_cd34.jpg') && !left.includes('pdf_뺀장_ef56.jpg'), '아무도 안 쓰는 장 그림이 남음: ' + left.join(', '));
+    } finally { s2.kill(); await sleep(300); fs.rmSync(D, { recursive: true, force: true }); }
+  });
   await check('자료 파일이 깨지면 예시 자료로 덮어쓰지 않고, 깨진 파일은 남기고 최근 보관본으로 되살림', async () => {
     const run = async (setup) => {
       const D = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-broken-')), P = PORT + 40, B = `http://localhost:${P}`;
@@ -2583,6 +2598,36 @@ async function main() {
     await c.eval(`(document.querySelector('[name=pptMode][value=image]').click(), document.querySelector('#dlg [data-x]').click(), 1)`);
     try { await c.eval(`localStorage.removeItem('wc-ppt-mode')`); } catch {}
     noErr();
+  });
+  await check('☑ 편집 창 여러 장 골라 남기기·지우기 (사용자 의견: PPT를 불러온 뒤 몇 장만 남기기): 그림을 눌러 고름 · 고른 것만 남기기 · 고른 것 지우기 · 다 지우기는 막음 · [저장]해야 바뀜 · ↶ 되돌리기', async () => {
+    const it = await api('POST', '/api/items', { type: 'ppt', title: '골라 남기기 점검', place: true, slides: ['가', '나', '다', '라', '마'].map(t => ({ text: '장 ' + t })) });
+    try {
+      await openControl();
+      await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+      await c.eval(`(document.querySelector('#editItem').click(), 1)`); await sleep(700);
+      ok(await seen(`!!document.querySelector('#eSelBar [data-sel=on]')`), '여러 장 고르기 단추가 없음');
+      await c.eval(`(document.querySelector('#eSelBar [data-sel=on]').click(), 1)`); await sleep(200);
+      ok(await seen(`document.querySelectorAll('#eSlides .sl-pick').length === 5 && document.querySelector('#eSelBar [data-sel=keep]').disabled`), '고르는 칸이 없거나 아무것도 안 골랐는데 단추가 켜짐');
+      // 그림(미리보기)을 눌러 2·4번째 고름 → 고른 것만 남기기
+      await c.eval(`(() => { const p = document.querySelectorAll('#eSlides .slide-edit .wc-screen'); p[1].click(); p[3].click(); return 1; })()`); await sleep(200);
+      ok(/2장 고름/.test(await c.eval(`document.querySelector('#eSelBar').textContent`)), '고른 장 수가 안 맞음');
+      await c.eval(`(document.querySelector('#eSelBar [data-sel=keep]').click(), 1)`); await sleep(300);
+      ok(await c.eval(`[...document.querySelectorAll('#eSlides [data-text]')].map(t => t.value).join(',')`) === '장 나,장 라', '고른 것만 남지 않음');
+      let saved = (await api('GET', '/api/state')).items.find(x => x.id === it.id);
+      ok(saved.slides.length === 5, '[저장] 전에 바뀌어 버림');
+      // 다 지우기는 막음 · 고른 것 지우기
+      await c.eval(`(document.querySelector('#eSelBar [data-sel=on]').click(), document.querySelector('#eSelBar [data-sel=all]').click(), document.querySelector('#eSelBar [data-sel=rm]').click(), 1)`); await sleep(300);
+      ok(await c.eval(`document.querySelectorAll('#eSlides [data-text]').length`) === 2, '모든 장을 지울 수 있음');
+      await c.eval(`(document.querySelector('#eSelBar [data-sel=none]').click(), document.querySelectorAll('#eSlides .sl-pick input')[0].click(), document.querySelector('#eSelBar [data-sel=rm]').click(), 1)`); await sleep(300);
+      ok(await c.eval(`[...document.querySelectorAll('#eSlides [data-text]')].map(t => t.value).join(',')`) === '장 라', '고른 것이 안 지워짐');
+      await c.eval(`(document.querySelector('#eSave').click(), 1)`); await sleep(900);
+      saved = (await api('GET', '/api/state')).items.find(x => x.id === it.id);
+      ok(saved.slides.length === 1 && saved.slides[0].text === '장 라', '저장된 장이 다름: ' + saved.slides.map(x => x.text).join(','));
+      await api('POST', '/api/undo'); await sleep(300);
+      saved = (await api('GET', '/api/state')).items.find(x => x.id === it.id);
+      ok(saved.slides.length === 5, '↶ 되돌리기로 돌아오지 않음: ' + saved.slides.length);
+      noErr();
+    } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
   });
   await check('📁 내 영상 틀기: 영상 파일을 인터넷 없이 예배당에서 재생·멈춤·이동, 끝나면 빠짐, 이상한 주소는 막음', async () => {
     const vid = (await api('GET', '/api/media')).find(m => /\.mp4$/i.test(m.url));
