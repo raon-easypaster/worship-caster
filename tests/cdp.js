@@ -61,6 +61,7 @@ async function launch(dir, _port, extra = []) {
 
   const api = {
     errors,
+    send,   // 크롬에 바로 보내기 (마우스 올림 점검 등)
     // 페이지가 다 열릴 때까지(최대 15초) 기다린 뒤 ms 만큼 더 기다림 — 컴퓨터가 바쁠 때 빈 화면을 점검하지 않게
     async go(url, ms = 1500) {
       await send('Page.navigate', { url }, 20000).catch(() => {});   // 대답이 늦어도 아래에서 다 열렸는지 다시 봄

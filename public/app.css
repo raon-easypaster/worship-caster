@@ -18,6 +18,7 @@ input[type=color] { padding: 2px; height: 34px; } input[type=checkbox], input[ty
 .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
 .btn:hover:not(:disabled) { background: var(--hover); } .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover:not(:disabled) { background: #2559d6; border-color: #2559d6; }   /* 마우스를 올려도 글자가 보이게 (연한 바탕 + 흰 글자 막기) */
 .btn.danger { color: var(--live); }
 .btn.sm { padding: 4px 9px; font-size: 13px; }
 .btn.big { padding: 12px; font-size: 16px; font-weight: 700; }
@@ -255,6 +256,7 @@ table.conti th, table.conti td { text-align: left; padding: 5px 6px; border-bott
 table.conti input { width: 100%; padding: 4px 6px; }
 /* 새 버전 알림 */
 .btn.update { background: #f5a524; border-color: #f5a524; color: #1d1a12; font-weight: 700; text-decoration: none; }
+.btn.update:hover:not(:disabled) { background: #e39412; border-color: #e39412; }
 /* 슬라이드 편집: 배경 · 추가 그림 */
 .media-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; color: var(--muted); }
 .media-row .mname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }

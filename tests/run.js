@@ -2629,6 +2629,21 @@ async function main() {
       noErr();
     } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
   });
+  await check('파란 단추에 마우스를 올려도 글자가 보임 (영상 만들다 찾음: 연한 바탕 + 흰 글자) · 주황 업데이트 단추도', async () => {
+    const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    for (const cls of ['primary', 'update']) {
+      const p = JSON.parse(await c.eval(`(() => { const b = document.createElement('button'); b.className = 'btn ${cls}'; b.id = '__hovT'; b.textContent = '지금 업데이트';
+        b.style.cssText = 'position:fixed;left:300px;top:300px;z-index:2147483647'; document.body.appendChild(b); const r = b.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
+      await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y }); await sleep(250);
+      const s = JSON.parse(await c.eval(`(() => { const b = document.querySelector('#__hovT'); const cs = getComputedStyle(b); return JSON.stringify({ hover: b.matches(':hover'), bg: cs.backgroundColor, fg: cs.color }); })()`));
+      await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 890 }); await c.eval(`document.querySelector('#__hovT').remove()`);
+      if (!s.hover) throw new Error(`${cls}: 마우스가 단추 위에 올라가지 않음`);
+      const r = ratio(s.bg, s.fg);
+      if (r < 3) throw new Error(`${cls} 단추에 마우스를 올리면 글자가 안 보임 — 바탕 ${s.bg} · 글자 ${s.fg} · 대비 ${r.toFixed(2)} (3 이상이어야)`);
+    }
+  });
+
   await check('🔍 자료 검색이 모든 자료에서 (사용자 의견: 찬양·가사만 검색됨): 말씀·문구·PPT 글자 칸·구절까지 · 다른 예배 순서 자료도(날짜 표시) · ＋로 지금 순서에 넣기 · 순서 자료는 여기서 안 지움 · 비우면 찬양 자료실만 · ☑ 고르기는 자료실 것만', async () => {
     const st0 = await api('GET', '/api/state'), cur = st0.currentServiceId;
     const other = await api('POST', '/api/services', { name: '지난 주일 예배', date: '2026-11-22' });
