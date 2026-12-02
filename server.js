@@ -911,7 +911,10 @@ app.get('/api/media', needAuth, (req, res) => {
   // PPT·PDF·악보에서 뽑아낸 장 그림(ppt_·pdf_…, 예전에 가져온 악보 장 그림 포함)은 미디어 배경 목록에 섞지 않음 (사용자 의견: 다시 켜면 배경 목록에 PDF 그림이 들어가 있음)
   const pageImgs = new Set();
   //   예전 이름(이름표 없음)은 PDF·악보 가져오기가 만든 장만: 글자 없이 jpg 배경 + 맞춤(contain) + 바탕색(bgColor) — 직접 배경으로 고른 사진·영상은 그대로 목록에 남김
-  for (const i of db.items) if (i.type === 'score') for (const s of i.slides || []) if (/^\/media\/.+\.jpe?g$/i.test(s.bg || '') && s.fit === 'contain' && s.bgColor && !s.text) pageImgs.add(decodeURIComponent(s.bg.slice(7)).normalize('NFC'));
+  for (const i of db.items) if (i.type === 'score') for (const s of i.slides || []) if (/^\/media\/.+\.jpe?g$/i.test(s.bg || '') && s.fit === 'contain' && s.bgColor && !s.text) {
+    let n = s.bg.slice(7); try { n = decodeURIComponent(n); } catch {}   // 깨진 % 글자가 든 주소여도 목록이 열리게
+    pageImgs.add(n.normalize('NFC'));
+  }
   const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !/^(ppt|pdf)_/.test(f) && !pageImgs.has(f.normalize('NFC')))
     .map(f => ({ url: '/media/' + f, name: f, size: fs.statSync(path.join(MEDIA_DIR, f)).size }));
   res.json(files);

@@ -2497,11 +2497,12 @@ async function main() {
     const up = await api('POST', '/api/media', fd);
     const old = await api('POST', '/api/items', { type: 'score', title: '예전 악보', slides: [{ text: '', bg: up[0].url, fit: 'contain', bgColor: '#ffffff' }] });
     const mine = await api('POST', '/api/items', { type: 'score', title: '직접 고른 배경', slides: [{ text: '', bg: up[1].url, fit: 'contain' }] });
-    const media = await api('GET', '/api/media');
+    const bad = await api('POST', '/api/items', { type: 'score', title: '깨진 주소', slides: [{ text: '', bg: '/media/%E0%A4%A.jpg', fit: 'contain', bgColor: '#ffffff' }] });
+    const media = await api('GET', '/api/media');   // 깨진 % 주소가 든 악보 자료가 있어도 목록이 열림 (보안 검토)
     ok(!media.some(m => m.url.startsWith('/media/pdf_')), 'PDF 장 그림이 미디어 목록에 섞임');
     ok(!media.some(m => m.url === up[0].url), '예전에 가져온 악보 장 그림이 미디어 목록에 섞임');
     ok(media.some(m => m.url === up[1].url), '악보 자료에 직접 배경으로 고른 보통 사진이 미디어 목록에서 빠짐');
-    for (const x of [it, old, mine]) await api('DELETE', '/api/items/' + x.id).catch(() => {});
+    for (const x of [it, old, mine, bad]) await api('DELETE', '/api/items/' + x.id).catch(() => {});
     await api('DELETE', '/api/media/' + encodeURIComponent(up[1].name)).catch(() => {});
     await c.eval(`(localStorage.removeItem('wc-score-split'), localStorage.removeItem('wc-score-split2'), 1)`);
     noErr();
