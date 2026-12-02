@@ -168,9 +168,14 @@ function initLibPick() {
 function renderLib() {
   const ul = $('#libList');
   ul.innerHTML = '';
-  const q = search.trim().toLowerCase();
+  const q = search.trim().normalize('NFC').toLowerCase();
   const abc = $('#libSort')?.value === 'abc';
-  const list = S.items.filter(i => KEEP.has(i.type) || i.kept).filter(i => !q || i.title.toLowerCase().includes(q) || i.slides.some(s => (s.text || '').toLowerCase().includes(q)))
+  // 검색하면 찬양 자료실뿐 아니라 모든 자료(말씀·문구·광고·PPT·HTML — 다른 예배 순서의 것도)에서 찾음 (사용자 의견)
+  //   제목·글·구절 표시·슬라이드 이름·PPT 글자 칸까지. ☑ 고르기(여러 곡 지우기)는 예전처럼 자료실 것만
+  const inLib = i => KEEP.has(i.type) || i.kept;
+  const hay = i => [i.title, ...(i.slides || []).flatMap(s => [s.text, s.ref, s.label, ...(s.elements || []).filter(e => e.type === 'text').map(e => e.text)])]
+    .filter(Boolean).join('\n').normalize('NFC').toLowerCase();
+  const list = S.items.filter(i => (q && !libPicking) || inLib(i)).filter(i => !q || hay(i).includes(q))
     .sort(abc ? (a, b) => a.title.localeCompare(b.title, 'ko') : (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   libShown = list;
   ul.classList.toggle('picking', libPicking);
@@ -184,8 +189,11 @@ function renderLib() {
       continue;
     }
     li.className = (it.id === selId ? 'sel ' : '') + (snap?.live.itemId === it.id ? 'live' : '');
-    li.innerHTML = `<span class="badge">${TYPE[it.type] || ''}</span><span class="t">${esc(it.title)}</span>${it.noBroadcast ? '<span class="badge tv" title="유튜브 방송에는 나가지 않음">TV만</span>' : ''}
-      <span class="acts"><button class="icon" data-a="add" title="예배 순서에 추가">＋</button><button class="icon" data-a="del" title="삭제">🗑</button></span>`;
+    // 자료실 밖 자료(예배 순서에 딸린 것)는 어느 예배 순서에 있는지 작게 보이고, 여기서 지우지는 않음 (그 순서에서 ✕)
+    const lib = inLib(it), svcs = lib ? [] : S.services.filter(v => v.itemIds.includes(it.id));
+    const where = svcs.length ? `<span class="where muted small" title="${esc(svcs.map(v => `${v.date || ''} ${v.name || ''}`.trim()).join(' · '))}">${esc(svcs[0].id === S.currentServiceId ? '지금 순서' : (svcs[0].date || '').slice(5).replace('-', '/') || svcs[0].name || '')}</span>` : '';
+    li.innerHTML = `<span class="badge">${TYPE[it.type] || ''}</span><span class="t">${esc(it.title)}</span>${where}${it.noBroadcast ? '<span class="badge tv" title="유튜브 방송에는 나가지 않음">TV만</span>' : ''}
+      <span class="acts"><button class="icon" data-a="add" title="예배 순서에 추가">＋</button>${lib ? '<button class="icon" data-a="del" title="삭제">🗑</button>' : ''}</span>`;
     li.onclick = async e => {
       const a = e.target.dataset.a;
       if (!a) return select(it.id);

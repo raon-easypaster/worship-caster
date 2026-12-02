@@ -2629,6 +2629,49 @@ async function main() {
       noErr();
     } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
   });
+  await check('🔍 자료 검색이 모든 자료에서 (사용자 의견: 찬양·가사만 검색됨): 말씀·문구·PPT 글자 칸·구절까지 · 다른 예배 순서 자료도(날짜 표시) · ＋로 지금 순서에 넣기 · 순서 자료는 여기서 안 지움 · 비우면 찬양 자료실만 · ☑ 고르기는 자료실 것만', async () => {
+    const st0 = await api('GET', '/api/state'), cur = st0.currentServiceId;
+    const other = await api('POST', '/api/services', { name: '지난 주일 예배', date: '2026-11-22' });
+    await api('PUT', '/api/current-service', { id: other.id });
+    const made = [];
+    const mk = async b => { const it = await api('POST', '/api/items', { place: true, ...b }); made.push(it.id); return it; };
+    const tx = await mk({ type: 'text', title: '찾기점검 문구', slides: [{ text: '고백의 기도 함께 드립니다' }] });
+    const pp = await mk({ type: 'ppt', title: '설교 슬라이드', slides: [{ text: '', elements: [{ type: 'text', text: '세 가지 질문 찾기점검', x: 0, y: 0, w: 50, h: 20 }] }] });
+    const bi = await mk({ type: 'bible', title: '말씀 하나', slides: [{ text: '(예시) 본문', ref: '찾기점검서 1:1' }] });
+    await api('PUT', '/api/current-service', { id: cur });
+    const song = await mk({ type: 'song', title: '찾기점검 찬양', slides: [{ text: '가사' }] });
+    try {
+      await openControl();
+      const typeQ = async v => { await c.eval(`(() => { const s = document.querySelector('#search'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('input')); return 1; })()`); await sleep(250); };
+      const titles = () => c.eval(`[...document.querySelectorAll('#libList li .t')].map(x => x.textContent).join('|')`);
+      await typeQ('찾기점검');
+      let t = await titles();
+      for (const n of ['찾기점검 문구', '설교 슬라이드', '말씀 하나', '찾기점검 찬양']) ok(t.split('|').includes(n), `'${n}' 이 검색되지 않음: ` + t);
+      await typeQ('고백의 기도');
+      ok((await titles()) === '찾기점검 문구', '문구 내용으로 못 찾음: ' + await titles());
+      // 다른 예배 순서 자료: 날짜 표시, 🗑 없음, ＋로 지금 순서에 넣기
+      const row = `[...document.querySelectorAll('#libList li')].find(li => li.querySelector('.t')?.textContent === '찾기점검 문구')`;
+      ok(await c.eval(`${row}.querySelector('.where')?.textContent`) === '11/22', '어느 예배 순서인지(날짜)가 안 보임: ' + await c.eval(`${row}.querySelector('.where')?.textContent || '없음'`));
+      ok(await c.eval(`!${row}.querySelector('[data-a=del]')`), '예배 순서 자료에 🗑 지우기가 있음');
+      await c.eval(`(${row}.querySelector('[data-a=add]').click(), 1)`); await sleep(800);
+      ok((await api('GET', '/api/state')).services.find(v => v.id === cur).itemIds.includes(tx.id), '＋로 지금 예배 순서에 안 들어감');
+      // 비우면 예전처럼 찬양 자료실만
+      await typeQ('');
+      t = await titles();
+      ok(t.includes('찾기점검 찬양') && !t.includes('설교 슬라이드') && !t.includes('말씀 하나'), '검색을 비웠는데 자료실 밖 자료가 보임: ' + t);
+      // ☑ 고르기(여러 곡 지우기)는 자료실 것만
+      await c.eval(`(document.querySelector('#libPick').click(), 1)`); await typeQ('찾기점검');
+      t = await c.eval(`[...document.querySelectorAll('#libList li.pick .t')].map(x => x.textContent).join('|')`);
+      ok(t === '찾기점검 찬양', '고르기에 자료실 밖 자료가 섞임: ' + t);
+      await c.eval(`(document.querySelector('#libDone').click(), 1)`); await typeQ('');
+      noErr();
+    } finally {
+      await api('PUT', '/api/current-service', { id: cur });
+      await api('PUT', '/api/services/' + cur, { itemIds: (await api('GET', '/api/state')).services.find(v => v.id === cur).itemIds.filter(id => id !== tx.id) }).catch(() => {});
+      await api('DELETE', '/api/services/' + other.id).catch(() => {});
+      for (const id of made) await api('DELETE', '/api/items/' + id).catch(() => {});
+    }
+  });
   await check('📁 내 영상 틀기: 영상 파일을 인터넷 없이 예배당에서 재생·멈춤·이동, 끝나면 빠짐, 이상한 주소는 막음', async () => {
     const vid = (await api('GET', '/api/media')).find(m => /\.mp4$/i.test(m.url));
     ok(vid, '시험할 영상이 없음');
