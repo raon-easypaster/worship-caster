@@ -277,6 +277,22 @@ table.conti input { width: 100%; padding: 4px 6px; }
   color: var(--g); border: 2px solid var(--g); }
 .secbtn:hover { background: color-mix(in srgb, var(--g) 15%, transparent); }
 .secbtn.on { background: var(--g); color: #fff; }
+/* 부를 순서 고르기·고치기 */
+.secnav .arrsel { font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; max-width: 200px; }
+.secnav.editing { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+.arrchip { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 700; padding: 5px 6px 5px 12px; border-radius: 999px;
+  background: var(--g); color: #fff; cursor: grab; user-select: none; }
+.arrchip button { border: 0; background: rgba(0,0,0,.25); color: #fff; border-radius: 999px; width: 20px; height: 20px; font-size: 11px; line-height: 20px; padding: 0; cursor: pointer; }
+.arrchip button:hover { background: rgba(0,0,0,.5); }
+.arrchip.dragging { opacity: .4; }
+.arrchip.drop-before { box-shadow: -4px 0 0 var(--accent); }
+.arrchip.drop-after { box-shadow: 4px 0 0 var(--accent); }
+.arrsep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+.btn.arradd { color: var(--g); border-color: var(--g); font-weight: 700; }
+/* 곡 구성에 속한 슬라이드 칸: 번호와 아래 띠를 그 구성 색으로 */
+.slide.grouped .num { background: var(--g); }
+.slide.grouped::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--g); z-index: 1; pointer-events: none; }
+.slide.grouped.live .num { background: var(--live); }
 /* 찬송가 찾기 결과 */
 .hrow { display: flex; align-items: center; gap: 8px; text-align: left; }
 .hrow .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip, #eee); color: var(--muted); white-space: nowrap; }
@@ -376,3 +392,10 @@ table.conti input { width: 100%; padding: 4px 6px; }
 .vplace-pv .vp-vid i { position: absolute; z-index: 1; width: 14px; height: 14px; background: #fff; border: 2px solid #2f6df6; border-radius: 3px; box-sizing: border-box; }
 .vplace-pv .vp-vid i[data-h=nw] { left: -7px; top: -7px; cursor: nwse-resize; } .vplace-pv .vp-vid i[data-h=se] { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .vplace-pv .vp-vid i[data-h=ne] { right: -7px; top: -7px; cursor: nesw-resize; } .vplace-pv .vp-vid i[data-h=sw] { left: -7px; bottom: -7px; cursor: nesw-resize; }
+/* 🏷 곡 구성 붙이기: 고른 칸 */
+.slide.tagpick { cursor: pointer; }
+.slide.tagpick.picked { outline: 3px solid var(--accent); outline-offset: 2px; opacity: 1; }
+.slide.tagpick .tagchk { position: absolute; right: 6px; bottom: 10px; z-index: 2; width: 22px; height: 22px; border-radius: 999px; border: 2px solid rgba(255,255,255,.7);
+  background: rgba(0,0,0,.45); color: #fff; font-size: 13px; line-height: 18px; text-align: center; }
+.slide.tagpick.picked .tagchk { background: var(--accent); border-color: var(--accent); }
+#tagBtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

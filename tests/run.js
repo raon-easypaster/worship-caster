@@ -1544,6 +1544,81 @@ async function main() {
     ok(await seen(`snap.live.itemId === ${JSON.stringify(it.id)} && snap.live.index === 3`), '두 번째 후렴으로 안 넘어감');
     ok(await seen(`document.querySelectorAll('#secNav .secbtn')[3].classList.contains('on')`), '지금 부분 표시가 안 됨'); noErr();
   });
+  await check('🏷 곡 구성 붙이기: 여러 칸 골라 이름 붙이기 · 복사해 둔 후렴은 숨기고 순서 자동 · 같은 가사 찾아 후렴으로 · 취소하면 그대로 · Delete 키로 안 지워짐', async () => {
+    const T = ['가 1절', '후렴 글', '나 2절', '후렴 글', '다 3절', '후렴 글'];
+    const it = await api('POST', '/api/items', { type: 'song', title: '곡 구성 붙이기 점검', slides: T.map(text => ({ text })), place: true });
+    const get = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id);
+    const tcard = i => `#slides .slide.tagpick[data-t="${i}"]`;
+    await openControl();
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+    // 취소하면 아무것도 안 바뀜 (Delete 키도 안 먹음)
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    ok(await seen(`document.querySelectorAll('#slides .slide.tagpick').length === 6 && !!document.querySelector('#secNav #tagSave')`), '곡 구성 붙이기 화면이 안 열림');
+    await c.eval(`(document.querySelector(${JSON.stringify(tcard(0))}).click(), document.querySelector('#secNav [data-tag="1절"]').click(), 1)`); await sleep(200);
+    await c.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagCancel').click(), 1)`); await sleep(300);
+    let g = await get(); ok(g.slides.length === 6 && !g.slides.some(s => s.label) && !(g.arr || []).length, '취소했는데 바뀜: ' + JSON.stringify(g.slides));
+    // 손으로: 1 → 1절, 2·4·6 (Shift 없이 하나씩) → 후렴, 3 → 2절, 5 → 3절
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    const tag = async (idx, name) => { for (const i of idx) { await c.eval(`(document.querySelector(${JSON.stringify(tcard(i))}).click(), 1)`); await sleep(120); }
+      await c.eval(`(document.querySelector('#secNav [data-tag=${JSON.stringify(name)}]').click(), 1)`); await sleep(150); };
+    await tag([0], '1절'); await tag([1, 3, 5], '후렴'); await tag([2], '2절'); await tag([4], '3절');
+    await c.eval(`(document.querySelector('#tagSave').click(), 1)`);
+    g = await until(async () => { const x = await get(); return x.arr?.length && x; });
+    ok(g && g.arr.join() === '1절,후렴,2절,후렴,3절,후렴', '부를 순서: ' + (g && g.arr.join()));
+    ok(g.slides.map(s => (s.hidden ? 'H' : '-')).join('') === '---H-H', '숨김: ' + g.slides.map(s => (s.hidden ? 'H' : '-')).join(''));
+    ok(await seen(`[...document.querySelectorAll('#slides .slide')].map(d => d.textContent.includes('후렴 글') ? 'C' : 'V').join('') === 'VCVCVC'`), '운영 화면 칸 순서가 다름');
+    ok(await seen(`!document.querySelector('#slides .slide.hid')`), '숨긴 되풀이 후렴이 흐린 칸으로 보임');
+    // 같은 가사 찾아 후렴으로: 이름을 다 뺐다가 단추 하나로 같은 결과
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagAll').click(), 1)`); await sleep(150);
+    await c.eval(`(document.querySelector('#secNav [data-tag=""]').click(), document.querySelector('#tagSave').click(), 1)`);
+    g = await until(async () => { const x = await get(); return !x.arr.length && x; });
+    ok(g && !g.slides.some(s => s.hidden || s.label), '이름 빼기 저장 뒤에도 숨김·이름이 남음: ' + JSON.stringify(g && g.slides));
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagAuto').click(), document.querySelector('#tagSave').click(), 1)`);
+    g = await until(async () => { const x = await get(); return x.arr?.length && x; });
+    ok(g && g.arr.join() === '1절,후렴,2절,후렴,3절,후렴' && g.slides.filter(s => s.hidden).length === 2, '같은 가사 찾기 결과: ' + JSON.stringify(g && { arr: g.arr, hid: g.slides.map(s => !!s.hidden) }));
+    noErr();
+  });
+  await check('부를 순서 여러 개: ✎ 순서로 고치기(✕ 빼기·＋ 넣기·끌기) · 새 이름으로 저장 · 목록에서 고르기 · 편집 창 순서도 저장본에 · 지우기 · 칸 색 띠', async () => {
+    const sl = await api('POST', '/api/split', { text: '#1절\n가\n\n#후렴\n나\n\n#브리지\n다', lines: 2 });
+    const it = await api('POST', '/api/items', { type: 'song', title: '순서 여러 개 점검', slides: sl, arr: ['1절', '후렴'], place: true });
+    const get = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id);
+    const btns = () => c.eval(`[...document.querySelectorAll('#secNav .secbtn')].map(b => b.textContent).join(',')`);
+    await openControl();
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+    ok(await seen(`document.querySelectorAll('#slides .slide.grouped').length === 2 && getComputedStyle(document.querySelector('#slides .slide.grouped'), '::after').height === '5px'`), '곡 구성 색 띠가 없음');
+    // ✎ 순서: 지금 순서(1절·후렴)에서 시작 → ＋ 브리지, ＋ 후렴 → 첫 1절 ✕ → 후렴을 맨 앞으로 끌기
+    await c.eval(`(document.querySelector('#arrEditBtn').click(), 1)`); await sleep(300);
+    ok(await seen(`[...document.querySelectorAll('#secNav .arrchip')].map(x => x.firstChild.textContent).join() === '1절,후렴'`), '고치기 시작 순서가 다름');
+    await c.eval(`(document.querySelector('#secNav [data-add="브리지"]').click(), document.querySelector('#secNav [data-add="1절"]').click(), document.querySelector('#secNav [data-del="0"]').click(), 1)`); await sleep(200);
+    await c.eval(`(() => { const ch = document.querySelectorAll('#secNav .arrchip'), A = ch[2], B = ch[0], dt = new DataTransfer(), r = B.getBoundingClientRect(), x = r.left + 3, y = r.top + 5;
+      A.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      B.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+      B.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y })); return 1; })()`); await sleep(200);
+    ok(await seen(`[...document.querySelectorAll('#secNav .arrchip')].map(x => x.firstChild.textContent).join() === '1절,후렴,브리지'`), '빼기·넣기·끌기 결과가 다름');
+    await c.eval(`(window.prompt = () => '짧게', document.querySelector('#arrSaveAs').click(), 1)`);
+    let g = await until(async () => { const x = await get(); return x.arrName === '짧게' && x; });
+    ok(g && g.arr.join() === '1절,후렴,브리지' && g.arrs.length === 1, '새 이름으로 저장 안 됨: ' + JSON.stringify(g && { arr: g.arr, arrs: g.arrs }));
+    ok(await until(async () => (await btns()) === '1절,후렴,브리지'), '곡 구성 단추가 새 순서가 아님: ' + await btns());
+    // 다른 순서 하나 더 (API) → 목록에서 고르기
+    await api('PUT', '/api/items/' + it.id, { arr: ['브리지', '후렴', '후렴'], arrs: [...g.arrs, { name: '길게', arr: ['브리지', '후렴', '후렴'] }], arrName: '길게' });
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+    await c.eval(`(() => { const s = document.querySelector('#secNav .arrsel'); s.value = 'n:짧게'; s.dispatchEvent(new Event('change')); return 1; })()`);
+    g = await until(async () => { const x = await get(); return x.arrName === '짧게' && x; });
+    ok(g && g.arr.join() === '1절,후렴,브리지', '목록에서 고른 순서로 안 바뀜');
+    // 편집 창처럼 순서(arr)만 보내도 지금 고른 저장본이 같이 바뀜
+    await api('PUT', '/api/items/' + it.id, { arr: ['1절', '브리지'] });
+    g = await get(); ok(g.arrs.find(x => x.name === '짧게').arr.join() === '1절,브리지' && g.arrs.find(x => x.name === '길게').arr.join() === '브리지,후렴,후렴', '편집한 순서가 저장본에 안 들어감: ' + JSON.stringify(g.arrs));
+    // 슬라이드 순서대로 → 저장본은 남음 · 둘 다 지우면 칸이 사라짐
+    await c.eval(`(() => { const s = document.querySelector('#secNav .arrsel'); s.value = 'plain'; s.dispatchEvent(new Event('change')); return 1; })()`);
+    g = await until(async () => { const x = await get(); return !x.arr.length && x; });
+    ok(g && g.arrName === '' && g.arrs.length === 2, '슬라이드 순서대로 바꾸기가 안 됨: ' + JSON.stringify(g));
+    await api('PUT', '/api/items/' + it.id, { arrs: [] });
+    g = await get(); ok(!('arrs' in g) && !('arrName' in g), '저장본을 다 지워도 칸이 남음: ' + JSON.stringify(g));
+    noErr();
+  });
   await check('📜 전체 이어 보기 단추: 예배 순서 전체가 자료마다 제목 줄로 · 슬라이드 누르면 송출 · → 로 다음 자료 · 접기 · 끄면 한 자료만', async () => {
     await openControl();
     const n = await c.eval(`service().itemIds.filter(id => item(id)).length`);

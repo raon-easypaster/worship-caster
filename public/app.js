@@ -217,12 +217,14 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const allViewOn = () => IS_EDITOR ? lsGet('wc-all-view') === '1' : !!S?.settings?.continuous;
 const allFold = new Set(JSON.parse(lsGet('wc-all-fold') || '[]'));
 let allLiveKey = '';
-function slideCard(it, s, i, tag) {
+function slideCard(it, s, i, tag, grp) {
   const d = document.createElement('div');
   const isLive = snap?.live.itemId === it.id && snap.live.index === i;
   d.className = 'slide' + (isLive ? ' live' : '');
   d.dataset.item = it.id; d.dataset.i = i;
-  d.innerHTML = `<span class="num">${i + 1}</span>${tag}<div class="wc-screen"></div>`;
+  // 곡 구성(1절·후렴…)에 속한 칸: 번호와 아래 띠를 그 구성 색으로 (ProPresenter 처럼 어느 부분인지 한눈에)
+  if (grp) { d.classList.add('grouped'); d.style.setProperty('--g', groupColor(grp)); }
+  d.innerHTML = `<span class="num">${i + 1}</span>${tag || ''}<div class="wc-screen"></div>`;
   WC.thumb(d.querySelector('.wc-screen'), s, S.style, it);
   d.onclick = () => IS_EDITOR ? openItemEditor(it.id, it.slides.indexOf(s)) : goLive({ itemId: it.id, index: i });
   if (it.type === 'video') return videoCard(d, it);
@@ -502,12 +504,15 @@ async function setSlideHidden(it, s, on) {
   try { const u = await api('PUT', '/api/items/' + it.id, { slides }); Object.assign(it, u); renderSlides(); toast(on ? '슬라이드를 숨겼습니다 (↺ 다시 보이기로 되돌림)' : '슬라이드를 다시 보이게 했습니다'); }
   catch (err) { toast(err.message || '바꾸지 못했습니다'); }
 }
-function groupTags(it) {   // 곡 구성 이름표 (1절·후렴…): 묶음이 바뀌는 첫 칸에만
-  const groupOf = new Map(); let g = '', prev = null;
+function groupSeq(it) {   // 송출 순서의 칸마다 속한 곡 구성 이름 (없으면 '')
+  const groupOf = new Map(); let g = '';
   for (const x of it.slides) { if (x.label) g = x.label; groupOf.set(x, g); }
-  return WC.seq(it).map(s => {
-    const grp = groupOf.get(s) || '';
-    const tag = grp && (grp !== prev || s.label) ? `<span class="glabel" style="--g:${groupColor(grp)}">${esc(grp)}</span>` : '';
+  return WC.seq(it).map(s => groupOf.get(s) || '');
+}
+function groupTags(it) {   // 곡 구성 이름표 (1절·후렴…): 묶음이 바뀌는 첫 칸에만
+  let prev = null; const seqd = WC.seq(it);
+  return groupSeq(it).map((grp, i) => {
+    const tag = grp && (grp !== prev || seqd[i].label) ? `<span class="glabel" style="--g:${groupColor(grp)}">${esc(grp)}</span>` : '';
     prev = grp; return tag;
   });
 }
@@ -516,7 +521,7 @@ function renderAllView(grid) {
   const ids = service()?.itemIds || [];
   for (const [k, id] of ids.entries()) {
     const it = item(id); if (!it) continue;
-    const list = WC.seq(it), tags = groupTags(it), folded = allFold.has(id), hid = it.slides.filter(s => s.hidden);
+    const list = WC.seq(it), tags = groupTags(it), grps = groupSeq(it), folded = allFold.has(id), hid = it.slides.filter(s => s.hidden && !s.dup);
     const sec = document.createElement('div');
     sec.className = 'allsec' + (id === selId ? ' sel' : '') + (snap?.live.itemId === id ? ' livesec' : '');
     sec.dataset.sec = id;
@@ -542,7 +547,7 @@ function renderAllView(grid) {
     };
     if (!folded) {
       const g = document.createElement('div'); g.className = 'grid';
-      list.forEach((s, i) => g.appendChild(slideCard(it, s, i, tags[i])));
+      list.forEach((s, i) => g.appendChild(slideCard(it, s, i, tags[i], grps[i])));
       if (!list.length && !hid.length) g.innerHTML = '<p class="muted small">슬라이드가 없습니다</p>';
       hid.forEach(s => g.appendChild(hiddenCard(it, s)));
       sec.appendChild(g);
@@ -593,12 +598,16 @@ function renderSlides() {
   const grid = $('#slides');
   const scroller = grid.closest('.center-main'), keepTop = scroller?.scrollTop || 0;
   grid.innerHTML = ''; grid.className = 'grid'; grid.dataset.sel = allOn ? '' : (it?.id || '');
+  if (tagMode && tagMode.id !== it?.id) tagMode = null;   // 다른 자료를 고르면 곡 구성 붙이기는 끝
+  $('#tagBtn').disabled = !it || it.type === 'video' || it.slides.length < 2;
+  $('#tagBtn').classList.toggle('on', !!tagMode);
+  if (tagMode) { grid.dataset.sel = it.id; renderTagGrid(grid, it); renderSecNav(); return; }
   if (allOn) { renderAllView(grid); if (scroller) scroller.scrollTop = keepTop; scrollToLive(grid); renderSecNav(); return; }
   if (!it) return;
   // 곡 구성 순서대로 (같은 후렴이 여러 번 나오면 여러 칸)
-  const tags = groupTags(it);
-  WC.seq(it).forEach((s, i) => grid.appendChild(slideCard(it, s, i, tags[i])));
-  it.slides.filter(s => s.hidden).forEach(s => grid.appendChild(hiddenCard(it, s)));   // 숨긴 슬라이드는 흐리게 맨 뒤에
+  const tags = groupTags(it), grps = groupSeq(it);
+  WC.seq(it).forEach((s, i) => grid.appendChild(slideCard(it, s, i, tags[i], grps[i])));
+  it.slides.filter(s => s.hidden && !s.dup).forEach(s => grid.appendChild(hiddenCard(it, s)));   // 숨긴 슬라이드는 흐리게 맨 뒤에 (🏷 곡 구성 붙이기가 숨긴 되풀이 후렴(dup)은 안 보임)
   if (!it.slides.length) grid.innerHTML = '<p class="muted">슬라이드가 없습니다. ✎ 편집에서 내용을 넣으세요.</p>';
   renderSecNav();
 }
@@ -608,17 +617,193 @@ function secMarks(it) {
   WC.seq(it).forEach((s, i) => { if (s.label) out.push({ label: String(s.label), start: i }); });
   return out;
 }
+// 🏷 곡 구성 붙이기: 칸을 여러 개 골라 1절·후렴… 이름을 한 번에 붙임 (저장 전까지는 화면에만)
+//   같은 이름이 또 나오고 가사도 같으면(복사해 둔 후렴) 첫 묶음만 쓰고 나머지는 숨김(dup) · 부를 순서는 칸 순서대로 저절로
+var tagMode = null;   // { id, g: [슬라이드마다 묶음 이름], picked: Set(칸 번호), last }
+const TAG_NAMES = ['1절', '2절', '3절', '4절', '5절', '후렴', '프리코러스', '브리지', '엔딩'];
+const normText = s => String(s?.text || '').replace(/\s+/g, ' ').trim();
+function startTagMode(it) {
+  let g = '';
+  tagMode = { id: it.id, g: it.slides.map(s => (s.label ? (g = String(s.label)) : g)), picked: new Set(), last: -1 };
+  renderSlides();
+}
+function renderTagGrid(grid, it) {
+  const T = tagMode; let prev = null;
+  it.slides.forEach((s, i) => {
+    const grp = T.g[i] || '', on = T.picked.has(i);
+    const tag = grp && grp !== prev ? `<span class="glabel" style="--g:${groupColor(grp)}">${esc(grp)}</span>` : '';
+    prev = grp;
+    const d = document.createElement('div');
+    d.className = 'slide tagpick' + (on ? ' picked' : '') + (s.hidden ? ' hid' : '');
+    d.dataset.item = it.id; d.dataset.t = i;
+    if (grp) { d.classList.add('grouped'); d.style.setProperty('--g', groupColor(grp)); }
+    d.innerHTML = `<span class="num">${i + 1}</span>${tag}<div class="wc-screen"></div><span class="tagchk">${on ? '✔' : ''}</span>`;
+    WC.thumb(d.querySelector('.wc-screen'), s, S.style, it);
+    d.onclick = e => {   // 누르면 고르기·빼기 · Shift 누른 채 = 앞에 누른 칸부터 이어서
+      if (e.shiftKey && T.last >= 0) for (let k = Math.min(T.last, i); k <= Math.max(T.last, i); k++) T.picked.add(k);
+      else if (on) T.picked.delete(i); else T.picked.add(i);
+      T.last = i; renderSlides();
+    };
+    grid.appendChild(d);
+  });
+}
+// 같은 가사가 여러 번 나오는 칸 = 후렴, 그 사이 칸들 = 1절·2절… (찬송가처럼 후렴을 복사해 둔 곡)
+function autoChorus(it) {
+  const txt = it.slides.map(normText), cnt = new Map();
+  txt.forEach(t => t && cnt.set(t, (cnt.get(t) || 0) + 1));
+  const rep = txt.map(t => !!t && cnt.get(t) > 1);
+  if (!rep.some(Boolean)) return toast('여러 번 나오는 같은 가사가 없습니다');
+  let v = 0;
+  tagMode.g = rep.map((r, i) => (r ? '후렴' : (i === 0 || rep[i - 1] ? `${++v}절` : `${v}절`)));
+  tagMode.picked.clear(); renderSlides();
+  toast('같은 가사를 후렴으로 붙였습니다 — 확인하고 [저장]을 누르세요');
+}
+// 묶음 이름(g) → 슬라이드 이름표·숨김(dup)·부를 순서
+function buildTags(it, g0) {
+  const clean = s => { const y = { ...s }; delete y.label; if (y.dup) { delete y.hidden; delete y.dup; } return y; };
+  const slides = it.slides.map(clean), g = [];
+  g0.forEach((x, i) => g.push(x || (i ? g[i - 1] : '')));   // 이름 뺀 칸 = 앞 묶음에 붙음
+  if (!g.some(Boolean)) return { slides, arr: [] };
+  const first = g.findIndex(Boolean);
+  for (let k = 0; k < first; k++) g[k] = '처음';   // 이름 없는 앞 칸이 빠지지 않게
+  const runs = [];
+  g.forEach((x, i) => { if (!i || x !== g[i - 1]) runs.push({ name: x, from: i, to: i }); else runs[runs.length - 1].to = i; });
+  const canon = new Map(), arr = [];
+  for (const r of runs) {
+    const texts = slides.slice(r.from, r.to + 1).map(normText).join('\n');
+    let name = r.name;
+    if (canon.has(name) && canon.get(name) !== texts) {   // 같은 이름인데 가사가 다름 → '후렴 2' 처럼 따로
+      let k = 2; while (canon.has(`${r.name} ${k}`) && canon.get(`${r.name} ${k}`) !== texts) k++;
+      name = `${r.name} ${k}`;
+    }
+    const dup = canon.has(name);
+    if (!dup) canon.set(name, texts);
+    slides[r.from].label = name;
+    if (dup) for (let k = r.from; k <= r.to; k++) if (!slides[k].hidden) { slides[k].hidden = true; slides[k].dup = true; }
+    arr.push(name);
+  }
+  return { slides, arr };
+}
+function renderTagBar(nav, it) {
+  const T = tagMode, n = T.picked.size, dis = n ? '' : ' disabled';
+  nav.classList.remove('hidden'); nav.classList.add('editing');
+  const extra = [...new Set(T.g.filter(Boolean))].filter(x => !TAG_NAMES.includes(x));
+  nav.innerHTML = `<span class="small"><b>🏷 곡 구성 붙이기</b> · ${n ? `<b>${n}장 고름</b>` : '칸을 눌러 고르세요 (Shift = 이어서 고르기)'}</span>`
+    + [...TAG_NAMES, ...extra].map(x => `<button class="btn sm arradd" data-tag="${esc(x)}" style="--g:${groupColor(x)}"${dis}>${esc(x)}</button>`).join('')
+    + `<button class="btn sm" data-tag="?"${dis}>직접…</button><button class="btn sm" data-tag=""${dis} title="고른 칸의 이름을 빼고 앞 묶음에 붙입니다">이름 빼기</button>`
+    + `<span class="arrsep"></span><button class="btn sm" id="tagAuto" title="같은 가사가 여러 번 나오는 칸을 후렴으로, 그 사이 칸을 1절·2절…로 붙입니다">🔁 같은 가사 찾아 후렴으로</button>`
+    + `<span class="grow"></span><button class="btn sm" id="tagAll">모두 고르기</button><button class="btn sm primary" id="tagSave">저장</button><button class="btn sm" id="tagCancel">취소</button>`;
+  nav.querySelectorAll('[data-tag]').forEach(b => (b.onclick = () => {
+    let name = b.dataset.tag;
+    if (name === '?') { name = (prompt('곡 구성 이름 (예: 1절, 후렴, 간주)', '') || '').trim().slice(0, 20); if (!name) return; }
+    T.picked.forEach(k => (T.g[k] = name)); T.picked.clear(); T.last = -1; renderSlides();
+  }));
+  nav.querySelector('#tagAuto').onclick = () => autoChorus(it);
+  nav.querySelector('#tagAll').onclick = () => { it.slides.forEach((_, k) => T.picked.add(k)); renderSlides(); };
+  nav.querySelector('#tagCancel').onclick = () => { tagMode = null; renderSlides(); };
+  nav.querySelector('#tagSave').onclick = async () => {
+    const { slides, arr } = buildTags(it, T.g);
+    try {
+      const u = await api('PUT', '/api/items/' + it.id, { slides, arr, arrName: '' });
+      Object.assign(it, u); if (!u.arrs) { delete it.arrs; delete it.arrName; }
+      tagMode = null; renderSlides();
+      toast(arr.length ? `곡 구성을 붙였습니다 — ${arr.join(' ')}` : '곡 구성 이름을 모두 뺐습니다');
+    } catch (err) { toast(err.message || '저장하지 못했습니다'); }
+  };
+}
+// 부를 순서 (ProPresenter 의 편곡처럼): 한 곡에 순서를 여러 개 저장해 두고 골라 씀 · ✎ 순서 고치기 = 단추 끌어서 바꾸기·✕ 빼기·＋ 넣기
+var arrEdit = null;   // 고치는 중: { id, arr: ['1절','후렴',…] }
+const labelNames = it => [...new Set(it.slides.map(x => x.label).filter(Boolean).map(String))];
+async function saveArrange(it, body, msg) {
+  try {
+    const u = await api('PUT', '/api/items/' + it.id, body);
+    Object.assign(it, u); if (!u.arrs) { delete it.arrs; delete it.arrName; }   // 마지막 저장본을 지웠으면 칸도 비움
+    arrEdit = null; renderSlides(); if (msg) toast(msg);
+  } catch (err) { toast(err.message || '바꾸지 못했습니다'); }
+}
+function arrPicker(it) {
+  const saved = it.arrs || [], has = (it.arr || []).length > 0;
+  const cur = it.arrName ? 'n:' + it.arrName : has ? 'cur' : 'plain';
+  const opt = (v, t) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+  return `<select class="arrsel" title="저장해 둔 부를 순서를 고릅니다">${opt('plain', '슬라이드 순서대로')}${has && !it.arrName ? opt('cur', '지금 순서 (이름 없음)') : ''}${saved.map(x => opt('n:' + x.name, '순서: ' + x.name)).join('')}</select>`;
+}
 function renderSecNav() {
   const nav = $('#secNav'); if (!nav) return;
-  const it = item(selId), marks = it && !IS_EDITOR ? secMarks(it) : [];
-  nav.classList.toggle('hidden', !marks.length);
-  if (!marks.length) { nav.innerHTML = ''; return; }
+  const it = item(selId);
+  if (tagMode && it && tagMode.id === it.id) return renderTagBar(nav, it);
+  const names = it && !IS_EDITOR ? labelNames(it) : [];
+  nav.classList.toggle('hidden', !names.length);
+  if (!names.length) { nav.innerHTML = ''; arrEdit = null; return; }
+  if (arrEdit && arrEdit.id !== it.id) arrEdit = null;
+  nav.classList.toggle('editing', !!arrEdit);
+  if (arrEdit) return renderArrEdit(nav, it, names);
+  const marks = secMarks(it);
   const L = snap?.live, liveHere = L && L.itemId === it.id && !L.clear && !L.black;
   let cur = -1;
   if (liveHere) marks.forEach((m, k) => { if (m.start <= L.index) cur = k; });
   nav.innerHTML = `<span class="muted small">곡 구성</span>` + marks.map((m, k) =>
-    `<button class="secbtn${k === cur ? ' on' : ''}" data-start="${m.start}" style="--g:${groupColor(m.label)}">${esc(m.label)}</button>`).join('');
+    `<button class="secbtn${k === cur ? ' on' : ''}" data-start="${m.start}" style="--g:${groupColor(m.label)}">${esc(m.label)}</button>`).join('')
+    + `<span class="grow"></span>${arrPicker(it)}<button class="btn sm" id="arrEditBtn" title="부를 순서를 단추로 바꿉니다 (끌어서 옮기기·✕ 빼기·＋ 넣기)">✎ 순서</button>`;
   nav.querySelectorAll('[data-start]').forEach(b => (b.onclick = () => goLive({ itemId: it.id, index: +b.dataset.start })));
+  nav.querySelector('.arrsel').onchange = e => {
+    const v = e.target.value;
+    if (v === 'cur') return;
+    if (v === 'plain') return saveArrange(it, { arr: [], arrName: '' }, '슬라이드 순서대로 부릅니다');
+    const x = (it.arrs || []).find(a => 'n:' + a.name === v);
+    if (x) saveArrange(it, { arr: x.arr, arrName: x.name }, `'${x.name}' 순서로 바꿨습니다`);
+  };
+  nav.querySelector('#arrEditBtn').onclick = () => {
+    arrEdit = { id: it.id, arr: (it.arr || []).length ? [...it.arr] : marks.map(m => m.label) };
+    renderSecNav();
+  };
+}
+function renderArrEdit(nav, it, names) {
+  const a = arrEdit.arr, nm = it.arrName || '';
+  nav.innerHTML = `<span class="muted small">부를 순서</span>`
+    + (a.length ? a.map((n, k) => `<span class="arrchip" draggable="true" data-k="${k}" style="--g:${groupColor(n)}" title="끌어서 순서를 옮깁니다">${esc(n)}<button type="button" data-del="${k}" title="빼기">✕</button></span>`).join('')
+      : '<span class="muted small">(비어 있음 = 슬라이드 순서대로)</span>')
+    + `<span class="arrsep"></span>` + names.map(n => `<button class="btn sm arradd" data-add="${esc(n)}" style="--g:${groupColor(n)}" title="맨 뒤에 넣습니다">＋ ${esc(n)}</button>`).join('')
+    + `<span class="grow"></span>`
+    + `<button class="btn sm primary" id="arrSave">${nm ? `'${esc(nm)}'에 저장` : '적용'}</button>`
+    + `<button class="btn sm" id="arrSaveAs">새 이름으로 저장</button>`
+    + (nm ? `<button class="btn sm danger" id="arrDel" title="저장해 둔 이 순서를 목록에서 지웁니다 (슬라이드는 그대로)">이 순서 지우기</button>` : '')
+    + `<button class="btn sm" id="arrCancel">취소</button>`;
+  nav.querySelectorAll('[data-del]').forEach(b => (b.onclick = () => { a.splice(+b.dataset.del, 1); renderSecNav(); }));
+  nav.querySelectorAll('[data-add]').forEach(b => (b.onclick = () => { if (a.length < 60) a.push(b.dataset.add); renderSecNav(); }));
+  // 끌어서 옮기기 (놓은 단추의 왼쪽 반 = 앞, 오른쪽 반 = 뒤)
+  let from = -1;
+  nav.querySelectorAll('.arrchip').forEach(c => {
+    c.addEventListener('dragstart', e => { from = +c.dataset.k; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'arr'); c.classList.add('dragging'); });
+    c.addEventListener('dragend', () => c.classList.remove('dragging'));
+    c.addEventListener('dragover', e => { if (from < 0) return; e.preventDefault(); const r = c.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2; c.classList.toggle('drop-before', !after); c.classList.toggle('drop-after', after); });
+    c.addEventListener('dragleave', () => c.classList.remove('drop-before', 'drop-after'));
+    c.addEventListener('drop', e => {
+      if (from < 0) return; e.preventDefault(); e.stopPropagation();
+      const to = +c.dataset.k + (c.classList.contains('drop-after') ? 1 : 0);
+      a.splice(to > from ? to - 1 : to, 0, ...a.splice(from, 1)); from = -1; renderSecNav();
+    });
+  });
+  const saved = () => (it.arrs || []).map(x => ({ name: x.name, arr: [...x.arr] }));
+  nav.querySelector('#arrSave').onclick = () => {
+    if (!a.length) return saveArrange(it, { arr: [], arrName: '' }, '슬라이드 순서대로 부릅니다');
+    if (!nm) return saveArrange(it, { arr: [...a] }, '순서를 바꿨습니다');
+    saveArrange(it, { arr: [...a], arrs: saved().map(x => (x.name === nm ? { name: nm, arr: [...a] } : x)), arrName: nm }, `'${nm}' 순서를 저장했습니다`);
+  };
+  nav.querySelector('#arrSaveAs').onclick = () => {
+    if (!a.length) return toast('넣은 구성이 없습니다. ＋ 단추로 넣으세요');
+    const name = (prompt('이 순서의 이름 (예: 주일 1부, 짧게)', '') || '').trim().slice(0, 20);
+    if (!name) return;
+    const list = saved();
+    if (list.some(x => x.name === name) && !confirm(`'${name}' 순서가 이미 있습니다. 바꿔 쓸까요?`)) return;
+    if (!list.some(x => x.name === name) && list.length >= 10) return toast('순서는 한 곡에 10개까지 저장합니다');
+    saveArrange(it, { arr: [...a], arrs: [...list.filter(x => x.name !== name), { name, arr: [...a] }], arrName: name }, `'${name}' 순서를 저장했습니다`);
+  };
+  const del = nav.querySelector('#arrDel');
+  if (del) del.onclick = () => {
+    if (!confirm(`저장해 둔 '${nm}' 순서를 지울까요? (슬라이드와 지금 부르는 순서는 그대로)`)) return;
+    saveArrange(it, { arrs: saved().filter(x => x.name !== nm), arrName: '' }, `'${nm}' 순서를 지웠습니다`);
+  };
+  nav.querySelector('#arrCancel').onclick = () => { arrEdit = null; renderSecNav(); };
 }
 // 곡 구성 이름마다 색 (1절·2절 파랑 계열, 후렴 주황, 브리지 보라 …)
 function groupColor(g) {
@@ -3125,6 +3310,7 @@ function bind() {
   $('#newPpt').onclick = openPpt;
   $('#newVideo').onclick = () => openVideoItem(null);
   $('#editItem').onclick = () => selId && openItemEditor(selId);
+  $('#tagBtn').onclick = () => { if (tagMode) { tagMode = null; renderSlides(); } else if (item(selId)) startTagMode(item(selId)); };
   $('#allView').onclick = async () => {
     const on = !allViewOn();
     if (IS_EDITOR) lsSet('wc-all-view', on ? '1' : '0');
@@ -3219,7 +3405,7 @@ function bind() {
     else if (k === 'i' || k === 'I') $('#tvNoImg').click();
     else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); bumpSize(e.shiftKey ? 'overlay' : 'main', e.code === 'BracketRight' ? 1 : -1); }
     else if (k === 'Escape') $('#reset').click();
-    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSlideByKey(); }   // ⌦ 슬라이드 지우기 (맥 delete 키는 Backspace)
+    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (!tagMode) deleteSlideByKey(); }   // ⌦ 슬라이드 지우기 (맥 delete 키는 Backspace)
     else if (/^[1-9]$/.test(k) && selId) goLive({ itemId: selId, index: +k - 1 }).catch(() => {});
   });
   // 슬라이드 클릭 시 다른 자료로 넘어가면 그 자료 기준으로 이동
