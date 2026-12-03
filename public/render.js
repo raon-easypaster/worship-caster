@@ -445,6 +445,10 @@
       const see = !L.black && (mediaUrl(L.mediaBg) || camBg(L));
       return `<div class="wc-layer" style="background:${see ? 'transparent' : '#000'}">${logo}</div>`;
     }
+    // 📹 OBS 화면 배경 + '방송 자막처럼': 글자 슬라이드는 큰 글자 대신 OBS 화면 위 아래쪽 자막 바 (그림·악보·PPT·HTML 은 그대로)
+    if (camBg(L) && L.cam.bar && !isVisual(s) && !s.html && !isHtmlFile(s)) {
+      return `<div class="wc-layer wc-cam-bar" data-tr="1" style="background:transparent">${L.clear || !String(s.text || '').trim() ? '' : barInner(snap)}</div>`;
+    }
     const mk = motionKey(snap, st);
     const under = mk || s._bg || (mediaUrl(L.mediaBg) && (!s.bg || boxedBg(s)) && !isHtmlFile(s)) || (camBg(L) && (!s.bg || boxedBg(s)) && !isHtmlFile(s));   // 아래에 움직이는 배경이나 미디어 배경이 깔림 → 바탕을 투명하게
     const bg = under ? 'transparent' : L.clear ? '#000' : col(s.bgColor, st.bg);   // 글자 지움·모두 끄기는 검정 (악보·밝은 테마의 흰 바탕이 남지 않게)
@@ -501,14 +505,18 @@
       const pip = snap.live?.pip && snap.obs?.base && snap.obs?.pip && opts.preview ? `<div class="wc-pip-ph">${T('👤 사람 화면')}<small>${T('(OBS 장면 전환)')}</small></div>` : '';
       return `<div class="wc-layer" data-vis="1" style="background:${bg}">${screen}${pip}</div>`;
     }
-    const st = ovStyle(snap);
+    return `<div class="wc-layer">${barInner(snap)}</div>`;
+  }
+  // 방송 자막 바 — OBS 자막과, 예배당 화면의 '📹 OBS 화면 배경 + 방송 자막처럼 아래 바'가 함께 씀
+  function barInner(snap) {
+    const s = snap.slide, st = ovStyle(snap);
     const title = st.showTitle && (s.ref || (snap.item?.type === 'song' ? snap.item.title : ''));
     const pos = st.position === 'top' ? 'top:4cqh' : st.position === 'middle' ? 'top:50%;transform:translateY(-50%)' : 'bottom:5cqh';
     const scr = scrollOn(snap, 'overlay');
-    return `<div class="wc-layer"><div class="wc-ov${scr ? ' wc-ov-scroll' : ''}" style="${pos};${scr ? '' : `background:${hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
+    return `<div class="wc-ov${scr ? ' wc-ov-scroll' : ''}" style="${pos};${scr ? '' : `background:${hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
       ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * 0.55).toFixed(2)}cqh">${esc(title)}</div>` : ''}
       <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;${scr ? '' : `color:${st.color};`}font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>')}</div>
-    </div></div>`;
+    </div>`;
   }
 
   function stageHTML(snap) {

@@ -1116,6 +1116,50 @@ async function main() {
     }
     noErr();
   });
+  await check('📹 OBS 화면 더하기 (PR #2 smdjoo 님 의견): ① 배경 위 글자를 방송 자막처럼 아래 바로(그림·악보는 그대로) ② 마지막에 쓴 화면·모양을 프로그램이 기억해 창에 미리 골라 둠 ③ 휴대폰 리모컨 📹 단추로 그 화면 켜고 끄기', async () => {
+    const it = await api('POST', '/api/items', { type: 'song', title: '아래 바 점검', slides: [{ text: '주님의 은혜 넘치네' }], place: true });
+    await api('POST', '/api/live', { itemId: it.id, index: 0 });
+    // ② 서버가 마지막 값을 기억 · 화면 가득에는 아래 바가 없음
+    let L = (await api('POST', '/api/live', { cam: { mode: 'top', dev: 'd0', label: '가짜 카메라', bar: true } })).live;
+    ok(L.cam && L.cam.bar === false, '화면 가득인데 아래 바가 켜짐: ' + JSON.stringify(L.cam));
+    L = (await api('POST', '/api/live', { cam: { mode: 'bg', dev: 'd1', label: 'OBS Virtual Camera', bar: true } })).live;
+    ok(L.cam?.mode === 'bg' && L.cam.bar === true, '아래 바가 안 켜짐: ' + JSON.stringify(L.cam));
+    let st = await api('GET', '/api/state');
+    ok(st.settings.camLast?.dev === 'd1' && st.settings.camLast.bar === true && st.live.camLast?.label === 'OBS Virtual Camera', '마지막에 쓴 화면을 기억하지 못함: ' + JSON.stringify([st.settings.camLast, st.live.camLast]));
+    // ① 예배당 화면: 글자 슬라이드는 큰 글자 대신 아래 바, 그림 슬라이드는 그대로
+    await c.go(BASE + '/output', 1500);
+    ok(await seen(`!!document.querySelector('#screen .wc-cam-bar .wc-ov') && document.querySelector('#screen .wc-cam-bar').textContent.includes('주님의 은혜') && !document.querySelector('#screen .wc-text-main')`), '예배당 화면에 아래 자막 바가 안 나옴');
+    const r = JSON.parse(await c.eval(`(() => { const box = document.createElement('div'); box.className = 'wc-screen'; box.style.width = '800px'; document.body.append(box);
+      const base = { style: ${JSON.stringify(st.style)}, item: { type: 'song', title: '곡' } }, cam = { mode: 'bg', dev: '', label: 'x', bar: true };
+      const one = (slide, c2) => { box.innerHTML = ''; WC.render(box, { ...base, slide, live: { cam: c2 } }, 'main', { fade: false, still: true }); return { bar: !!box.querySelector('.wc-cam-bar .wc-ov'), big: !!box.querySelector('.wc-text-main') }; };
+      const out = { text: one({ text: '가사' }, cam), pic: one({ text: '', img: '/media/a.png' }, cam), off: one({ text: '가사' }, { ...cam, bar: false }), clear: null };
+      box.remove(); return JSON.stringify(out); })()`));
+    ok(r.text.bar && !r.text.big && !r.pic.bar && !r.off.bar && r.off.big, '아래 바를 쓰는 때가 이상함: ' + JSON.stringify(r));
+    // 방송(OBS) 자막 바는 예전 그대로
+    await c.go(BASE + '/overlay', 1200);
+    ok(await seen(`!!document.querySelector('#screen .wc-ov') && document.querySelector('#screen .wc-ov').textContent.includes('주님의 은혜') && !document.querySelector('#screen .wc-cam-bar')`), 'OBS 자막 바가 달라짐');
+    // ② 끈 뒤 운영 화면에서 창을 열면 마지막 모양(배경 + 아래 바)이 골라져 있음
+    await api('POST', '/api/live', { cam: null });
+    await openControl(); c.errors.splice(0);
+    await c.eval(`(document.querySelector('#camBtn').click(), 1)`);
+    ok(await seen(`document.querySelector('[name=camMode][value=bg]')?.checked && document.querySelector('[name=camBar][value="1"]').checked && !document.querySelector('#camBarRow').classList.contains('hidden')`), '마지막 모양이 미리 골라져 있지 않음');
+    await c.eval(`(() => { const r = document.querySelector('[name=camMode][value=top]'); r.checked = true; r.dispatchEvent(new Event('change')); return 1; })()`);
+    ok(await seen(`document.querySelector('#camBarRow').classList.contains('hidden')`), '화면 가득인데 글자 모양 고르기가 보임');
+    await c.eval(`(closeDlg(), 1)`);
+    // ③ 리모컨 📹: 마지막 화면 그대로 켜기 · 다시 누르면 끄기
+    await c.go(BASE + '/remote', 1500);
+    ok(await seen(`!!document.querySelector('[data-cam]')`), '리모컨에 📹 OBS 화면 단추가 없음');
+    await c.eval(`(document.querySelector('[data-cam]').click(), 1)`); await sleep(700);
+    L = (await api('GET', '/api/state')).live.live;
+    ok(L.cam?.mode === 'bg' && L.cam.dev === 'd1' && L.cam.bar === true, '리모컨으로 마지막 화면이 안 켜짐: ' + JSON.stringify(L.cam));
+    ok(await seen(`document.querySelector('[data-cam]').classList.contains('on')`), '켜졌는데 리모컨 단추 표시가 그대로');
+    await c.eval(`(document.querySelector('[data-cam]').click(), 1)`); await sleep(700);
+    ok((await api('GET', '/api/state')).live.live.cam === null, '리모컨으로 안 꺼짐');
+    await api('POST', '/api/live', { reset: true });
+    await api('DELETE', '/api/items/' + it.id);
+    await openControl();
+    noErr();
+  });
   await check('가사 찾기: [벅스]·[멜론]·[구글]·[네이버] 단추가 그 사이트 검색 화면을 곡 제목으로 엶', async () => {
     c.errors.splice(0);
     await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#newSong').click(), 1)`); await sleep(600);

@@ -251,6 +251,7 @@ function snapshot() {
   return {
     type: 'live', live: { ...live }, style: db.style, now: Date.now(), prop,
     logo: { url: db.settings.logo, ...db.settings.logoStyle }, obs: db.settings.obsScenes, themes: db.settings.themes || {},
+    camLast: db.settings.camLast ? { mode: db.settings.camLast.mode, label: db.settings.camLast.label, bar: !!db.settings.camLast.bar } : null,   // 📹 리모컨 단추: 마지막에 쓴 OBS 화면
     item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, scroll: item.scroll || '', theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
     slide, next,
   };
@@ -1557,9 +1558,16 @@ app.post('/api/live', needControl, (req, res) => {
   for (const k of ['black', 'clear', 'logo', 'overlayOff', 'pip', 'camOnly', 'tvNoImg', 'mediaObs', 'obsMain']) if (b[k] !== undefined) live[k] = !!b[k];
   // 📹 OBS 화면을 예배당 화면에 (OBS 가상 카메라): top 화면 가득 / bg 배경으로(가사는 위에) / null 끄기
   if (b.cam !== undefined) {
-    const c = b.cam && typeof b.cam === 'object' ? b.cam : null, str = v => String(v || '').replace(/[\u0000-\u001f]/g, '').slice(0, 200);
-    live.cam = c && ['top', 'bg'].includes(c.mode) ? { mode: c.mode, dev: str(c.dev), label: str(c.label) } : null;
-    if (live.cam) live.black = false;
+    // cam: true = 마지막에 쓴 OBS 화면(카메라)을 그대로 다시 켜기 (휴대폰 리모컨 📹 단추)
+    const c = b.cam === true ? db.settings.camLast : b.cam && typeof b.cam === 'object' ? b.cam : null, str = v => String(v || '').replace(/[\u0000-\u001f]/g, '').slice(0, 200);
+    // bar: 배경으로 깔 때 글자를 큰 글자 대신 방송 자막처럼 아래 바로
+    live.cam = c && ['top', 'bg'].includes(c.mode) ? { mode: c.mode, dev: str(c.dev), label: str(c.label), bar: c.mode === 'bg' && !!c.bar } : null;
+    if (live.cam) {
+      live.black = false;
+      // 마지막에 쓴 카메라 기억 (다음에 창을 열 때·다른 컴퓨터·리모컨에서도 같은 값으로)
+      const last = db.settings.camLast || {};
+      if (['mode', 'dev', 'label', 'bar'].some(k => last[k] !== live.cam[k])) { db.settings.camLast = { ...live.cam }; store.save(); }
+    }
   }
   // 로고 단추만 눌렀으면: '검은 바탕'이면 검은 화면도 함께, '배경 위에 로고만'이면 지금 배경(미디어 배경)을 그대로 둠
   if (b.logo !== undefined && b.black === undefined) live.black = !!b.logo && db.settings.logoStyle?.screenBg !== 'over';

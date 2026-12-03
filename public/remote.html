@@ -148,6 +148,7 @@ function draw() {
       <button data-t="clear" class="${L.clear ? 'on' : ''}">◻ 글자 지우기</button>
       <button data-t="logo" class="${L.logo ? 'on' : ''}">✝ 로고</button>
       <button data-t="overlayOff" class="${L.overlayOff ? 'on' : ''}">🎥 방송 끄기</button>
+      ${L.cam || snap.camLast ? `<button data-cam class="${L.cam ? 'on' : ''}" title="운영 컴퓨터에서 마지막에 쓴 OBS 화면(${esc(snap.camLast?.label || '')})을 예배당 화면에">📹 OBS 화면</button>` : ''}
       <button data-a="reset">모두 끄기</button>
       <button data-a="reload">↻</button>
     </div></div>
@@ -170,6 +171,8 @@ function draw() {
   // 🎵 반주: 화면은 그대로, 소리만 · 천천히 멈추기(3초)
   $('#app').querySelectorAll('[data-g]').forEach(b => b.onclick = () => go({ bgm: b.dataset.g === 'fade' ? { fade: true } : { playing: !L.bgm?.playing || !!L.bgm?.fade } }));
   $('#app').querySelectorAll('[data-y]').forEach(b => b.onclick = () => go({ yt: b.dataset.y === 'stop' ? null : { playing: !L.yt?.playing } }));
+  // 📹 OBS 화면: 운영 컴퓨터에서 마지막에 쓴 화면·모양 그대로 켜기 · 끄기
+  $('#app').querySelectorAll('[data-cam]').forEach(b => b.onclick = () => go({ cam: L.cam ? null : true }));
   $('#app').querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
     const k = b.dataset.t;
     go(k === 'logo' ? { logo: !L.logo } : { [k]: !L[k] });

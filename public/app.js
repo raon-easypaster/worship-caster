@@ -2677,11 +2677,12 @@ function markMediaLive() {
   $('#mbFit').value = snap.live.mediaFit || 'auto';
   const cam = snap.live.cam;
   $('#camBtn').classList.toggle('on', !!cam);
-  $('#camBtn').textContent = cam ? (cam.mode === 'bg' ? '📹 OBS 화면: 배경' : '📹 OBS 화면: 화면 가득') : '📹 OBS 화면';
+  $('#camBtn').textContent = cam ? (cam.mode === 'bg' ? (cam.bar ? '📹 OBS 화면: 배경 + 아래 자막' : '📹 OBS 화면: 배경') : '📹 OBS 화면: 화면 가득') : '📹 OBS 화면';
 }
 
 // ── 📹 OBS 화면을 예배당 화면에: OBS [가상 카메라 시작] → 예배당 창이 그 화면을 카메라처럼 받아 띄움 ──
-const camMem = () => { try { return JSON.parse(localStorage.getItem('wc-cam') || '{}'); } catch { return {}; } };
+// 마지막에 쓴 OBS 화면: 프로그램에 기억(settings.camLast — 다시 켜도·리모컨에서도) · 예전 이 브라우저 기억(wc-cam)은 없을 때만
+const camMem = () => { const last = snap?.camLast || S?.settings?.camLast; if (last) return { ...last, dev: S?.settings?.camLast?.dev || '' }; try { return JSON.parse(localStorage.getItem('wc-cam') || '{}'); } catch { return {}; } };
 async function camDevices() {
   const md = navigator.mediaDevices;
   if (!md?.getUserMedia) throw new Error('이 창에서는 카메라를 쓸 수 없습니다');
@@ -2705,6 +2706,11 @@ async function openCam() {
       <label class="ppt-mode"><input type="radio" name="camMode" value="top"> <b>화면 가득</b> — 슬라이드 대신 OBS 화면만 (다시 끄면 슬라이드로)</label>
       <label class="ppt-mode"><input type="radio" name="camMode" value="bg"> <b>배경으로</b> — OBS 화면을 깔고 그 위에 가사·글자</label>
     </div>
+    <div id="camBarRow" style="margin:6px 0 0 22px"><label class="small">배경 위 글자 모양</label>
+      <div class="ppt-modes">
+        <label class="ppt-mode"><input type="radio" name="camBar" value="0"> <b>큰 글자</b> — 예배당 화면 모양 그대로</label>
+        <label class="ppt-mode"><input type="radio" name="camBar" value="1"> <b>방송 자막처럼 아래 바</b> — 🎥 OBS 자막과 같은 모양 (그림·악보·PPT는 그대로 화면에)</label>
+      </div></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end">
       ${cur ? '<button class="btn danger" id="camOff">⏹ 끄기</button>' : ''}<div class="grow"></div>
       <button class="btn" id="camClose">닫기</button><button class="btn primary" id="camGo">${cur ? '바꾸기' : '▶ 띄우기'}</button>
@@ -2712,13 +2718,16 @@ async function openCam() {
   const sel = body.querySelector('#camDev'), msg = body.querySelector('#camMsg');
   const mode = cur?.mode || mem.mode || 'top';
   body.querySelector(`[name=camMode][value=${mode}]`).checked = true;
+  body.querySelector(`[name=camBar][value="${(cur ? cur.bar : mem.bar) ? 1 : 0}"]`).checked = true;
+  const barRow = () => body.querySelector('#camBarRow').classList.toggle('hidden', body.querySelector('[name=camMode]:checked').value !== 'bg');
+  body.querySelectorAll('[name=camMode]').forEach(r => (r.onchange = barRow)); barRow();
   const fill = async () => {
     sel.innerHTML = '<option value="">찾는 중…</option>'; msg.textContent = '';
     try {
       const ds = await camDevices();
       if (!ds.length) { sel.innerHTML = '<option value="">카메라가 없습니다</option>'; msg.textContent = 'OBS에서 [가상 카메라 시작]을 누른 뒤 ↻ 를 누르세요.'; return; }
       sel.innerHTML = ds.map(d => `<option value="${esc(d.deviceId)}">${esc(d.label || '카메라')}</option>`).join('');
-      const want = ds.find(d => cur && d.deviceId === cur.dev) || ds.find(d => cur && d.label === cur.label) || ds.find(d => mem.label && d.label === mem.label) || ds.find(d => /obs/i.test(d.label));
+      const want = ds.find(d => cur && d.deviceId === cur.dev) || ds.find(d => cur && d.label === cur.label) || ds.find(d => mem.dev && d.deviceId === mem.dev) || ds.find(d => mem.label && d.label === mem.label) || ds.find(d => /obs/i.test(d.label));
       if (want) sel.value = want.deviceId;
       if (!ds.some(d => /obs/i.test(d.label))) msg.textContent = 'OBS 가상 카메라가 목록에 없습니다. OBS에서 [가상 카메라 시작]을 누른 뒤 ↻ 를 누르세요. (다른 카메라를 골라도 됩니다)';
     } catch (e) {
@@ -2732,9 +2741,9 @@ async function openCam() {
   body.querySelector('#camGo').onclick = async () => {
     const o = sel.selectedOptions[0];
     if (!o || !o.value) { msg.textContent = '받을 화면을 고르세요.'; return; }
-    const m = body.querySelector('[name=camMode]:checked').value, label = o.textContent;
-    try { localStorage.setItem('wc-cam', JSON.stringify({ mode: m, label })); } catch {}
-    await goLive({ cam: { mode: m, dev: o.value, label } }).catch(() => {});
+    const m = body.querySelector('[name=camMode]:checked').value, label = o.textContent, bar = m === 'bg' && body.querySelector('[name=camBar]:checked')?.value === '1';
+    try { localStorage.setItem('wc-cam', JSON.stringify({ mode: m, label, bar })); } catch {}
+    await goLive({ cam: { mode: m, dev: o.value, label, bar } }).catch(() => {});
     closeDlg(); toast(m === 'bg' ? '예배당 화면에 OBS 화면을 배경으로 깔았습니다' : '예배당 화면에 OBS 화면을 띄웠습니다 — 다시 눌러 끄기');
   };
   fill();

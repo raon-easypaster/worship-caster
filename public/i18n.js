@@ -72,6 +72,7 @@
     '＋ 올리기': '＋ Upload', '배경 크기 맞춤 (파일마다 기억)': 'Background fit (remembered per file)', '맞춤: 자동': 'Fit: Auto', '꽉 채우기': 'Fill',
     '전체 보이기': 'Fit whole', '작게 (로고)': 'Small (logo)', '🎥 방송에도': '🎥 Also on stream', '미디어 배경을 방송(OBS)에도 똑같이 내보내기': 'Send the media background to the stream (OBS) too',
     '📹 OBS 화면': '📹 OBS screen', '📹 OBS 화면: 배경': '📹 OBS screen: background', '📹 OBS 화면: 화면 가득': '📹 OBS screen: full', 'OBS 화면(가상 카메라)을 예배당 화면에 띄웁니다 — 화면 가득 또는 배경으로': 'Shows the OBS screen (virtual camera) on the sanctuary screen — full screen or as background',
+    "📹 OBS 화면: 배경 + 아래 자막": "📹 OBS screen: background + bottom captions", "배경 위 글자 모양": "Text over the background", "큰 글자": "Large text", "— 예배당 화면 모양 그대로": "— the usual sanctuary screen look", "방송 자막처럼 아래 바": "Bottom bar like the stream captions", "— 🎥 OBS 자막과 같은 모양 (그림·악보·PPT는 그대로 화면에)": "— same look as the 🎥 OBS captions (images, sheet music and PPT stay full screen)",
     '📹 OBS 화면을 예배당 화면에': '📹 OBS screen on the sanctuary screen', '받을 화면': 'Source', '배경으로': 'As background', '— 슬라이드 대신 OBS 화면만 (다시 끄면 슬라이드로)': '— only the OBS screen instead of slides (turn off to return to slides)', '— OBS 화면을 깔고 그 위에 가사·글자': '— OBS screen underneath, lyrics/text on top',
     '다시 찾기': 'Search again', '카메라가 없습니다': 'No camera', '받을 화면을 고르세요.': 'Choose a source.', 'OBS 화면을 껐습니다': 'OBS screen turned off',
     '예배당 화면에 OBS 화면을 배경으로 깔았습니다': 'OBS screen set as background on the sanctuary screen', '예배당 화면에 OBS 화면을 띄웠습니다 — 다시 눌러 끄기': 'OBS screen shown on the sanctuary screen — press again to turn off',
