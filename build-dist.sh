@@ -118,7 +118,19 @@ printf '%s\r\n' '@echo off' \
   'if not exist "%WC_DATA_DIR%" mkdir "%WC_DATA_DIR%"' \
   'cd /d "%~dp0app"' \
   'start "WorshipCaster (close this window to quit)" /min "%~dp0node\node.exe" server.js' \
+  'rem Start menu / desktop icon (shortcut) - never blocks starting' \
+  'if exist "%~dp0icon\make-shortcuts.ps1" "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0icon\make-shortcuts.ps1" >nul 2>&1' \
   > "$WIN/라온예배송출 실행.cmd"
+# 프로그램 아이콘: 바탕화면·시작 메뉴 바로가기(.lnk)에 붙임 (서명 없는 exe 대신 — 스마트 앱 컨트롤에 막히지 않게)
+mkdir -p "$WIN/icon"
+cp assets/icon.ico "$WIN/icon/worship-caster.ico"
+cp assets/windows-shortcuts.ps1 "$WIN/icon/make-shortcuts.ps1"
+printf '%s\r\n' '@echo off' \
+  'rem Worship Caster - make the desktop icon again (made by Easy Pastor Lee Kwangbok)' \
+  '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0icon\make-shortcuts.ps1" -Desktop' \
+  'if errorlevel 1 (echo Could not make the icon. See the manual, chapter 11.) else (echo Done. The Worship Caster icon is on your desktop and in the Start menu.)' \
+  'timeout /t 5 >nul' \
+  > "$WIN/바탕화면 아이콘 만들기.cmd"
 python3 - "$WIN/사용법.txt" "$ABOUT_KO" <<'PY'
 import sys
 path, about = sys.argv[1], sys.argv[2]
@@ -127,7 +139,8 @@ text = f"""{about}
 0. (윈도우 11) "스마트 앱 컨트롤이 … 차단했습니다" 창이 뜨면: 풀어 둔 폴더를 지우고,
    받은 zip 파일을 오른쪽 클릭 → 속성 → 아래쪽 [차단 해제] 체크 → 확인 → 다시 압축 풀기.
 1. 압축을 푼 '라온예배송출' 폴더를 원하는 곳(예: 문서)에 두세요.
-2. '라온예배송출 실행.cmd' 를 더블클릭하세요.
+2. '라온예배송출 실행.cmd' 를 더블클릭하세요. (처음 켜면 바탕화면과 시작 메뉴에 라온예배송출 아이콘이 생깁니다.
+   다음부터는 그 아이콘으로 켜면 됩니다. 아이콘을 지웠거나 폴더를 옮겼으면 '바탕화면 아이콘 만들기.cmd' 를 더블클릭)
    - "Windows의 PC 보호" 창이 뜨면 [추가 정보] → [실행]을 누르세요. (무료 프로그램이라 나오는 안내입니다)
    - 방화벽 질문이 나오면 [액세스 허용]을 누르세요. (OBS 자막·웹 편집기에 필요)
 3. 엣지 창으로 운영 화면이 열립니다.
