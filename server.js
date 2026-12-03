@@ -55,7 +55,7 @@ if ((db.settings.samplesAdded || 0) < SAMPLES_VER) {
 // ── 자료 정리 규칙 ─────────────────────────────────
 // 자료실에는 찬양(가사·악보)만 남김. 말씀·광고·문구·PPT·HTML 은 예배 순서에 딸린 자료라
 // 어느 예배 순서에도 없으면 지움
-const ITEM_TYPES = ['song', 'score', 'bible', 'notice', 'text', 'ppt', 'html', 'video'];
+const ITEM_TYPES = ['song', 'score', 'bible', 'notice', 'text', 'ppt', 'html', 'video', 'audio'];
 const SLIDES_DIR = path.join(store.DATA_DIR, 'slides');   // 가져온 HTML 파일(여러 장짜리 발표 자료)
 fs.mkdirSync(SLIDES_DIR, { recursive: true });
 const KEEP_TYPES = new Set(['song', 'score']);
@@ -155,6 +155,8 @@ function itemFields(b, it = {}) {
     kept: b.kept !== undefined ? !!b.kept : !!it.kept,
     // 🎬 영상 자료 (예배 순서에 넣는 유튜브·내 영상): 누르면 정해 둔 크기·자리로 멈춘 채 띄움
     ...((b.type ?? it.type) === 'video' ? { video: videoFields(b.video !== undefined ? b.video : it.video) } : {}),
+    // 🎵 반주 자료 (대표기도·축도 뒤·통성기도): 누르면 화면은 그대로 두고 소리만
+    ...((b.type ?? it.type) === 'audio' ? { audio: audioFields(b.audio !== undefined ? b.audio : it.audio) } : {}),
   };
 }
 // 영상 크기·자리: full 화면 가득 · tr/tl/br/bl 구석에 작게(20~60%) · free 끌어서 정한 자리(크기 10~100%, px·py 왼쪽 위 모서리 %)
@@ -173,6 +175,15 @@ function videoFields(v) {
     tv: v.tv !== false, obs: !!v.obs, stage: v.stage !== false,
   };
 }
+// 🎵 반주: 미디어에 올린 소리 파일 · 반복 · 소리 크기(10~100) · 나오는 곳(예배당·방송·둘 다)
+const AUDIO_FILE_RE = /^\/media\/[^/\\"'<>()\s]+\.(mp3|m4a|wav|aac)$/i;
+const BGM_SOUNDS = ['tv', 'obs', 'both'];
+const volOf = v => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(100, Math.max(10, Math.round(+v))) : 80;
+function audioFields(a) {
+  a = a && typeof a === 'object' ? a : {};
+  const src = String(a.src || '').trim().slice(0, 500);
+  return { src: AUDIO_FILE_RE.test(src) ? src : '', loop: a.loop !== false, vol: volOf(a.vol), sound: BGM_SOUNDS.includes(a.sound) ? a.sound : 'tv' };
+}
 function addItem(b) {
   const it = { id: store.uid(), ...itemFields(b), updatedAt: Date.now() };
   it.slides.forEach(s => (s.id ||= store.uid()));
@@ -187,7 +198,7 @@ function addItem(b) {
 // mediaBg: 미디어 칸에서 고른 배경(사진·영상) — 슬라이드가 바뀌어도 예배당 화면 뒤에 계속 나옴
 // mediaObs: 미디어 배경을 방송(OBS)에도 / mediaFit: auto · cover · contain · small
 const live = { itemId: null, index: 0, black: false, clear: false, logo: false, overlayOff: false, pip: true, camOnly: false, tvNoImg: false, mediaBg: null, mediaObs: false, mediaFit: 'auto', obsMain: false, cam: null,
-  msg: '', timer: null, prop: null, auto: null, yt: null, rev: 0 };
+  msg: '', timer: null, prop: null, auto: null, yt: null, bgm: null, rev: 0 };
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
 
@@ -226,7 +237,7 @@ function neighborItem(id, dir) {
   if (!svc) return null;
   for (let k = svc.itemIds.indexOf(id) + dir; k >= 0 && k < svc.itemIds.length; k += dir) {
     const it = db.items.find(i => i.id === svc.itemIds[k]);
-    if (it && store.seq(it).length) return it;
+    if (it && it.type !== 'audio' && store.seq(it).length) return it;   // 🎵 반주는 넘기기에서 건너뜀 (눌러야 나옴)
   }
   return null;
 }
@@ -983,6 +994,7 @@ function removeMedia(name) {
   if (live.mediaBg === '/media/' + base) { live.mediaBg = null; pushLive(); }
   if (live.mediaTop === '/media/' + base) { live.mediaTop = null; pushLive(); }
   if (live.yt?.file && path.basename(decodeURIComponent(live.yt.file)) === base) { live.yt = null; pushLive(); }   // 틀던 내 영상을 지움
+  if (live.bgm?.file && path.basename(decodeURIComponent(live.bgm.file)) === base) { bgmCommand(null); pushLive(); }   // 틀던 반주를 지움
   fs.rmSync(path.join(MEDIA_DIR, base), { force: true });
   return true;
 }
@@ -1472,6 +1484,44 @@ function ytCommand(c) {
   if (c.py !== undefined) y.py = posOf(c.py);
 }
 
+// ── 🎵 반주 음악: 화면은 그대로 두고 소리만 (다음 자료로 넘겨도 계속) ──
+// live.bgm = { item, file, title, pos(초), at, playing, dur, loop, vol, sound: tv|obs|both, fade: 천천히 줄이기 시작한 시각 | null }
+const BGM_FADE_MS = 3000;
+let bgmFadeTimer = null;
+const bgmPos = g => Math.max(0, g.pos + (g.playing ? (Date.now() - g.at) / 1000 : 0));
+function bgmCommand(c) {
+  if (c === null || c === false) { clearTimeout(bgmFadeTimer); live.bgm = null; return; }
+  if (typeof c !== 'object') return;
+  if (c.item !== undefined) {
+    const it = db.items.find(i => i.id === c.item && i.type === 'audio');
+    const a = it && audioFields(it.audio), m = a?.src.match(/^\/media\/(.+)$/);
+    if (!m || !fs.existsSync(path.join(MEDIA_DIR, path.basename(decodeURIComponent(m[1]))))) return;
+    clearTimeout(bgmFadeTimer);
+    live.bgm = { item: it.id, file: a.src, title: String(it.title || '반주').slice(0, 120), start: Date.now(), pos: 0, at: Date.now(), playing: true, dur: 0,
+      loop: a.loop, vol: a.vol, sound: a.sound, fade: null };
+    return;
+  }
+  const g = live.bgm;
+  if (!g) return;
+  if (c.fade) {   // ⏹ 천천히 멈추기: 3초 동안 소리를 줄인 뒤 끔
+    if (!g.playing) { bgmCommand(null); return; }
+    if (g.fade) return;
+    g.fade = Date.now();
+    clearTimeout(bgmFadeTimer);
+    bgmFadeTimer = setTimeout(() => { if (live.bgm === g) { live.bgm = null; pushLive(); } }, BGM_FADE_MS);
+    return;
+  }
+  if (c.playing !== undefined) {
+    const now = bgmPos(g);
+    if (g.fade) { clearTimeout(bgmFadeTimer); g.fade = null; }   // 줄이는 중에 ▶ 누르면 다시 제 소리로
+    if (!c.playing && g.playing) g.pos = now;
+    g.at = Date.now(); g.playing = !!c.playing;
+  }
+  if (c.loop !== undefined) g.loop = !!c.loop;
+  if (c.vol !== undefined) g.vol = volOf(c.vol);
+  if (BGM_SOUNDS.includes(c.sound)) g.sound = c.sound;
+}
+
 // 🎬 영상 자료가 나가면 정해 둔 크기·자리·소리로 멈춘 채 띄움 (▶ 재생은 따로) · 다른 자료로 넘어가면 그 영상은 내림
 function videoItemSync() {
   const it = db.items.find(i => i.id === live.itemId);
@@ -1485,6 +1535,8 @@ function videoItemSync() {
 }
 app.post('/api/live', needControl, (req, res) => {
   const b = req.body || {};
+  // 🎵 반주 자료를 누르면: 화면(지금 자료·슬라이드)은 그대로 두고 반주만 틂
+  if (b.itemId !== undefined && db.items.some(i => i.id === b.itemId && i.type === 'audio')) { bgmCommand({ item: b.itemId }); delete b.itemId; delete b.index; }
   if (b.itemId !== undefined) {
     if (b.itemId !== live.itemId && b.auto === undefined) setAuto(null);   // 다른 자료로 가면 자동 넘김은 멈춤
     live.itemId = b.itemId; live.index = 0; live.clear = false; live.black = false; live.logo = false;
@@ -1538,6 +1590,8 @@ app.post('/api/live', needControl, (req, res) => {
   if (b.auto !== undefined) setAuto(b.auto);
   if (b.itemId !== undefined || b.index !== undefined || b.step) videoItemSync();
   if (b.yt !== undefined) ytCommand(b.yt);
+  if (b.bgm !== undefined) bgmCommand(b.bgm);
+  if (b.reset && live.bgm) bgmCommand({ fade: true });   // 모두 끄기: 반주도 천천히 줄여 끔
   if (b.reset) { Object.assign(live, { black: false, clear: true, logo: false, mediaBg: null, mediaTop: null, prop: null, yt: null, cam: null }); setAuto(null); }
   pushLive(); res.json(snapshot());
 });
@@ -1582,6 +1636,9 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'ytError' && live.yt && m.id === live.yt.id && !live.yt.error) {
       Object.assign(live.yt, { error: String(m.code || '?').replace(/[^\w]/g, '').slice(0, 12) || '?', playing: false, pos: ytPos(live.yt), at: Date.now() }); pushLive(); return;
     }
+    // 🎵 반주: 화면이 알려 주는 길이·끝남 (반복이 아니면 끝나면 내림)
+    if (m.type === 'bgmInfo' && live.bgm && m.file === live.bgm.file && +m.dur > 0 && !live.bgm.dur) { live.bgm.dur = Math.round(+m.dur); pushLive(); return; }
+    if (m.type === 'bgmEnded' && live.bgm && m.file === live.bgm.file && !live.bgm.loop) { bgmCommand(null); pushLive(); return; }
     if (m.type === 'ytEnded' && live.yt && m.id === live.yt.id && live.yt.playing) {
       Object.assign(live.yt, { playing: false, ended: true, pos: live.yt.dur || ytPos(live.yt), at: Date.now() }); pushLive(); return;
     }

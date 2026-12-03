@@ -376,3 +376,11 @@ table.conti input { width: 100%; padding: 4px 6px; }
 .vplace-pv .vp-vid i { position: absolute; z-index: 1; width: 14px; height: 14px; background: #fff; border: 2px solid #2f6df6; border-radius: 3px; box-sizing: border-box; }
 .vplace-pv .vp-vid i[data-h=nw] { left: -7px; top: -7px; cursor: nwse-resize; } .vplace-pv .vp-vid i[data-h=se] { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .vplace-pv .vp-vid i[data-h=ne] { right: -7px; top: -7px; cursor: nesw-resize; } .vplace-pv .vp-vid i[data-h=sw] { left: -7px; bottom: -7px; cursor: nesw-resize; }
+/* 🎵 반주 자료 칸 · 반주 조작판 */
+.slide.aslide .wc-screen { background: linear-gradient(135deg, #1d2a44, #2c1d44); }
+.slide .athumb { position: absolute; inset: 0 0 30% 0; display: flex; align-items: center; justify-content: center; font-size: 34px; opacity: .35; }
+.slide .vplay.aplay { top: 30%; }
+.slide .vplay.afade { top: 56%; background: #444; font-size: 12px; padding: 4px 12px; }
+.slide .vplay.afade.hidden { display: none; }
+#serviceList li.bgm .t::after { content: ' 🎵'; }
+.bgmbar { border: 1px solid var(--live); border-radius: 8px; padding: 6px 8px; margin: 0 0 6px; background: color-mix(in srgb, var(--live) 10%, transparent); }

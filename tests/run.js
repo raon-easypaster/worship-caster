@@ -2891,6 +2891,99 @@ async function main() {
     await api('DELETE', '/api/items/' + v.id); await api('DELETE', '/api/items/' + txt.id);
     noErr();
   });
+  await check('🎵 반주 음악: ＋ 반주 창에서 소리 파일 저장 · 칸을 누르면 화면은 그대로 소리만 · 다음 순서로 넘겨도 계속 · 넘기기에서 건너뜀 · 잠깐 멈춤·계속 · 천천히 멈추기(3초) · 모두 끄기 · 예배당 창에서 실제 재생 · 방송 창은 고른 때만 · 리모컨', async () => {
+    // 2초짜리 시험용 소리(wav)를 만들어 올림
+    const sr = 8000, n = sr * 2, wav = Buffer.alloc(44 + n * 2);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(sr, 24); wav.writeUInt32LE(sr * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(Math.sin(i / sr * 2 * Math.PI * 440) * 8000), 44 + i * 2);
+    const fd = new FormData(); fd.append('files', new Blob([wav]), '기도반주.wav');
+    const au = (await api('POST', '/api/media', fd)).find(x => /\.wav$/i.test(x.url));
+    ok(au, '소리 파일을 올리지 못함');
+    // 이상한 값은 막음
+    const bad = await api('POST', '/api/items', { type: 'audio', title: '나쁜 반주', slides: [{ text: '' }], audio: { src: '/media/../db.json', vol: 999, sound: 'zz' } });
+    ok(bad.audio?.src === '' && bad.audio.vol === 100 && bad.audio.sound === 'tv' && bad.audio.loop === true, '이상한 반주 값을 받아들임: ' + JSON.stringify(bad.audio));
+    await api('DELETE', '/api/items/' + bad.id);
+    const t1 = await api('POST', '/api/items', { type: 'text', title: '대표기도', slides: [{ text: '대표기도 김집사' }], place: true });
+    const t2 = await api('POST', '/api/items', { type: 'text', title: '성경 봉독', slides: [{ text: '본문' }], place: true, after: t1.id });
+    // 운영 화면 ＋ 반주 창: 파일 고르기·반복 끄기·크기 → 고른 자료 다음에
+    await openControl(); c.errors.splice(0);
+    ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(t2.id)})`), '조종 화면에 새 자료가 안 들어옴');
+    await c.eval(`(select(${JSON.stringify(t1.id)}), document.querySelector('#newAudio').click(), 1)`);
+    ok(await seen(`!!document.querySelector('#aSave') && [...document.querySelectorAll('#aFile option')].some(o => o.value === ${JSON.stringify(au.url)})`), '반주 창·소리 파일 목록이 안 나옴');
+    await c.eval(`(() => { const q = s => document.querySelector(s); q('#aTitle').value = '기도 반주'; q('#aFile').value = ${JSON.stringify(au.url)}; q('#aFile').dispatchEvent(new Event('change'));
+      q('#aLoop').checked = false; q('#aVol').value = '60'; q('#aSave').click(); return 1; })()`);
+    await sleep(1000);
+    let st = await api('GET', '/api/state');
+    const a = st.items.find(i => i.title === '기도 반주');
+    ok(a && a.type === 'audio' && a.audio.src === au.url && a.audio.loop === false && a.audio.vol === 60 && a.audio.sound === 'tv', '반주 자료가 이상하게 저장됨: ' + JSON.stringify(a));
+    let svc = st.services.find(x => x.id === st.currentServiceId).itemIds;
+    ok(svc.indexOf(a.id) === svc.indexOf(t1.id) + 1, '고른 자료 다음에 안 들어감');
+    // 대표기도 슬라이드를 띄운 채 반주 칸을 누르면: 화면(지금 자료)은 그대로, 반주만
+    await api('POST', '/api/live', { itemId: t1.id, index: 0 });
+    ok(await seen(`!!document.querySelector('#slides .slide.aslide .aplay')`), '반주 칸·▶ 틀기 단추가 없음');
+    await c.eval(`(document.querySelector('#slides .slide.aslide').click(), 1)`); await sleep(800);
+    let L = (await api('GET', '/api/state')).live.live;
+    ok(L.itemId === t1.id && L.index === 0 && L.bgm?.item === a.id && L.bgm.file === au.url && L.bgm.playing && L.bgm.vol === 60 && !L.bgm.loop, '반주 칸을 누르면 화면이 바뀌거나 반주가 안 나옴: ' + JSON.stringify({ itemId: L.itemId, bgm: L.bgm }));
+    ok(await seen(`!document.querySelector('#bgmBar').classList.contains('hidden') && document.querySelector('#bgmTitle').textContent.includes('기도 반주') && document.querySelector('#slides .aplay').textContent.includes('멈춤')`), '운영 화면 반주 조작판이 안 나옴: ' + await c.eval(`JSON.stringify({ bar: document.querySelector('#bgmBar').className, t: document.querySelector('#bgmTitle').textContent, p: [...document.querySelectorAll('#slides .aplay')].map(b => b.textContent), g: snap.live.bgm })`));
+    // 다음 순서로 넘겨도 반주는 계속 · 이어 넘기기에서 반주 자료는 건너뜀
+    await api('PUT', '/api/settings', { continuous: true });
+    await api('POST', '/api/live', { step: 1 });
+    L = (await api('GET', '/api/state')).live.live;
+    ok(L.itemId === t2.id && L.bgm?.item === a.id && L.bgm.playing, '다음으로 넘기니 반주가 끊기거나 반주 자료로 감: ' + JSON.stringify({ itemId: L.itemId, bgm: !!L.bgm }));
+    await api('PUT', '/api/settings', { continuous: false });
+    // 잠깐 멈춤·계속 · 크기·반복 바꾸기 (이상한 크기는 막음)
+    await sleep(600);
+    let g = (await api('POST', '/api/live', { bgm: { playing: false } })).live.bgm;
+    ok(!g.playing && g.pos > 0.3, '잠깐 멈춤이 안 됨: ' + JSON.stringify(g));
+    g = (await api('POST', '/api/live', { bgm: { playing: true, vol: 5, loop: true } })).live.bgm;
+    ok(g.playing && g.vol === 10 && g.loop, '계속·크기·반복이 안 됨: ' + JSON.stringify(g));
+    // 예배당 화면 창에서 실제로 소리가 남 (방송 창은 '예배당'으로 골랐으니 안 남)
+    await c.go(BASE + '/output', 1500);
+    const tv = () => c.eval(`(() => bgmEl ? JSON.stringify({ src: bgmEl.src, t: bgmEl.currentTime, paused: bgmEl.paused, vol: bgmEl.volume, loop: bgmEl.loop }) : 'null')()`);
+    let r = null; for (let i = 0; i < 25; i++) { r = JSON.parse(await tv()); if (r && !r.paused && r.t > 0.2) break; await sleep(200); }
+    ok(r && decodeURIComponent(r.src).endsWith(decodeURIComponent(au.url)) && !r.paused && r.t > 0.2 && Math.abs(r.vol - 0.1) < 0.02 && r.loop, '예배당 화면에서 반주가 안 나옴: ' + JSON.stringify(r));
+    ok(!(await c.eval(`!!document.querySelector('#screen audio, #screen video')`)), '반주 때문에 화면에 무엇이 그려짐');
+    await api('POST', '/api/live', { bgm: { vol: 100 } });
+    // 천천히 멈추기: 소리를 줄이다가 3초 뒤 꺼짐
+    g = (await api('POST', '/api/live', { bgm: { fade: true } })).live.bgm;
+    ok(g?.fade > 0 && g.playing, '천천히 멈추기가 시작 안 됨: ' + JSON.stringify(g));
+    await sleep(1500);
+    r = JSON.parse(await tv());
+    ok(r && r.vol > 0.2 && r.vol < 0.8, '천천히 줄지 않음: ' + JSON.stringify(r));
+    await sleep(2000);
+    ok((await api('GET', '/api/state')).live.live.bgm === null, '3초 뒤에도 반주가 남음');
+    ok(await until(async () => (await tv()) === 'null', 3000), '예배당 화면에서 반주가 안 멈춤');
+    // 반복 아닌 반주가 끝나면 내려감 · 모두 끄기도 천천히
+    await api('POST', '/api/live', { itemId: a.id });
+    ok(await until(async () => (await api('GET', '/api/state')).live.live.bgm === null, 6000), '한 번만 틀기인데 끝나도 반주가 남음');
+    await api('POST', '/api/live', { itemId: a.id });
+    g = (await api('POST', '/api/live', { reset: true })).live.bgm;
+    ok(g?.fade > 0, '모두 끄기에 반주가 천천히 안 꺼짐: ' + JSON.stringify(g));
+    await sleep(3400);
+    // 방송 창: '둘 다'일 때만
+    await api('PUT', '/api/items/' + a.id, { audio: { ...a.audio, loop: true, sound: 'both' } });
+    await api('POST', '/api/live', { itemId: a.id });
+    await c.go(BASE + '/overlay', 1500);
+    ok(await until(async () => (await tv()) !== 'null', 3000), '둘 다인데 방송 창에서 반주가 안 나옴');
+    await api('POST', '/api/live', { bgm: { sound: 'tv' } });
+    ok(await until(async () => (await tv()) === 'null', 3000), '예배당만인데 방송 창에서 반주가 나옴');
+    // 리모컨: 반주가 나오면 멈춤·천천히 멈추기 · 순서 목록에 🎵
+    await c.go(BASE + '/remote', 1500);
+    ok(await seen(`!!document.querySelector('[data-g=play]') && !!document.querySelector('[data-g=fade]')`), '리모컨에 반주 단추가 없음');
+    await c.eval(`(document.querySelector('[data-g=play]').click(), 1)`); await sleep(700);
+    ok((await api('GET', '/api/state')).live.live.bgm?.playing === false, '리모컨 잠깐 멈춤이 안 됨');
+    // 리모컨 [배경] 칸에 소리 파일은 안 나옴 (누르면 배경이 꺼지던 문제)
+    await c.eval(`(document.querySelector('[data-tab=media]').click(), 1)`);
+    ok(await seen(`document.querySelectorAll('[data-bg]').length > 0`), '리모컨 배경 목록이 안 나옴');
+    ok(!(await c.eval(`[...document.querySelectorAll('[data-bg]')].some(b => /\\.wav$/i.test(b.dataset.bg))`)), '리모컨 배경 목록에 소리 파일이 나옴');
+    // 소리 파일을 지우면 반주도 꺼짐
+    await api('POST', '/api/media/delete', { names: [au.name] });
+    ok((await api('GET', '/api/state')).live.live.bgm === null, '파일을 지웠는데 반주가 남음');
+    await api('POST', '/api/live', { reset: true });
+    for (const it of [a, t1, t2]) await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });
     await api('POST', '/api/live', { itemId: it.id, index: 0 });

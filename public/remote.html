@@ -91,7 +91,7 @@ let S = null, snap = null, tab = 'slides', media = null;
 // 움직이는 배경 (render.js 의 MOTIONS 와 같은 이름 — '내 동영상'은 운영 화면에서만)
 const MOTIONS = [['galaxy', '은하수'], ['water', '물결'], ['rays', '빛줄기'], ['bokeh', '빛망울'], ['aurora', '오로라'], ['dawn', '새벽 하늘'], ['embers', '촛불빛']];   // media: 배경 칸에 보일 미디어 파일 목록 (배경 칸을 열 때 불러옴)
 const isVid = u => /\.(mp4|mov|m4v|webm)$/i.test(u);
-const loadMedia = () => api('GET', '/api/media').then(j => { media = j; draw(); }).catch(() => { media = []; draw(); });
+const loadMedia = () => api('GET', '/api/media').then(j => { media = j.filter(f => !/\.(mp3|m4a|wav|aac)$/i.test(f.url)); draw(); })   // 🎵 소리 파일은 배경이 아님.catch(() => { media = []; draw(); });
 
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -138,6 +138,7 @@ function draw() {
     <div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
       <div class="now">${esc(txt(snap.slide))}</div><div class="next">다음: ${esc(txt(snap.next) || '— 끝 —')}</div></div>
     <div class="big"><button data-a="prev">◀ 이전</button><button class="nx" data-a="next">다음 ▶</button></div>
+    ${L.bgm ? `<div class="ytbar bgmbar"><span class="yt-t">🎵 ${esc(L.bgm.title || '반주')}${L.bgm.fade ? ' — 줄이는 중…' : ''}</span><button data-g="play" class="${L.bgm.playing && !L.bgm.fade ? 'on' : 'go'}">${L.bgm.playing && !L.bgm.fade ? '⏸ 잠깐 멈춤' : '▶ 계속'}</button><button data-g="fade">⏹ 천천히 멈추기</button></div>` : ''}
     ${L.yt ? `<div class="ytbar"><span class="yt-t">🎬 ${esc(L.yt.title || '영상')}</span><button data-y="play" class="${L.yt.playing ? 'on' : 'go'}">${L.yt.playing ? '⏸ 일시정지' : '▶ 재생'}</button><button data-y="stop">⏹ 영상 끄기</button></div>` : ''}
     ${(() => { const ms = []; slides.forEach((s, i) => { if (s.label) ms.push([String(s.label), i]); }); if (!ms.length) return '';
       let cur = -1; ms.forEach(([, st], k) => { if (st <= L.index) cur = k; });
@@ -159,13 +160,15 @@ function draw() {
       ? `<video disablepictureinpicture class="th" src="${esc(f.url)}#t=0.5" muted playsinline preload="metadata"></video>` : `<img class="th" src="${esc(f.url)}" loading="lazy" alt="">`}<span class="nm">${esc(decodeURIComponent(f.name))}</span></button>`).join('') || '<p class="msg">미디어 파일이 없습니다. 운영 노트북의 🖼 미디어에서 올리세요</p>'}</div></div>` : `
     <div class="list ${tab === 'slides' ? 'slides' : 'items'}">${tab === 'slides'
       ? slides.map((s, i) => { const ls = txt(s).split('\n'); return `<button data-i="${i}" class="${i === L.index ? 'live' : ''}"><span class="t1"><small>${i + 1}${s.label ? ' ' + esc(s.label) : ''}</small>${esc(ls[0])}</span><span class="t2">${esc(ls.slice(1).join(' '))}</span></button>`; }).join('') || '<p class="msg">예배 순서에서 자료를 고르세요</p>'
-      : items.map(x => `<button data-item="${x.id}" class="${x.id === L.itemId ? 'live' : ''}">${esc(x.title)}</button>`).join('') || '<p class="msg">예배 순서가 비어 있습니다</p>'}</div></div>`}`;
+      : items.map(x => `<button data-item="${x.id}" class="${x.id === L.itemId || x.id === L.bgm?.item ? 'live' : ''}">${x.type === 'audio' ? '🎵 ' : ''}${esc(x.title)}</button>`).join('') || '<p class="msg">예배 순서가 비어 있습니다</p>'}</div></div>`}`;
   $('#app').querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
     const a = b.dataset.a;
     if (a === 'prev') go({ step: -1 }); if (a === 'next') go({ step: 1 });
     if (a === 'reset') go({ reset: true }); if (a === 'reload') start();
   });
   // 🎬 영상: 멈춘 채로 띄워지므로 ▶ 재생 · 일시정지 · 끄기 (운영 화면의 ▶ 영상 조작판과 같음)
+  // 🎵 반주: 화면은 그대로, 소리만 · 천천히 멈추기(3초)
+  $('#app').querySelectorAll('[data-g]').forEach(b => b.onclick = () => go({ bgm: b.dataset.g === 'fade' ? { fade: true } : { playing: !L.bgm?.playing || !!L.bgm?.fade } }));
   $('#app').querySelectorAll('[data-y]').forEach(b => b.onclick = () => go({ yt: b.dataset.y === 'stop' ? null : { playing: !L.yt?.playing } }));
   $('#app').querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
     const k = b.dataset.t;
@@ -179,7 +182,7 @@ function draw() {
   $('#app').querySelectorAll('[data-mo]').forEach(b => b.onclick = () => api('PUT', '/api/style', { main: b.dataset.mo === 'off' ? { motionOn: false } : { motion: b.dataset.mo, motionOn: true } }).catch(e => alert(e.message || '바꾸지 못했습니다')));
   $('#app').querySelectorAll('[data-i]').forEach(b => b.onclick = () => go({ itemId: L.itemId, index: +b.dataset.i }));
   $('#app').querySelectorAll('[data-sec]').forEach(b => b.onclick = () => go({ itemId: L.itemId, index: +b.dataset.sec }));
-  $('#app').querySelectorAll('[data-item]').forEach(b => b.onclick = () => { tab = 'slides'; go({ itemId: b.dataset.item }); });
+  $('#app').querySelectorAll('[data-item]').forEach(b => b.onclick = () => { if (S.items.find(i => i.id === b.dataset.item)?.type !== 'audio') tab = 'slides'; go({ itemId: b.dataset.item }); });   // 🎵 반주는 소리만 (목록 그대로)
   $('.list .live')?.scrollIntoView({ block: 'nearest' });
 }
 

@@ -65,7 +65,7 @@
     };
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
-      if (m.type === 'live') { m._off = m.now - Date.now(); snap = m; WC.render(screen, snap, mode, { audio: location.pathname === '/output' }); syncScene(); checkSound(); }
+      if (m.type === 'live') { m._off = m.now - Date.now(); snap = m; WC.render(screen, snap, mode, { audio: location.pathname === '/output' }); syncScene(); checkSound(); bgmSync(); }
       // 라온예배송출을 끄면 예배당 화면·프롬프터 창도 닫힘 (OBS 자막은 OBS 안이라 화면만 비움)
       if (m.type === 'lang' && m.lang !== I18N.lang) return location.reload();
       if (m.type === 'reload' && (!m.mode || m.mode === mode)) return location.reload();   // 🔄 OBS 자막 새로고침
@@ -112,6 +112,46 @@
   connect();
   if (mode === 'stage') setInterval(() => snap && WC.render(screen, snap, mode, { fade: false }), 15000);
   setInterval(() => WC.tick(screen, snap, mode), 1000);   // 타이머 숫자
+  // ── 🎵 반주 음악: 화면과 따로 소리만 ──
+  // 예배당 화면 창(/output)은 '예배당'·'둘 다', OBS 자막 화면은 '방송'·'둘 다' 일 때 틂. 천천히 멈추기는 3초 동안 소리를 줄임
+  let bgmEl = null;
+  const BGM_FADE_MS = 3000;
+  const bgmHere = g => !!g && (mode === 'main' ? location.pathname === '/output' && (g.sound === 'tv' || g.sound === 'both')
+    : mode === 'overlay' ? (g.sound === 'obs' || g.sound === 'both') : false);
+  function bgmSync() {
+    const g = snap?.live?.bgm, now = Date.now() + (snap?._off || 0);
+    if (!bgmHere(g)) { if (bgmEl) { bgmEl.pause(); bgmEl.removeAttribute('src'); bgmEl.load(); bgmEl = null; } return; }
+    const key = g.file + '|' + g.start;   // 같은 반주를 다시 누르면 처음부터 (start 가 바뀜)
+    if (!bgmEl || bgmEl._key !== key) {
+      if (bgmEl) { bgmEl.pause(); bgmEl.removeAttribute('src'); bgmEl.load(); }
+      const a = bgmEl = new Audio(g.file);
+      a._key = key; a._file = g.file; a.preload = 'auto';
+      a.addEventListener('loadedmetadata', () => { if (Number.isFinite(a.duration) && a.duration > 0) window.WC_report?.({ type: 'bgmInfo', file: a._file, dur: a.duration }); });
+      a.addEventListener('ended', () => window.WC_report?.({ type: 'bgmEnded', file: a._file }));
+    }
+    const a = bgmEl;
+    a.loop = !!g.loop;
+    const k = g.fade ? Math.max(0, 1 - (now - g.fade) / BGM_FADE_MS) : 1;
+    a.volume = Math.max(0, Math.min(1, (g.vol || 80) / 100 * k));
+    const D = g.dur || (Number.isFinite(a.duration) ? a.duration : 0);
+    if (g.playing) {
+      let want = Math.max(0, g.pos + (now - g.at) / 1000);
+      if (g.loop && D > 0) want %= D;
+      const canSeek = a.readyState >= 1 && (!D || want < D - 0.5) && (!g.loop || D > 0);
+      if (canSeek && Math.abs(a.currentTime - want) > 2) a.currentTime = want;
+      // 브라우저가 소리를 막으면(TV 창을 한 번도 안 누름) 운영 화면에 알리고 2초마다 다시 시도
+      if (a.paused && !a.ended && !a._trying && Date.now() - (a._failAt || 0) > 2000) {
+        a._trying = true;
+        Promise.resolve(a.play()).catch(e => { a._failAt = Date.now(); if (e?.name === 'NotAllowedError' && !a._blocked) { a._blocked = true; window.WC_report?.({ type: 'audioBlocked' }); } })
+          .finally(() => { a._trying = false; });
+      }
+    } else {
+      if (!a.paused) a.pause();
+      const at = g.loop && D > 0 ? g.pos % D : g.pos;
+      if (a.readyState >= 1 && Math.abs(a.currentTime - at) > 0.5) a.currentTime = at;
+    }
+  }
+  setInterval(bgmSync, 200);   // 천천히 줄이기를 부드럽게
   // 소리 있는 영상: 브라우저가 소리 재생을 막으면 소리 없이라도 재생하고 운영 화면에 알림
   // (TV 창을 한 번 누르거나 F 키로 전체화면을 하면 그 뒤로는 소리가 남)
   function checkSound() {

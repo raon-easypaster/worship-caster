@@ -62,6 +62,7 @@
         <button class="btn sm" id="newPpt" title="파워포인트·키노트 발표 자료 가져오기 (원본 모양 그대로 그림으로, 또는 글자로)">＋ PPT</button>
         <button class="btn sm" id="newScore">＋ PDF·악보</button>
         <button class="btn sm" id="newVideo" title="설교 영상·광고 영상(유튜브·내 영상)을 예배 순서에 넣기 — 크기·자리를 미리 정해 두고, 누르면 멈춘 채로 나옴">＋ 영상</button>
+        <button class="btn sm" id="newAudio" title="대표기도·축도 뒤·통성기도 때 깔 반주 음악을 예배 순서에 넣기 — 누르면 화면은 그대로 두고 소리만 나옴">＋ 반주</button>
         <button class="btn sm" id="newHtml" title="웹 페이지(HTML)를 화면에 띄우기">＋ HTML</button>
       </div>
       <p class="muted small" style="margin:0">새 자료는 순서에서 고른 자료 다음에 들어갑니다.</p>
@@ -166,6 +167,18 @@
     </section>
     <section class="rp rp-tools" id="tools">
       <div class="pv-label"><span class="rp-tag">🧰 도구</span> <span id="toolsSum" class="muted"></span></div>
+      <div id="bgmBar" class="bgmbar hidden">
+        <div id="bgmTitle" class="small" style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
+        <div class="row wrap" style="margin:4px 0 0;gap:6px">
+          <button class="btn sm" id="bgmPlay">⏸ 잠깐 멈춤</button>
+          <button class="btn sm primary" id="bgmFade" title="3초 동안 소리를 줄인 뒤 멈춥니다">⏹ 천천히 멈추기</button>
+          <label class="small row" style="margin:0;gap:4px" title="끝나면 처음부터 다시"><input type="checkbox" id="bgmLoop"> 🔁 반복</label>
+        </div>
+        <div class="row wrap" style="margin:4px 0 0;gap:6px">
+          <label class="small row" style="margin:0;gap:4px">🔊 <input type="range" id="bgmVol" min="10" max="100" step="5" value="80" style="width:110px"></label>
+          <select id="bgmSound" style="width:auto"><option value="tv">예배당에서</option><option value="obs">방송(OBS)에서</option><option value="both">둘 다</option></select>
+        </div>
+      </div>
       <details id="ytBox"><summary>▶ 영상 (유튜브·내 영상) <span id="ytState" class="muted small"></span></summary>
         <div class="row" style="margin-top:6px"><input id="ytUrl" placeholder="유튜브 주소를 붙여 넣고 Enter"><button class="btn sm primary" id="ytOpen" title="멈춘 채로 띄웁니다. 크기·자리를 맞춘 뒤 ▶ 재생">▶ 띄우기</button></div>
         <div id="ytRecent" class="row wrap" style="margin:0"></div>

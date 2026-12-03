@@ -2,7 +2,7 @@
 const IS_EDITOR = location.pathname.startsWith('/editor');
 const $ = s => document.querySelector(s);
 const esc = WC.esc;
-const TYPE = { song: '찬양', score: '악보·PDF', bible: '말씀', text: '문구', notice: '광고', ppt: 'PPT', html: 'HTML', video: '영상' };
+const TYPE = { song: '찬양', score: '악보·PDF', bible: '말씀', text: '문구', notice: '광고', ppt: 'PPT', html: 'HTML', video: '영상', audio: '반주' };
 const KEEP = new Set(['song', 'score']);   // 자료실에 남는 것: 찬양(가사·악보). 나머지는 예배 순서에서 빼면 지워짐
 let obsInfo = null;     // OBS 브라우저 소스가 알려 준 상태
 
@@ -75,7 +75,7 @@ function renderServices() {
   (svc?.itemIds || []).forEach((id, i) => {
     const it = item(id); if (!it) return;
     const li = document.createElement('li');
-    li.className = (id === selId ? 'sel ' : '') + (snap?.live.itemId === id ? 'live' : '');
+    li.className = (id === selId ? 'sel ' : '') + (snap?.live.itemId === id ? 'live' : '') + (snap?.live.bgm?.item === id ? ' bgm' : '');
     li.innerHTML = `<span class="badge">${TYPE[it.type] || ''}</span><span class="t">${esc(it.title)}</span>${it.noBroadcast ? '<span class="badge tv" title="유튜브 방송에는 나가지 않음">TV만</span>' : ''}
       <span class="acts"><button class="icon" data-a="copy" title="복제 — 똑같은 것을 바로 아래에 하나 더 (⌘C · ⌘V 도 됨)">⧉</button><button class="icon" data-a="up" title="위로">↑</button><button class="icon" data-a="down" title="아래로">↓</button><button class="icon" data-a="rm" title="순서에서 빼기">✕</button></span>`;
     li.onclick = e => {
@@ -226,6 +226,7 @@ function slideCard(it, s, i, tag) {
   WC.thumb(d.querySelector('.wc-screen'), s, S.style, it);
   d.onclick = () => IS_EDITOR ? openItemEditor(it.id, it.slides.indexOf(s)) : goLive({ itemId: it.id, index: i });
   if (it.type === 'video') return videoCard(d, it);
+  if (it.type === 'audio') return audioCard(d, it);
   // 오른쪽 클릭 = 빠른 수정 (오타 등) · 칸 오른쪽 아래 작은 [✎ 빠른 수정] 단추로도 (누르면 송출하지 않고 수정 창만)
   if (!s.elements?.length && !s.html && !s.htmlFile) {
     d.oncontextmenu = e => { e.preventDefault(); quickEdit(it, s); };
@@ -342,10 +343,107 @@ function videoCard(d, it) {
 }
 function markVideoPlay() {
   const y = snap?.live?.yt;
-  document.querySelectorAll('#slides .vplay').forEach(b => {
+  document.querySelectorAll('#slides .vplay:not(.aplay):not(.afade)').forEach(b => {   // 🎵 반주 단추는 markAudioPlay 가
     const on = y?.item === b.dataset.item && y.playing;
     b.textContent = on ? '⏸ 일시정지' : '▶ 재생'; b.classList.toggle('on', !!on);
   });
+}
+// 🎵 반주 자료 칸: 누르면 화면은 그대로 두고 반주만 처음부터 · [▶/⏸] · [⏹ 천천히 멈추기]
+const SOUND_NAME = { tv: '예배당', obs: '방송', both: '예배당·방송' };
+const isAud = u => /\.(mp3|m4a|wav|aac)$/i.test(u || '');
+const fileName = u => { let n = String(u || '').replace(/^\/media\//, ''); try { n = decodeURIComponent(n); } catch {} return n.replace(/_[0-9a-f]{4}(\.\w+)$/i, '$1'); };
+function audioCard(d, it) {
+  const a = it.audio || {};
+  d.classList.add('vslide', 'aslide');
+  d.querySelector('.wc-screen').innerHTML = `<div class="athumb">🎵</div>` +
+    `<div class="vinfo"><b>🎵 ${esc(it.title)}</b><span>${a.src ? esc(fileName(a.src)) + ' · ' + (a.loop !== false ? '🔁 반복' : '한 번') + ' · 🔊 ' + (SOUND_NAME[a.sound] || '예배당') : '⚠ 소리 파일을 고르세요 (✎ 편집)'}</span></div>`;
+  d.title = '누르면 화면은 그대로 두고 반주만 처음부터 틉니다. 다음 순서로 넘겨도 반주는 계속 나옵니다';
+  if (IS_EDITOR) return d;
+  const p = document.createElement('button');
+  p.type = 'button'; p.className = 'vplay aplay'; p.dataset.item = it.id;
+  p.onclick = e => {
+    e.stopPropagation();
+    const g = snap?.live?.bgm;
+    if (g?.item === it.id) return goLive({ bgm: { playing: !g.playing || !!g.fade } }).catch(() => {});
+    goLive({ itemId: it.id }).then(() => { if (snap?.live?.bgm?.item !== it.id) toast('반주를 틀지 못했습니다. ✎ 편집에서 소리 파일을 다시 고르세요'); }).catch(() => {});
+  };
+  const f = document.createElement('button');
+  f.type = 'button'; f.className = 'vplay afade'; f.dataset.item = it.id; f.textContent = '⏹ 천천히 멈추기';
+  f.title = '3초 동안 소리를 줄인 뒤 멈춥니다';
+  f.onclick = e => { e.stopPropagation(); goLive({ bgm: { fade: true } }).catch(() => {}); };
+  d.append(p, f);
+  markAudioPlay();
+  return d;
+}
+function markAudioPlay() {
+  const g = snap?.live?.bgm;
+  document.querySelectorAll('#slides .aplay').forEach(b => {
+    const mine = g?.item === b.dataset.item, on = mine && g.playing && !g.fade;
+    b.textContent = on ? '⏸ 잠깐 멈춤' : mine && g.playing ? '▶ 다시 크게' : mine ? '▶ 계속' : '▶ 틀기';
+    b.classList.toggle('on', !!on);
+    b.nextElementSibling?.classList.toggle('hidden', !mine);
+  });
+}
+// 🎵 반주 자료 만들기·고치기: 소리 파일 · 반복 · 소리 크기 · 나오는 곳
+async function openAudioItem(id) {
+  const src = id ? item(id) : null;
+  const a = { src: '', loop: true, vol: 80, sound: 'tv', ...(src?.audio || {}) };
+  const body = openDlg(`
+    <div class="dlg-head"><h3>${src ? '🎵 반주 고치기' : '＋ 반주 (예배 순서에 넣기)'}</h3><button class="icon" data-x>✕</button></div>
+    <p class="muted small" style="margin-top:0">대표기도·축도 뒤·통성기도·헌금 때 깔 반주를 예배 순서에 넣어 둡니다. 예배 때 이 칸을 누르면 <b>화면은 그대로 두고 소리만</b> 나옵니다. 다음 순서로 넘겨도 반주는 계속 나오고, <b>⏹ 천천히 멈추기</b>를 누르면 3초 동안 소리를 줄이며 멈춥니다.</p>
+    <div class="form">
+      <label>제목</label><input id="aTitle" value="${esc(src?.title || '')}" placeholder="예: 대표기도 반주">
+      <label>소리 파일</label><div class="row" style="margin:0"><select id="aFile" style="flex:1;min-width:0"><option value="">🎵 소리 파일 고르기…</option></select>
+        <label class="btn sm" title="소리 파일 올리기 (mp3·m4a·wav·aac)">＋ 올리기<input type="file" id="aUp" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/aac,.mp3,.m4a,.wav,.aac" hidden></label></div>
+      <label></label><div class="row" style="margin:0"><button class="btn sm" id="aTry" type="button" title="이 컴퓨터에서만 들어 봅니다 (예배당에는 안 나감)">🎧 미리 듣기</button></div>
+      <label>반복</label><label class="small row" style="margin:0;gap:4px"><input type="checkbox" id="aLoop" ${a.loop !== false ? 'checked' : ''}> 🔁 끝나면 처음부터 다시 (통성기도처럼 길어질 때)</label>
+      <label>소리 크기</label><label class="small row" style="margin:0;gap:6px"><input type="range" id="aVol" min="10" max="100" step="5" value="${a.vol}" style="width:160px"> <span id="aVolN">${a.vol}%</span></label>
+      <label>나오는 곳</label><select id="aSound" style="width:auto"><option value="tv">예배당 화면 창에서 (TV·스피커)</option><option value="obs">방송(OBS)에서</option><option value="both">둘 다</option></select>
+    </div>
+    <p class="muted small">교회가 가진 음원을 쓰세요. 유튜브 생중계(방송)에 남의 음원을 내보내면 저작권 알림이 올 수 있어, 처음에는 예배당에서만 나오게 해 두었습니다.</p>
+    <div class="dlg-foot"><button class="btn" data-x>취소</button><button class="btn primary" id="aSave">${src ? '저장' : '예배 순서에 넣기'}</button></div>`);
+  const $b = q => body.querySelector(q);
+  $b('#aSound').value = a.sound;
+  const fileSel = $b('#aFile');
+  const loadFiles = async keep => {
+    const list = (await api('GET', '/api/media').catch(() => [])).filter(f => isAud(f.url));
+    fileSel.innerHTML = `<option value="">🎵 소리 파일 고르기… ${list.length ? `(${list.length}개)` : '(＋ 올리기로 넣기)'}</option>` + list.map(f => `<option value="${esc(f.url)}">${esc(fileName(f.url))}</option>`).join('');
+    if (list.some(f => f.url === keep)) fileSel.value = keep;
+  };
+  let trial = null;
+  const stopTry = () => { if (trial) { trial.pause(); trial = null; $b('#aTry').textContent = '🎧 미리 듣기'; } };
+  $b('#aTry').onclick = () => {
+    if (trial) return stopTry();
+    if (!fileSel.value) return toast('소리 파일을 고르세요');
+    trial = new Audio(fileSel.value); trial.volume = +$b('#aVol').value / 100; trial.play().catch(() => {});
+    $b('#aTry').textContent = '⏹ 그만 듣기';
+  };
+  fileSel.onchange = () => { stopTry(); if (!$b('#aTitle').value.trim() && fileSel.value) $b('#aTitle').placeholder = fileName(fileSel.value).replace(/\.\w+$/, ''); };
+  $b('#aVol').oninput = () => { $b('#aVolN').textContent = $b('#aVol').value + '%'; if (trial) trial.volume = +$b('#aVol').value / 100; };
+  $b('#aUp').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const fd = new FormData(); fd.append('files', f);
+    toast('올리는 중…');
+    const up = await api('POST', '/api/media', fd).catch(() => null); if (!up) return;
+    const u = up.find(x => isAud(x.url));
+    await loadFiles(u?.url);
+    if (u) { toast('올렸습니다'); fileSel.onchange(); } else toast('소리 파일(mp3·m4a·wav·aac)만 올릴 수 있습니다');
+  };
+  await loadFiles(a.src);
+  const close = () => { stopTry(); closeDlg(); };
+  body.querySelectorAll('[data-x]').forEach(b => (b.onclick = close));
+  $b('#aSave').onclick = async () => {
+    if (!fileSel.value) return toast('소리 파일을 고르세요 (없으면 ＋ 올리기)');
+    const name = $b('#aTitle').value.trim() || fileName(fileSel.value).replace(/\.\w+$/, '') || '반주';
+    const audio = { src: fileSel.value, loop: $b('#aLoop').checked, vol: +$b('#aVol').value, sound: $b('#aSound').value };
+    try {
+      const saved = src ? await api('PUT', '/api/items/' + id, { title: name, audio })
+        : await api('POST', '/api/items', { type: 'audio', title: name, theme: '', slides: [{ text: '' }], audio, place: true, after: afterId() });
+      // 지금 나오는 반주를 고쳤으면 반복·크기·나오는 곳을 바로 맞춤
+      if (src && snap?.live?.bgm?.item === id) goLive({ bgm: { loop: audio.loop, vol: audio.vol, sound: audio.sound } }).catch(() => {});
+      selId = saved.id; close(); toast(src ? '저장했습니다' : '예배 순서에 반주를 넣었습니다 — 예배 때 칸을 누르면 소리만 나옵니다');
+    } catch (err) { toast(err.message || '저장하지 못했습니다'); }
+  };
 }
 // 🎬 영상 자료 만들기·고치기: 유튜브 주소 또는 내 영상 · 크기·자리 · 소리 · 보이는 곳 (미리 정해 두고 예배 순서에서 누르기만)
 async function openVideoItem(id) {
@@ -1118,13 +1216,14 @@ const HTML_SAMPLES = {
 function openItemEditor(id, focusIndex, preset) {
   const src = id ? item(id) : null;
   if (src?.type === 'video') return openVideoItem(id);
+  if (src?.type === 'audio') return openAudioItem(id);
   const it = src ? JSON.parse(JSON.stringify(src)) : (preset ? JSON.parse(JSON.stringify(preset)) : { type: 'song', title: '새 찬양', slides: [], theme: defTheme('song') });
   const bcVal = it.noBroadcast ? 'none' : it.bcFull ? 'full' : 'caption';
   const body = openDlg(`
     <div class="dlg-head"><h3>${src ? '자료 편집' : '새 자료'}</h3><button class="icon" data-x>✕</button></div>
     <div class="form">
       <label>제목</label><input id="eTitle" value="${esc(it.title)}">
-      <label>종류</label><div class="row" style="margin:0"><select id="eType" style="width:auto">${Object.entries(TYPE).filter(([k]) => k !== 'video').map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <label>종류</label><div class="row" style="margin:0"><select id="eType" style="width:auto">${Object.entries(TYPE).filter(([k]) => k !== 'video' && k !== 'audio').map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <span class="muted small" id="eKeepNote"></span></div>
       <label>모양 (테마)</label><div class="row" style="margin:0"><select id="eTheme" style="flex:1">${themeOpts(it.theme || '')}</select>
         <button class="btn sm" id="eThemeShow" type="button">🖼 그림으로 고르기</button></div>
@@ -2812,7 +2911,18 @@ function renderTools() {
   $('#autoBtn').classList.toggle('on', !!a);
   $('#autoBtn').textContent = a ? `⏩ 자동 넘김 중 (${a.sec}초)` : '⏩ 자동 넘김 시작';
   if (a) { $('#autoSec').value = String(a.sec); $('#autoLoop').checked = a.loop; }
-  const tabs = $('#toolsSum'); tabs.textContent = [L.yt && '▶', L.timer && '⏱', L.msg && '💬', L.prop && '🏷', a && '⏩'].filter(Boolean).join(' ');
+  // 🎵 반주
+  const g = L.bgm;
+  $('#bgmBar').classList.toggle('hidden', !g);
+  if (g) {
+    $('#bgmTitle').textContent = '🎵 ' + (g.title || '반주') + (g.fade ? ' — 줄이는 중…' : g.playing ? '' : ' — 잠깐 멈춤');
+    $('#bgmPlay').textContent = g.playing && !g.fade ? '⏸ 잠깐 멈춤' : '▶ 계속';
+    $('#bgmPlay').classList.toggle('primary', !g.playing || !!g.fade);
+    $('#bgmLoop').checked = !!g.loop; $('#bgmSound').value = g.sound || 'tv';
+    if (!$('#bgmVol')._drag) $('#bgmVol').value = g.vol || 80;
+  }
+  markAudioPlay();
+  const tabs = $('#toolsSum'); tabs.textContent = [g && '🎵', L.yt && '▶', L.timer && '⏱', L.msg && '💬', L.prop && '🏷', a && '⏩'].filter(Boolean).join(' ');
   // 유튜브 영상
   const y = L.yt;
   $('#ytCtl').classList.toggle('hidden', !y);
@@ -3124,6 +3234,14 @@ function bind() {
   $('#newScore').onclick = openScore;
   $('#newPpt').onclick = openPpt;
   $('#newVideo').onclick = () => openVideoItem(null);
+  $('#newAudio').onclick = () => openAudioItem(null);
+  // 🎵 반주 조작판 (반주가 나오는 동안 🧰 도구 맨 위에)
+  $('#bgmPlay').onclick = () => { const g = snap?.live?.bgm; if (g) goLive({ bgm: { playing: !g.playing || !!g.fade } }).catch(() => {}); };
+  $('#bgmFade').onclick = () => goLive({ bgm: { fade: true } }).catch(() => {});
+  $('#bgmLoop').onchange = e => goLive({ bgm: { loop: e.target.checked } }).catch(() => {});
+  $('#bgmSound').onchange = e => goLive({ bgm: { sound: e.target.value } }).catch(() => {});
+  $('#bgmVol').oninput = () => { $('#bgmVol')._drag = true; };
+  $('#bgmVol').onchange = e => { $('#bgmVol')._drag = false; goLive({ bgm: { vol: +e.target.value } }).catch(() => {}); };
   $('#editItem').onclick = () => selId && openItemEditor(selId);
   $('#allView').onclick = async () => {
     const on = !allViewOn();
