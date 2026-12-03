@@ -129,6 +129,28 @@ function cleanThemeDefaults(o, themes) {
   return out;
 }
 const MV_RE = /^\/media\/[^\"'<>()\\\s]+\.(mp4|mov|m4v|webm)$/i;
+const cleanArr = a => (Array.isArray(a) ? a : []).map(x => String(x ?? '').trim().slice(0, 20)).filter(Boolean).slice(0, 60);
+// 부를 순서 여러 개: arrs = [{ name, arr }] (이름 겹치지 않게, 10개까지) · arrName = 지금 고른 이름 ('' = 저장 안 한 순서)
+// 편집 창에서 순서(arr)만 고치면, 지금 고른 이름의 저장본도 같이 고침
+function arrangeFields(b, it) {
+  const name = v => String(v ?? '').trim().slice(0, 20);
+  const seen = new Set(), arrs = [];
+  for (const x of (Array.isArray(b.arrs) ? b.arrs : (it.arrs || []))) {
+    if (!x || typeof x !== 'object') continue;
+    const n = name(x.name), a = cleanArr(x.arr);
+    if (!n || seen.has(n) || !a.length) continue;
+    seen.add(n); arrs.push({ name: n, arr: a });
+    if (arrs.length >= 10) break;
+  }
+  let arrName = b.arrName !== undefined ? name(b.arrName) : (it.arrName || '');
+  if (!seen.has(arrName)) arrName = '';
+  if (arrName && Array.isArray(b.arr) && !Array.isArray(b.arrs)) {
+    const a = cleanArr(b.arr), k = arrs.findIndex(x => x.name === arrName);
+    if (a.length) arrs[k] = { name: arrName, arr: a }; else arrName = '';
+  }
+  // 하나도 없으면 undefined → 저장(JSON)할 때 칸이 빠짐 (마지막 순서를 지운 경우도 지워짐)
+  return arrs.length ? { arrs, arrName } : { arrs: undefined, arrName: undefined };
+}
 function itemFields(b, it = {}) {
   return {
     title: String(b.title ?? it.title ?? '새 자료').slice(0, 200),
@@ -143,7 +165,9 @@ function itemFields(b, it = {}) {
     // 말씀 배경: 'on' 📜 두루마리 · 'off' 기존 모양 · '' 🎨 자막 스타일(말씀 탭) 설정을 따름
     scroll: b.scroll !== undefined ? (['on', 'off'].includes(b.scroll) ? b.scroll : '') : (it.scroll || ''),
     // 곡 구성 순서 (예: ['1절','후렴','2절','후렴'])
-    arr: Array.isArray(b.arr) ? b.arr.map(x => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60) : (it.arr || []),
+    arr: Array.isArray(b.arr) ? cleanArr(b.arr) : (it.arr || []),
+    // 저장해 둔 부를 순서 여러 개 (예: '주일 1부'·'짧게') — 지금 쓰는 것은 arr, 그 이름이 arrName
+    ...arrangeFields(b, it),
     // 찬양마다 저장해 두는 움직이는 배경 영상 (자료실 영상을 가사 칸에 끌어다 놓음). '' = 없음
     motionVideo: b.motionVideo !== undefined ? (MV_RE.test(String(b.motionVideo || '')) ? String(b.motionVideo) : '') : (it.motionVideo || ''),
     theme: THEME_RE.test(b.theme ?? '') ? (b.theme ?? it.theme ?? '') : (it.theme || ''),
