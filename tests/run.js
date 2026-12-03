@@ -2906,6 +2906,51 @@ async function main() {
       await sleep(500);
     } finally { fs.rmSync(D2, { recursive: true, force: true }); }
   });
+  await check('윈도우 아이콘: 배포 폴더에 .ico(16·32·48·256)·바로가기 스크립트가 들어가고, 실행 파일이 시작 메뉴·바탕화면 아이콘을 만듦 (스크립트는 실행하지 않고 내용만 확인)', async () => {
+    // 아이콘 파일: 맥 아이콘과 같은 그림을 담은 .ico, 크기 네 가지
+    const ico = fs.readFileSync(path.join(ROOT, 'assets', 'icon.ico'));
+    ok(ico.readUInt16LE(0) === 0 && ico.readUInt16LE(2) === 1, 'assets/icon.ico 가 아이콘 파일이 아님');
+    const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + i * 16] || 256).sort((a, b) => a - b);
+    ok([16, 32, 48, 256].every(n => sizes.includes(n)), '아이콘 크기가 모자람: ' + sizes.join(','));
+    const b = fs.readFileSync(path.join(ROOT, 'build-dist.sh'), 'utf8');
+    ok(b.includes('cp assets/icon.ico "$WIN/icon/worship-caster.ico"'), '배포 폴더에 .ico 를 넣지 않음');
+    ok(b.includes('cp assets/windows-shortcuts.ps1 "$WIN/icon/make-shortcuts.ps1"'), '배포 폴더에 바로가기 스크립트를 넣지 않음');
+    // 배포 스크립트의 .cmd 만드는 부분만 따로 돌려 실제로 나오는 .cmd 를 확인 (윈도우 명령은 실행하지 않음)
+    const blocks = b.match(/printf '%s\\r\\n'[\s\S]*?> "\$WIN\/[^"]+\.cmd"/g) || [];
+    ok(blocks.length === 2, '.cmd 만드는 곳이 2개가 아님: ' + blocks.length);
+    const W = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-win-'));
+    try {
+      require('child_process').execFileSync('bash', ['-c', blocks.join('\n')], { env: { ...process.env, WIN: W } });
+      const run = fs.readFileSync(path.join(W, '라온예배송출 실행.cmd'), 'latin1');
+      const again = fs.readFileSync(path.join(W, '바탕화면 아이콘 만들기.cmd'), 'latin1');
+      for (const [n, t] of [['실행', run], ['아이콘 만들기', again]]) {
+        ok(/^[\x00-\x7f]*$/.test(t), `${n} .cmd 에 영문 아닌 글자가 있음 (명령 창에서 깨짐)`);
+        ok(t.split('\r\n').length > 3 && !/[^\r]\n/.test(t), `${n} .cmd 줄 끝이 윈도우식(CRLF)이 아님`);
+        ok(t.includes('-ExecutionPolicy Bypass') && t.includes('-File "%~dp0icon\\make-shortcuts.ps1"'), `${n} .cmd 가 바로가기 스크립트를 부르지 않음`);
+      }
+      const L = run.split('\r\n');
+      const iStart = L.findIndex(l => /^start .*node\.exe" server\.js$/.test(l)), iIcon = L.findIndex(l => l.includes('make-shortcuts.ps1'));
+      ok(iStart >= 0 && iIcon > iStart, '프로그램을 켠 뒤에 아이콘을 만들어야 함 (아이콘 실패가 켜기를 막지 않게)');
+      ok(/^if exist "%~dp0icon\\make-shortcuts\.ps1" .*-WindowStyle Hidden .*>nul 2>&1$/.test(L[iIcon]), '실행 .cmd 의 아이콘 만들기가 조용히·있을 때만 돌지 않음: ' + L[iIcon]);
+      ok(/-Desktop\r?$/m.test(again) && /timeout \/t \d+/.test(again), '바탕화면 아이콘 만들기 .cmd 가 -Desktop 으로 부르지 않음');
+    } finally { fs.rmSync(W, { recursive: true, force: true }); }
+    // 바로가기 스크립트: 한글이 깨지지 않게 BOM, 같은 폴더의 아이콘·윗 폴더의 실행 파일을 가리킴
+    const raw = fs.readFileSync(path.join(ROOT, 'assets', 'windows-shortcuts.ps1'));
+    ok(raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf, 'windows-shortcuts.ps1 이 UTF-8 BOM 이 아님 (윈도우 PowerShell 5.1 에서 한글이 깨짐)');
+    const ps = raw.toString('utf8').slice(1);
+    const code = ps.split(/\r?\n/).map(l => l.replace(/(^|\s)#.*$/, '')).join('\n');   // 설명 줄은 빼고
+    ok(/\$icon\s*=\s*Join-Path \$PSScriptRoot 'worship-caster\.ico'/.test(code), '아이콘 경로가 배포 폴더의 icon\\worship-caster.ico 가 아님');
+    ok(/\$root\s*=\s*Split-Path -Parent \$PSScriptRoot/.test(code) && /\$target\s*=\s*Join-Path \$root '라온예배송출 실행\.cmd'/.test(code), '바로가기 대상이 라온예배송출 실행.cmd 가 아님');
+    ok(b.includes('> "$WIN/라온예배송출 실행.cmd"'), '배포 폴더의 실행 파일 이름이 스크립트와 다름');
+    ok(code.includes('$l.IconLocation = "$icon,0"') && code.includes('$l.TargetPath = $target') && code.includes('$l.WorkingDirectory = $root'), '바로가기에 아이콘·대상·시작 폴더를 넣지 않음');
+    ok(code.includes("GetFolderPath('Programs')") && code.includes("GetFolderPath('Desktop')"), '시작 메뉴·바탕화면 둘 다에 만들지 않음');
+    ok(/param\(\[switch\]\$Desktop\)/.test(code) && /if \(\$Desktop -or \(Test-Path -LiteralPath \$desk\) -or -not \(Test-Path -LiteralPath \$mark\)\)/.test(code), '바탕화면 아이콘을 처음 한 번만(또는 -Desktop 때) 만드는 조건이 없음');
+    ok(code.includes("'WorshipCaster\\desktop-shortcut-made.txt'"), '처음 한 번 표시를 자료 폴더(%APPDATA%\\WorshipCaster)에 두지 않음');
+    ok((code.match(/\btry \{/g) || []).length >= 2 && (code.match(/\} catch \{/g) || []).length >= 2, '바로가기를 못 만들 때 멈추지 않게 try/catch 가 없음');
+    const cnt = (re) => (code.match(re) || []).length;
+    ok(cnt(/\{/g) === cnt(/\}/g) && cnt(/\(/g) === cnt(/\)/g), '괄호 짝이 맞지 않음');
+    ok((code.match(/'/g) || []).length % 2 === 0 && (code.match(/"/g) || []).length % 2 === 0, '따옴표 짝이 맞지 않음');
+  });
 }
 
 main().catch(e => { results.push([false, '점검 도중 멈춤', e.stack]); console.log(e); }).finally(async () => {
