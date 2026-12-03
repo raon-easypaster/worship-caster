@@ -294,6 +294,12 @@
   }
   // 유튜브·내 영상 크기·자리 (예배당 화면): 구석에 16:9 상자, 그 뒤로 슬라이드·배경이 그대로 보임
   function ytPlaceCss(y) {
+    const shadow = 'border-radius:1.2cqh;overflow:hidden;box-shadow:0 1cqh 3cqh rgba(0,0,0,.55);';
+    // ✋ 끌어서 정한 자리: 왼쪽 위 모서리(px 가로 %, py 세로 %) · 너비 psz % (16:9 그대로)
+    if (y?.place === 'free') {
+      const w = num(y.psz, 35, 10, 100);
+      return `inset:auto;left:${num(y.px, 0, 0, 90)}cqw;top:${num(y.py, 0, 0, 90)}cqh;width:${w}cqw;height:${+(w * 9 / 16).toFixed(3)}cqw;` + (w < 100 ? shadow : '');
+    }
     const p = y && ['tr', 'tl', 'br', 'bl'].includes(y.place) ? y.place : '';
     if (!p) return '';
     const w = num(y.psz, 35, 20, 60), m = 2.5;

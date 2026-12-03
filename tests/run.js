@@ -1788,13 +1788,20 @@ async function main() {
     ok(await seen(`!!document.querySelector('.wc-tm-big')`), '보이기로 돌아오지 않음');
     await api('POST', '/api/live', { timer: null, reset: true }); noErr();
   });
-  await check('▶ 유튜브 영상: 운영 화면에서 띄우고 예배당·프롬프터에 나오고 끄기', async () => {
+  await check('▶ 유튜브 영상: 운영 화면에서 멈춘 채로 띄우고(크기·자리 맞춘 뒤 ▶ 재생) 예배당·프롬프터에 나오고 끄기', async () => {
     await openControl();
     await c.eval(`(document.querySelector('#ytBox').open = true, document.querySelector('#ytUrl').value = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', document.querySelector('#ytOpen').click(), 1)`);
     await sleep(1000);
     let st = await api('GET', '/api/state');
-    ok(st.live.live.yt?.id === 'aqz-KE-bpKQ' && st.live.live.yt.playing, '띄우기 안 됨: ' + JSON.stringify(st.live.live.yt));
+    // 멈춘 채로 띄움 (사용자 의견: 크기·자리를 맞춘 뒤 재생) → ▶ 재생을 눌러야 나옴
+    ok(st.live.live.yt?.id === 'aqz-KE-bpKQ' && !st.live.live.yt.playing, '멈춘 채로 안 띄워짐: ' + JSON.stringify(st.live.live.yt));
     ok(await seen(`!document.querySelector('#ytCtl').classList.contains('hidden') && !!document.querySelector('#pvMain > .wc-yt')`), '조작판·미리보기가 안 보임');
+    ok((await c.eval(`document.querySelector('#ytPlay').textContent`)).includes('재생'), '멈춘 채인데 ▶ 재생 단추가 아님');
+    await c.eval(`(document.querySelector('#ytPlace').value = 'tr', document.querySelector('#ytPlace').dispatchEvent(new Event('change')), 1)`); await sleep(500);
+    st = await api('GET', '/api/state'); ok(st.live.live.yt.place === 'tr' && !st.live.live.yt.playing, '멈춘 채로 크기·자리를 못 바꿈: ' + JSON.stringify(st.live.live.yt));
+    await api('POST', '/api/live', { yt: { place: 'full' } });
+    await c.eval(`(document.querySelector('#ytPlay').click(), 1)`); await sleep(600);
+    st = await api('GET', '/api/state'); ok(st.live.live.yt.playing, '▶ 재생 안 됨');
     await c.eval(`(document.querySelector('#ytPlay').click(), 1)`); await sleep(600);
     st = await api('GET', '/api/state'); ok(!st.live.live.yt.playing, '⏸ 일시정지 안 됨');
     await c.eval(`(document.querySelector('#ytStage').click(), 1)`); await sleep(400);   // 프롬프터에서 빼기
@@ -2711,7 +2718,7 @@ async function main() {
       for (const id of made) await api('DELETE', '/api/items/' + id).catch(() => {});
     }
   });
-  await check('📁 내 영상 틀기: 영상 파일을 인터넷 없이 예배당에서 재생·멈춤·이동, 끝나면 빠짐, 이상한 주소는 막음', async () => {
+  await check('📁 내 영상 틀기: 멈춘 채로 띄우고 ▶ 재생 · 영상 파일을 인터넷 없이 예배당에서 재생·멈춤·이동, 끝나면 빠짐, 이상한 주소는 막음', async () => {
     const vid = (await api('GET', '/api/media')).find(m => /\.mp4$/i.test(m.url));
     ok(vid, '시험할 영상이 없음');
     // 미디어 밖 파일·없는 파일·영상이 아닌 파일은 받지 않음
@@ -2725,7 +2732,10 @@ async function main() {
     ok(await seen(`[...document.querySelector('#ytFile').options].some(o => o.value === ${JSON.stringify(vid.url)})`), '내 영상 목록에 파일이 없음');
     await c.eval(`(document.querySelector('#ytFile').value = ${JSON.stringify(vid.url)}, document.querySelector('#ytFileOpen').click(), 1)`); await sleep(1000);
     let y = (await api('GET', '/api/state')).live.live.yt;
-    ok(y?.file === vid.url && y.playing && y.tv, '틀기 안 됨: ' + JSON.stringify(y));
+    ok(y?.file === vid.url && !y.playing && y.tv, '멈춘 채로 안 띄워짐: ' + JSON.stringify(y));
+    await c.eval(`(document.querySelector('#ytPlay').click(), 1)`); await sleep(600);
+    y = (await api('GET', '/api/state')).live.live.yt;
+    ok(y.playing, '▶ 재생 안 됨: ' + JSON.stringify(y));
     ok((await c.eval(`document.querySelector('#ytTitle').textContent`)).startsWith('📁'), '조작판에 내 영상 표시가 없음');
     noErr();
     // 예배당 화면: <video> 로 재생, 소리는 예배당
@@ -2758,6 +2768,128 @@ async function main() {
     await api('PUT', '/api/settings', { remote: true });
     await c.go(BASE + '/remote', 1500);
     ok(await seen(`!!document.querySelector('.big') || !!document.querySelector('#pin')`), '리모컨이 안 그려짐'); noErr();
+  });
+  await check('⌦ Delete 키로 슬라이드 지우기: 지금 나가는 칸(마우스가 없으면)이 지워짐 · 맥 delete(Backspace)도 · 마지막 한 장은 남김 · ⌘Z로 되돌림 · 글자 칸에서는 안 지움', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '지우기 점검', slides: [{ text: '첫째 장' }, { text: '둘째 장' }, { text: '셋째 장' }], place: true });
+    await openControl(); c.errors.splice(0);
+    ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(it.id)})`), '조종 화면에 새 자료가 안 들어옴');
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`);
+    await api('POST', '/api/live', { itemId: it.id, index: 1 });
+    ok(await seen(`!!document.querySelector('#slides .slide.live[data-i="1"]')`), '나가는 칸 표시가 없음');
+    const texts = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides.map(x => x.text);
+    // 입력 칸에 글자를 쓰는 중이면 지우지 않음
+    await c.eval(`(document.querySelector('#search').focus(), document.querySelector('#search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })), 1)`); await sleep(400);
+    ok((await texts()).length === 3, '검색 칸에서 지우기 키를 눌렀는데 슬라이드가 지워짐');
+    await c.eval(`(document.activeElement.blur(), dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })), 1)`); await sleep(800);
+    ok(JSON.stringify(await texts()) === JSON.stringify(['첫째 장', '셋째 장']), 'Delete 로 나가는 칸이 안 지워짐: ' + JSON.stringify(await texts()));
+    ok((await c.eval(`document.querySelector('#toast').textContent`)).includes('되돌리기'), '되돌리기 안내가 없음');
+    await api('POST', '/api/live', { itemId: it.id, index: 0 }); await sleep(400);
+    await c.eval(`(dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })), 1)`); await sleep(800);
+    ok(JSON.stringify(await texts()) === JSON.stringify(['셋째 장']), '맥 delete(Backspace)로 안 지워짐: ' + JSON.stringify(await texts()));
+    await sleep(2200);   // 되돌리기 묶음(2초)과 떨어지게
+    await c.eval(`(dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })), 1)`); await sleep(800);
+    ok((await texts()).length === 1, '마지막 한 장까지 지워짐');
+    await c.eval(`(dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, bubbles: true })), 1)`); await sleep(800);
+    ok((await texts()).length >= 2, '⌘Z 로 되돌아오지 않음: ' + JSON.stringify(await texts()));
+    await api('POST', '/api/live', { reset: true });
+    await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
+  await check('🎬 예배 순서에 영상 넣기: ＋ 영상 창에서 내 영상·크기·자리 저장 · ✋ 끌어서 크기·자리(그림 조절처럼) · 칸을 누르면 그 크기·자리로 멈춘 채 · ▶ 재생 단추 · 다음 자료로 가면 영상 내림 · 손으로 띄운 영상은 그대로 · 리모컨 ▶ 재생', async () => {
+    const vid = (await api('GET', '/api/media')).find(m => /\.mp4$/i.test(m.url));
+    ok(vid, '시험할 영상이 없음');
+    // 이상한 영상 주소는 저장하지 않음
+    const bad = await api('POST', '/api/items', { type: 'video', title: '나쁜 영상', slides: [{ text: '' }], video: { src: 'https://evil.example/a.mp4', place: 'zz', psz: 999 } });
+    ok(bad.video?.src === '' && bad.video.place === 'full' && bad.video.psz === 60, '이상한 값을 받아들임: ' + JSON.stringify(bad.video));
+    await api('DELETE', '/api/items/' + bad.id);
+    const yt = await api('POST', '/api/items', { type: 'video', title: '유튜브 영상', slides: [{ text: '' }], video: { src: 'https://youtu.be/aqz-KE-bpKQ' } });
+    ok(yt.video?.src === 'https://youtu.be/aqz-KE-bpKQ', '유튜브 주소를 저장하지 못함');
+    await api('DELETE', '/api/items/' + yt.id);
+    const txt = await api('POST', '/api/items', { type: 'text', title: '설교 본문', slides: [{ text: '본문 글' }], place: true });
+    await openControl(); c.errors.splice(0);
+    ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(txt.id)})`), '조종 화면에 새 자료가 안 들어옴');
+    await c.eval(`(select(${JSON.stringify(txt.id)}), document.querySelector('#newVideo').click(), 1)`);
+    ok(await seen(`!!document.querySelector('#vSave') && [...document.querySelectorAll('#vFile option')].some(o => o.value === ${JSON.stringify(vid.url)})`), '영상 창·내 영상 목록이 안 나옴');
+    await c.eval(`(() => { const q = s => document.querySelector(s), set = (s, v) => { q(s).value = v; q(s).dispatchEvent(new Event('change')); };
+      q('#vTitle').value = '설교 예화'; set('#vKind', 'file'); set('#vFile', ${JSON.stringify(vid.url)}); set('#vPlace', 'tr'); q('#vSize').value = '40'; q('#vSize').dispatchEvent(new Event('input')); return 1; })()`);
+    ok(await seen(`(() => { const b = document.querySelector('#vPv .vp-vid'); return b.style.width === '40%' && b.style.left === '57.5%' && b.style.top === '2.5%' && !!b.querySelector('.vthumb'); })()`), '크기·자리 미리보기가 안 바뀜');
+    await c.eval(`(document.querySelector('#vSave').click(), 1)`); await sleep(1000);
+    let st = await api('GET', '/api/state');
+    const v = st.items.find(i => i.title === '설교 예화' && i.type === 'video');
+    ok(v && v.video.src === vid.url && v.video.place === 'tr' && v.video.psz === 40 && v.video.tv && !v.video.obs, '영상 자료가 이상하게 저장됨: ' + JSON.stringify(v));
+    const svc = st.services.find(x => x.id === st.currentServiceId).itemIds;
+    ok(svc.indexOf(v.id) === svc.indexOf(txt.id) + 1, '고른 자료 다음에 안 들어감');
+    // ✋ 끌어서 크기·자리: 영상 창의 상자를 끌면 '끌어서 정한 자리'(free)가 되고 저장됨
+    await c.eval(`openVideoItem(${JSON.stringify(v.id)}), 1`); await sleep(800);
+    const dragged = JSON.parse(await c.eval(`(() => {
+      const bx = document.querySelector('#vPv .vp-vid'), r = document.querySelector('#vPv').getBoundingClientRect(), b = bx.getBoundingClientRect();
+      const ev = (t, x, y, el) => (el || bx).dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, pointerId: 1 }));
+      ev('pointerdown', b.left + b.width / 2, b.top + b.height / 2); ev('pointermove', b.left + b.width / 2 - r.width * 0.3, b.top + b.height / 2 + r.height * 0.2); ev('pointerup', 0, 0);
+      const h = bx.querySelector('i[data-h=se]'), b2 = bx.getBoundingClientRect();
+      ev('pointerdown', b2.right, b2.bottom, h); ev('pointermove', b2.right + r.width * 0.1, b2.bottom + r.height * 0.05, h); ev('pointerup', 0, 0, h);
+      const b3 = bx.getBoundingClientRect();
+      return JSON.stringify({ place: document.querySelector('#vPlace').value, ratio: b3.width / b3.height, w: b3.width / r.width });
+    })()`));
+    ok(dragged.place === 'free' && Math.abs(dragged.ratio - 16 / 9) < 0.05 && dragged.w > 0.45 && dragged.w < 0.55, '끌어서 크기·자리가 안 바뀜: ' + JSON.stringify(dragged));
+    await c.eval(`(document.querySelector('#vSave').click(), 1)`); await sleep(900);
+    const fv = (await api('GET', '/api/state')).items.find(i => i.id === v.id).video;
+    ok(fv.place === 'free' && fv.psz === 50 && Math.abs(fv.px - 27.5) < 1.5 && Math.abs(fv.py - 22.5) < 1.5, '끌어서 정한 자리가 저장 안 됨: ' + JSON.stringify(fv));
+    // 예배당 화면에서도 그 자리에
+    await api('POST', '/api/live', { itemId: v.id, index: 0 });
+    let y0 = (await api('GET', '/api/state')).live.live.yt;
+    ok(y0.place === 'free' && y0.psz === 50 && y0.px === fv.px, '띄운 영상에 끌어서 정한 자리가 안 들어감: ' + JSON.stringify(y0));
+    const css = await c.eval(`(() => { const box = document.createElement('div'); box.className = 'wc-screen'; box.style.width = '1600px'; document.body.append(box);
+      WC.render(box, { slide: { text: '' }, style: S.style, live: { yt: ${JSON.stringify(y0)} }, item: null }, 'main', { fade: false });
+      const a = box.getBoundingClientRect(), b = box.querySelector('.wc-yt-in').getBoundingClientRect(); box.remove();
+      return JSON.stringify({ x: (b.left - a.left) / a.width * 100, y: (b.top - a.top) / a.height * 100, w: b.width / a.width * 100 }); })()`);
+    const g = JSON.parse(css);
+    ok(Math.abs(g.x - fv.px) < 1 && Math.abs(g.y - fv.py) < 1 && Math.abs(g.w - 50) < 1, '예배당 화면의 영상 자리가 다름: ' + css);
+    await api('POST', '/api/live', { reset: true });
+    // 이상한 값은 막음
+    let yb = (await api('POST', '/api/live', { yt: { file: vid.url, playing: false, place: 'free', psz: 500, px: -9, py: 'x' } })).live.yt;
+    ok(yb.place === 'free' && yb.psz === 100 && yb.px === 0, '끌어서 자리 값을 막지 않음: ' + JSON.stringify(yb));
+    // ▶ 영상 조작판의 [✋ 끌어서]: 손을 떼면 바로 예배당 화면에
+    await api('POST', '/api/live', { yt: { place: 'tr', psz: 30 } });
+    await sleep(500);
+    await c.eval(`(document.querySelector('#ytBox').open = true, document.querySelector('#ytDrag').click(), 1)`); await sleep(600);
+    await c.eval(`(() => { const st = document.querySelector('#ydStage'), bx = st.querySelector('.vp-vid'), r = st.getBoundingClientRect(), b = bx.getBoundingClientRect();
+      const ev = (t, x, y) => bx.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, pointerId: 1 }));
+      ev('pointerdown', b.left + 5, b.top + 5); ev('pointermove', b.left + 5 - r.width * 0.3, b.top + 5 + r.height * 0.4); ev('pointerup', 0, 0); return 1; })()`); await sleep(800);
+    yb = (await api('GET', '/api/state')).live.live.yt;
+    ok(yb.place === 'free' && yb.psz === 30 && Math.abs(yb.px - 37.5) < 1.5 && Math.abs(yb.py - 42.5) < 1.5, '[✋ 끌어서]로 바로 안 바뀜: ' + JSON.stringify(yb));
+    await c.eval(`(closeDlg(), 1)`);
+    await api('POST', '/api/live', { reset: true });
+    await api('PUT', '/api/items/' + v.id, { video: { ...fv, place: 'tr', psz: 40 } });
+    // 칸을 누르면 멈춘 채로, 정한 크기·자리로
+    ok(await seen(`!!document.querySelector('#slides .slide.vslide .vplay')`), '영상 칸·▶ 재생 단추가 없음');
+    await c.eval(`(document.querySelector('#slides .slide.vslide').click(), 1)`); await sleep(900);
+    let y = (await api('GET', '/api/state')).live.live.yt;
+    ok(y?.item === v.id && y.file === vid.url && !y.playing && y.place === 'tr' && y.psz === 40 && !y.obs, '칸을 눌러 멈춘 채로 안 나옴: ' + JSON.stringify(y));
+    ok(await seen(`document.querySelector('#ytBox').open && document.querySelector('#ytPlay').textContent.includes('재생')`), '영상 조작판이 안 펼쳐짐');
+    await c.eval(`(document.querySelector('#slides .vplay').click(), 1)`); await sleep(700);
+    ok((await api('GET', '/api/state')).live.live.yt?.playing, '▶ 재생 단추로 재생 안 됨');
+    ok(await seen(`document.querySelector('#slides .vplay').textContent.includes('일시정지')`), '재생 중인데 단추가 그대로');
+    // 리모컨: 영상이 나가면 ▶ 재생·끄기
+    await api('POST', '/api/live', { yt: { playing: false } });
+    await c.go(BASE + '/remote', 1500);
+    ok(await seen(`!!document.querySelector('[data-y=play]') && document.querySelector('[data-y=play]').textContent.includes('재생')`), '리모컨에 영상 단추가 없음');
+    await c.eval(`(document.querySelector('[data-y=play]').click(), 1)`); await sleep(700);
+    ok((await api('GET', '/api/state')).live.live.yt?.playing, '리모컨 ▶ 재생 안 됨');
+    // 다음 자료로 가면 영상 자료의 영상은 내려감
+    await api('POST', '/api/live', { itemId: txt.id, index: 0 });
+    ok((await api('GET', '/api/state')).live.live.yt === null, '다른 자료로 갔는데 영상이 남음');
+    // 손으로 띄운 영상은 자료를 넘겨도 그대로
+    await api('POST', '/api/live', { yt: { file: vid.url, playing: false } });
+    await api('POST', '/api/live', { itemId: v.id, index: 0 });
+    y = (await api('GET', '/api/state')).live.live.yt;
+    ok(y?.item === v.id, '영상 자료가 손으로 띄운 영상을 못 바꿈');
+    await api('POST', '/api/live', { reset: true });
+    await api('POST', '/api/live', { yt: { file: vid.url, playing: false } });
+    await api('POST', '/api/live', { itemId: txt.id, index: 0 });
+    ok((await api('GET', '/api/state')).live.live.yt?.file === vid.url, '손으로 띄운 영상이 자료를 넘기자 사라짐');
+    await api('POST', '/api/live', { reset: true });
+    await api('DELETE', '/api/items/' + v.id); await api('DELETE', '/api/items/' + txt.id);
+    noErr();
   });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });

@@ -73,6 +73,10 @@
     .list.items button { margin: 0; padding: 14px 12px; }
     .list.media { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
   }
+.ytbar { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.ytbar .yt-t { flex: 1 1 100%; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ytbar button { flex: 1; padding: 12px; font-size: 16px; }
+.ytbar button.go { background: #2f6df6; color: #fff; }
 </style>
 </head>
 <body>
@@ -134,6 +138,7 @@ function draw() {
     <div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
       <div class="now">${esc(txt(snap.slide))}</div><div class="next">다음: ${esc(txt(snap.next) || '— 끝 —')}</div></div>
     <div class="big"><button data-a="prev">◀ 이전</button><button class="nx" data-a="next">다음 ▶</button></div>
+    ${L.yt ? `<div class="ytbar"><span class="yt-t">🎬 ${esc(L.yt.title || '영상')}</span><button data-y="play" class="${L.yt.playing ? 'on' : 'go'}">${L.yt.playing ? '⏸ 일시정지' : '▶ 재생'}</button><button data-y="stop">⏹ 영상 끄기</button></div>` : ''}
     ${(() => { const ms = []; slides.forEach((s, i) => { if (s.label) ms.push([String(s.label), i]); }); if (!ms.length) return '';
       let cur = -1; ms.forEach(([, st], k) => { if (st <= L.index) cur = k; });
       return `<div class="secnav">${ms.map(([lb, st], k) => `<button data-sec="${st}" class="${k === cur && !L.clear && !L.black ? 'on' : ''}">${esc(lb)}</button>`).join('')}</div>`; })()}
@@ -160,6 +165,8 @@ function draw() {
     if (a === 'prev') go({ step: -1 }); if (a === 'next') go({ step: 1 });
     if (a === 'reset') go({ reset: true }); if (a === 'reload') start();
   });
+  // 🎬 영상: 멈춘 채로 띄워지므로 ▶ 재생 · 일시정지 · 끄기 (운영 화면의 ▶ 영상 조작판과 같음)
+  $('#app').querySelectorAll('[data-y]').forEach(b => b.onclick = () => go({ yt: b.dataset.y === 'stop' ? null : { playing: !L.yt?.playing } }));
   $('#app').querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
     const k = b.dataset.t;
     go(k === 'logo' ? { logo: !L.logo } : { [k]: !L[k] });

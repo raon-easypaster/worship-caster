@@ -55,7 +55,7 @@ if ((db.settings.samplesAdded || 0) < SAMPLES_VER) {
 // ── 자료 정리 규칙 ─────────────────────────────────
 // 자료실에는 찬양(가사·악보)만 남김. 말씀·광고·문구·PPT·HTML 은 예배 순서에 딸린 자료라
 // 어느 예배 순서에도 없으면 지움
-const ITEM_TYPES = ['song', 'score', 'bible', 'notice', 'text', 'ppt', 'html'];
+const ITEM_TYPES = ['song', 'score', 'bible', 'notice', 'text', 'ppt', 'html', 'video'];
 const SLIDES_DIR = path.join(store.DATA_DIR, 'slides');   // 가져온 HTML 파일(여러 장짜리 발표 자료)
 fs.mkdirSync(SLIDES_DIR, { recursive: true });
 const KEEP_TYPES = new Set(['song', 'score']);
@@ -153,6 +153,24 @@ function itemFields(b, it = {}) {
     memo: b.memo !== undefined ? String(b.memo ?? '').slice(0, 200) : (it.memo || ''),
     // 보관: 예배 순서에서 빼도 지우지 않고 자료실에 남김 (문구·말씀·광고도) — 전체 이어 보기의 '순서에서 빼기'
     kept: b.kept !== undefined ? !!b.kept : !!it.kept,
+    // 🎬 영상 자료 (예배 순서에 넣는 유튜브·내 영상): 누르면 정해 둔 크기·자리로 멈춘 채 띄움
+    ...((b.type ?? it.type) === 'video' ? { video: videoFields(b.video !== undefined ? b.video : it.video) } : {}),
+  };
+}
+// 영상 크기·자리: full 화면 가득 · tr/tl/br/bl 구석에 작게(20~60%) · free 끌어서 정한 자리(크기 10~100%, px·py 왼쪽 위 모서리 %)
+const YT_PLACES = ['full', 'tr', 'tl', 'br', 'bl', 'free'];
+const pszOf = (v, place) => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(place === 'free' ? 100 : 60, Math.max(place === 'free' ? 10 : 20, Math.round(+v))) : 35;
+const posOf = v => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(90, Math.max(0, Math.round(+v * 10) / 10)) : 0;
+const VIDEO_FILE_RE = /^\/media\/[^/\\"'<>()\s]+\.(mp4|mov|m4v|webm)$/i;
+function videoFields(v) {
+  v = v && typeof v === 'object' ? v : {};
+  const src = String(v.src || '').trim().slice(0, 500);
+  return {
+    src: VIDEO_FILE_RE.test(src) || parseYt(src) ? src : '',
+    place: YT_PLACES.includes(v.place) ? v.place : 'full',
+    psz: pszOf(v.psz, v.place), px: posOf(v.px), py: posOf(v.py),
+    sound: ['tv', 'obs', 'both', 'none'].includes(v.sound) ? v.sound : 'tv',
+    tv: v.tv !== false, obs: !!v.obs, stage: v.stage !== false,
   };
 }
 function addItem(b) {
@@ -1386,7 +1404,7 @@ app.post('/api/quit', needLocal, (req, res) => {
 });
 
 // ── 유튜브 영상: 예배당 화면·방송(OBS)·프롬프터에서 같은 영상을 같은 자리로 ──
-// live.yt = { id, title, pos(초), at(그 pos를 잰 시각), playing, dur, ended, tv, obs, stage, sound: tv|obs|both|none, place: full|tr|tl|br|bl, psz: 20~60 }
+// live.yt = { id, title, pos(초), at(그 pos를 잰 시각), playing, dur, ended, tv, obs, stage, sound: tv|obs|both|none, place: full|tr|tl|br|bl|free, psz: 20~60 (free 10~100), px·py: free 일 때 왼쪽 위 모서리 % }
 // 내 영상(🖼 미디어에 올린 영상 파일)도 같은 조작판으로: file = '/media/…', id = file (인터넷 없이)
 function parseYt(v) {
   v = String(v || '').trim().slice(0, 500);
@@ -1420,7 +1438,7 @@ function ytCommand(c) {
     if (!p) return;
     const old = live.yt || {};
     live.yt = { id: p.id, title: '', pos: p.start, at: Date.now(), playing: c.playing !== false, dur: 0, ended: false,
-      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv', place: old.place || 'full', psz: old.psz || 35 };
+      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv', place: old.place || 'full', psz: old.psz || 35, px: old.px || 0, py: old.py || 0 };
     live.black = false;
     ytTitle(p.id);
   } else if (c.file !== undefined) {
@@ -1431,7 +1449,7 @@ function ytCommand(c) {
     const old = live.yt || {};
     let name = m[1]; try { name = decodeURIComponent(name); } catch {}
     live.yt = { id: f, file: f, title: name.replace(/_[0-9a-f]{4}(\.\w+)$/i, '$1'), pos: 0, at: Date.now(), playing: c.playing !== false, dur: 0, ended: false,
-      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv', place: old.place || 'full', psz: old.psz || 35 };
+      tv: old.tv ?? true, obs: old.obs ?? false, stage: old.stage ?? true, sound: old.sound || 'tv', place: old.place || 'full', psz: old.psz || 35, px: old.px || 0, py: old.py || 0 };
     live.black = false;
   }
   const y = live.yt;
@@ -1448,10 +1466,23 @@ function ytCommand(c) {
   for (const k of ['tv', 'obs', 'stage']) if (c[k] !== undefined) y[k] = !!c[k];
   if (['tv', 'obs', 'both', 'none'].includes(c.sound)) y.sound = c.sound;
   // 크기·자리 (예배당 화면만, 사용자 의견: PPT처럼 줄여서 오른쪽 위에): full 화면 가득 · tr/tl/br/bl 구석에 작게 · psz 화면 너비의 %
-  if (['full', 'tr', 'tl', 'br', 'bl'].includes(c.place)) y.place = c.place;
-  if (c.psz !== undefined && Number.isFinite(+c.psz)) y.psz = Math.min(60, Math.max(20, Math.round(+c.psz)));
+  if (YT_PLACES.includes(c.place)) y.place = c.place;
+  if (c.psz !== undefined && Number.isFinite(+c.psz)) y.psz = pszOf(c.psz, y.place);
+  if (c.px !== undefined) y.px = posOf(c.px);
+  if (c.py !== undefined) y.py = posOf(c.py);
 }
 
+// 🎬 영상 자료가 나가면 정해 둔 크기·자리·소리로 멈춘 채 띄움 (▶ 재생은 따로) · 다른 자료로 넘어가면 그 영상은 내림
+function videoItemSync() {
+  const it = db.items.find(i => i.id === live.itemId);
+  if (it?.type === 'video') {
+    if (live.yt?.item === it.id) return;
+    const v = videoFields(it.video);
+    if (!v.src) { live.yt = null; return; }
+    ytCommand({ ...(VIDEO_FILE_RE.test(v.src) ? { file: v.src } : { open: v.src }), playing: false });
+    if (live.yt) Object.assign(live.yt, { item: it.id, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: v.sound, tv: v.tv, obs: v.obs, stage: v.stage });
+  } else if (live.yt?.item) live.yt = null;
+}
 app.post('/api/live', needControl, (req, res) => {
   const b = req.body || {};
   if (b.itemId !== undefined) {
@@ -1505,6 +1536,7 @@ app.post('/api/live', needControl, (req, res) => {
   if (live.timer && b.timerHide !== undefined) live.timer.hidden = !!b.timerHide;
   if (b.prop !== undefined) live.prop = db.props.some(p => p.id === b.prop) ? b.prop : null; // 이름 자막
   if (b.auto !== undefined) setAuto(b.auto);
+  if (b.itemId !== undefined || b.index !== undefined || b.step) videoItemSync();
   if (b.yt !== undefined) ytCommand(b.yt);
   if (b.reset) { Object.assign(live, { black: false, clear: true, logo: false, mediaBg: null, mediaTop: null, prop: null, yt: null, cam: null }); setAuto(null); }
   pushLive(); res.json(snapshot());

@@ -61,6 +61,7 @@
         <button class="btn sm" id="newNotice">＋ 광고</button>
         <button class="btn sm" id="newPpt" title="파워포인트·키노트 발표 자료 가져오기 (원본 모양 그대로 그림으로, 또는 글자로)">＋ PPT</button>
         <button class="btn sm" id="newScore">＋ PDF·악보</button>
+        <button class="btn sm" id="newVideo" title="설교 영상·광고 영상(유튜브·내 영상)을 예배 순서에 넣기 — 크기·자리를 미리 정해 두고, 누르면 멈춘 채로 나옴">＋ 영상</button>
         <button class="btn sm" id="newHtml" title="웹 페이지(HTML)를 화면에 띄우기">＋ HTML</button>
       </div>
       <p class="muted small" style="margin:0">새 자료는 순서에서 고른 자료 다음에 들어갑니다.</p>
@@ -166,11 +167,11 @@
     <section class="rp rp-tools" id="tools">
       <div class="pv-label"><span class="rp-tag">🧰 도구</span> <span id="toolsSum" class="muted"></span></div>
       <details id="ytBox"><summary>▶ 영상 (유튜브·내 영상) <span id="ytState" class="muted small"></span></summary>
-        <div class="row" style="margin-top:6px"><input id="ytUrl" placeholder="유튜브 주소를 붙여 넣고 Enter"><button class="btn sm primary" id="ytOpen">▶ 띄우기</button></div>
+        <div class="row" style="margin-top:6px"><input id="ytUrl" placeholder="유튜브 주소를 붙여 넣고 Enter"><button class="btn sm primary" id="ytOpen" title="멈춘 채로 띄웁니다. 크기·자리를 맞춘 뒤 ▶ 재생">▶ 띄우기</button></div>
         <div id="ytRecent" class="row wrap" style="margin:0"></div>
         <div class="row" style="margin-top:6px" title="🖼 미디어에 올린 영상 파일을 인터넷 없이 틉니다">
           <select id="ytFile" style="flex:1;min-width:0"><option value="">📁 내 영상 고르기…</option></select>
-          <button class="btn sm primary" id="ytFileOpen">▶ 틀기</button>
+          <button class="btn sm primary" id="ytFileOpen" title="멈춘 채로 띄웁니다. 크기·자리를 맞춘 뒤 ▶ 재생">▶ 띄우기</button>
           <label class="btn sm" title="영상 파일 올리기 (mp4·mov·webm)">＋<input type="file" id="ytFileUp" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" multiple hidden></label>
         </div>
         <div id="ytCtl" class="hidden">
@@ -193,7 +194,8 @@
           <div class="row" style="margin:4px 0 0"><span class="small muted">소리</span>
             <select id="ytSound" style="width:auto"><option value="tv">예배당 화면에서</option><option value="obs">방송(OBS)에서</option><option value="both">둘 다</option><option value="none">소리 없음</option></select></div>
           <div class="row wrap" style="margin:4px 0 0;gap:8px" title="예배당 화면에서 영상을 구석에 작게 띄우면 뒤로 슬라이드(가사·설교 PPT)가 그대로 보입니다. 방송·프롬프터는 화면 가득 그대로"><span class="small muted">크기·자리</span>
-            <select id="ytPlace" style="width:auto"><option value="full">화면 가득</option><option value="tr">오른쪽 위 작게</option><option value="tl">왼쪽 위 작게</option><option value="br">오른쪽 아래 작게</option><option value="bl">왼쪽 아래 작게</option></select>
+            <select id="ytPlace" style="width:auto"><option value="full">화면 가득</option><option value="tr">오른쪽 위 작게</option><option value="tl">왼쪽 위 작게</option><option value="br">오른쪽 아래 작게</option><option value="bl">왼쪽 아래 작게</option><option value="free">✋ 끌어서 정한 자리</option></select>
+            <button class="btn sm" id="ytDrag" type="button" title="영상 상자를 끌어서 옮기고, 모서리를 끌어 크기를 바꿉니다 (그림 크기 조절처럼)">✋ 끌어서</button>
             <label class="small row hidden" style="margin:0;gap:4px">크기 <input type="range" id="ytSize" min="20" max="60" step="1" value="35" style="width:110px"></label></div>
         </div>
         <p class="muted small" style="margin:4px 0 0">유튜브는 인터넷이 있어야 하고, 영상에 따라 광고가 나오거나 막힌 영상도 있습니다. <b>내 영상</b>은 이 컴퓨터의 파일이라 인터넷 없이 안정적으로 나옵니다. 녹화본(방송)에 넣지 않으려면 보이는 곳에서 🎥 를 끄세요.</p></details>

@@ -357,3 +357,22 @@ table.conti input { width: 100%; padding: 4px 6px; }
 
 /* 자료 검색: 예배 순서에 딸린 자료는 어느 순서인지 작게 */
 #libList li .where { flex: none; margin-left: 4px; font-size: 11px; white-space: nowrap; }
+
+/* 🎬 영상 자료 칸 · 만들기 창의 크기·자리 미리보기 */
+.slide.vslide .wc-screen { background: #111; }
+.slide .vthumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #222 center/cover no-repeat; opacity: .75; }
+.slide .vinfo { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 8px 26px; color: #fff; display: flex; flex-direction: column; gap: 2px; font-size: 12px; background: linear-gradient(transparent, rgba(0,0,0,.8)); }
+.slide .vinfo b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slide .vinfo span { opacity: .85; font-size: 11px; }
+.slide .vplay { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 2; background: var(--accent); color: #fff; border: 0; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.slide .vplay.on { background: var(--live); }
+.vplace-pv { position: relative; width: 260px; aspect-ratio: 16/9; background: #1d2433; border-radius: 6px; overflow: hidden; }
+.vplace-pv .vp-slide { position: absolute; inset: 0; display: grid; place-items: center; color: #8a94a8; font-size: 11px; }
+.vplace-pv { width: min(420px, 100%); touch-action: none; user-select: none; }
+.vplace-pv.big { width: min(760px, 78vw); margin: 0 auto; }
+.vplace-pv .vp-vid { position: absolute; box-sizing: border-box; background: #000; color: #fff; display: grid; place-items: center; font-size: 11px; border: 2px dashed #6aa8ff; cursor: move; }
+.vplace-pv .vp-vid .vthumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: center/cover no-repeat; pointer-events: none; }
+.vplace-pv .vp-vid span { pointer-events: none; }
+.vplace-pv .vp-vid i { position: absolute; z-index: 1; width: 14px; height: 14px; background: #fff; border: 2px solid #2f6df6; border-radius: 3px; box-sizing: border-box; }
+.vplace-pv .vp-vid i[data-h=nw] { left: -7px; top: -7px; cursor: nwse-resize; } .vplace-pv .vp-vid i[data-h=se] { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.vplace-pv .vp-vid i[data-h=ne] { right: -7px; top: -7px; cursor: nesw-resize; } .vplace-pv .vp-vid i[data-h=sw] { left: -7px; bottom: -7px; cursor: nesw-resize; }
