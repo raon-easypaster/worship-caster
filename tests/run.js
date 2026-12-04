@@ -1160,6 +1160,20 @@ async function main() {
     await openControl();
     noErr();
   });
+  await check('고침 (PR #4, 윈도우에서 찾음): 📹 OBS 화면 「배경 + 방송 자막처럼 아래 바」에서 글자 슬라이드에 넣은 배경(사진·영상)이 OBS 화면을 가리지 않음 · 아래 바를 끄면 슬라이드 배경은 예전처럼', async () => {
+    await c.go(BASE + '/output', 1200);
+    try {
+      const st = await api('GET', '/api/state');
+      const r = JSON.parse(await c.eval(`(() => { const box = document.createElement('div'); box.className = 'wc-screen'; box.style.width = '800px'; document.body.append(box);
+        const base = { style: ${JSON.stringify(st.style)}, item: { type: 'song', title: '곡' } }, cam = { mode: 'bg', dev: '', label: 'x', bar: true };
+        const one = (slide, c2) => { box.innerHTML = ''; WC.render(box, { ...base, slide, live: { cam: c2 } }, 'main', { fade: false }   /* 실제 예배당 창처럼 (미리보기 모드는 빈 배경 층을 둠) */);
+          return { sbg: !!box.querySelector(':scope > .wc-sbg'), mbase: !!box.querySelector(':scope > .wc-mbase'), cam: !!box.querySelector(':scope > .wc-cam'), bar: !!box.querySelector('.wc-cam-bar .wc-ov') }; };
+        const out = { bar: one({ text: '가사', bg: '/media/a.jpg' }, cam), off: one({ text: '가사', bg: '/media/a.jpg' }, { ...cam, bar: false }) };
+        box.remove(); return JSON.stringify(out); })()`));
+      ok(r.bar.bar && !r.bar.sbg && !r.bar.mbase, '아래 바일 때 슬라이드 배경이 OBS 화면 위에 깔림: ' + JSON.stringify(r.bar));
+      ok(r.off.sbg, '아래 바를 끄면 슬라이드 배경이 예전처럼 나와야 함: ' + JSON.stringify(r.off));
+    } finally { await openControl(); }   // 실패해도 운영 화면으로 돌아가 다음 점검이 이어지게
+  });
   await check('가사 찾기: [벅스]·[멜론]·[구글]·[네이버] 단추가 그 사이트 검색 화면을 곡 제목으로 엶', async () => {
     c.errors.splice(0);
     await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#newSong').click(), 1)`); await sleep(600);
@@ -1592,18 +1606,20 @@ async function main() {
     const T = ['가 1절', '후렴 글', '나 2절', '후렴 글', '다 3절', '후렴 글'];
     const it = await api('POST', '/api/items', { type: 'song', title: '곡 구성 붙이기 점검', slides: T.map(text => ({ text })), place: true });
     const get = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id);
+    // 바쁠 때(배포 점검 중) 붙이기 화면이 늦게 열려 칸을 못 찾던 일 — 열릴 때까지 기다림
+    const tagOpen = () => seen(`document.querySelectorAll('#slides .slide.tagpick').length === 6 && !!document.querySelector('#secNav #tagSave')`);
     const tcard = i => `#slides .slide.tagpick[data-t="${i}"]`;
     await openControl();
     await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
     // 취소하면 아무것도 안 바뀜 (Delete 키도 안 먹음)
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
     ok(await seen(`document.querySelectorAll('#slides .slide.tagpick').length === 6 && !!document.querySelector('#secNav #tagSave')`), '곡 구성 붙이기 화면이 안 열림');
     await c.eval(`(document.querySelector(${JSON.stringify(tcard(0))}).click(), document.querySelector('#secNav [data-tag="1절"]').click(), 1)`); await sleep(200);
     await c.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })), 1)`); await sleep(300);
     await c.eval(`(document.querySelector('#tagCancel').click(), 1)`); await sleep(300);
     let g = await get(); ok(g.slides.length === 6 && !g.slides.some(s => s.label) && !(g.arr || []).length, '취소했는데 바뀜: ' + JSON.stringify(g.slides));
     // 손으로: 1 → 1절, 2·4·6 (Shift 없이 하나씩) → 후렴, 3 → 2절, 5 → 3절
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
     const tag = async (idx, name) => { for (const i of idx) { await c.eval(`(document.querySelector(${JSON.stringify(tcard(i))}).click(), 1)`); await sleep(120); }
       await c.eval(`(document.querySelector('#secNav [data-tag=${JSON.stringify(name)}]').click(), 1)`); await sleep(150); };
     await tag([0], '1절'); await tag([1, 3, 5], '후렴'); await tag([2], '2절'); await tag([4], '3절');
@@ -1614,12 +1630,12 @@ async function main() {
     ok(await seen(`[...document.querySelectorAll('#slides .slide')].map(d => d.textContent.includes('후렴 글') ? 'C' : 'V').join('') === 'VCVCVC'`), '운영 화면 칸 순서가 다름');
     ok(await seen(`!document.querySelector('#slides .slide.hid')`), '숨긴 되풀이 후렴이 흐린 칸으로 보임');
     // 같은 가사 찾아 후렴으로: 이름을 다 뺐다가 단추 하나로 같은 결과
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
     await c.eval(`(document.querySelector('#tagAll').click(), 1)`); await sleep(150);
     await c.eval(`(document.querySelector('#secNav [data-tag=""]').click(), document.querySelector('#tagSave').click(), 1)`);
     g = await until(async () => { const x = await get(); return !x.arr.length && x; });
     ok(g && !g.slides.some(s => s.hidden || s.label), '이름 빼기 저장 뒤에도 숨김·이름이 남음: ' + JSON.stringify(g && g.slides));
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300);
+    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
     await c.eval(`(document.querySelector('#tagAuto').click(), document.querySelector('#tagSave').click(), 1)`);
     g = await until(async () => { const x = await get(); return x.arr?.length && x; });
     ok(g && g.arr.join() === '1절,후렴,2절,후렴,3절,후렴' && g.slides.filter(s => s.hidden).length === 2, '같은 가사 찾기 결과: ' + JSON.stringify(g && { arr: g.arr, hid: g.slides.map(s => !!s.hidden) }));
