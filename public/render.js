@@ -669,13 +669,15 @@
     }
     if (mode === 'main') {
       // 슬라이드에 넣은 배경(사진·영상): 같은 배경이면 슬라이드를 넘겨도 처음부터 다시 시작하지 않고 계속 이어짐
-      const lb = liftBg(snap, container); snap = lb.snap;
+      // 📹 OBS 화면 배경 + '방송 자막처럼 아래 바'에서 글자 슬라이드면: 슬라이드 배경·움직이는 배경을 깔지 않음 (OBS 화면을 가리지 않게)
+      const s0 = snap.slide, camBar = camBg(L0) && L0.cam.bar && s0 && !isVisual(s0) && !s0.html && !isHtmlFile(s0);
+      const lb = camBar ? { snap, key: '' } : liftBg(snap, container); snap = lb.snap;
       persist(container, 'wc-sbg', lb.key + (opts.still ? '|still' : ''), () => bgHTML(lb.url, lb.cover, false, opts.still), false, fade);
       // 미디어 배경보다 위, 슬라이드 글자보다 아래에 (예전처럼 슬라이드 배경이 미디어 배경을 가림)
       const sb = container.querySelector(':scope > .wc-sbg'), firstLayer = container.querySelector(':scope > .wc-layer');
       if (sb && firstLayer && sb.nextElementSibling !== firstLayer) container.insertBefore(sb, firstLayer);
       else if (sb && !firstLayer) container.insertBefore(sb, container.querySelector(':scope > .wc-mtop, :scope > .wc-yt, :scope > .wc-mark'));
-      const mk = motionKey(snap, mainStyle(snap));
+      const mk = camBar ? '' : motionKey(snap, mainStyle(snap));
       persist(container, 'wc-mbase', mk, () => motionHTML(mk, opts.still), false, fade);
       camLayer(container, L0, opts, fade);
     } else ['wc-sbg', 'wc-mbase', 'wc-cam'].forEach(c => persist(container, c, '', null, false, false));   // 방송도 예배당처럼을 끄면 그 층들을 치움
