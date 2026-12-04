@@ -389,7 +389,8 @@ function markAudioPlay() {
 // 🎵 반주 자료 만들기·고치기: 소리 파일 · 반복 · 소리 크기 · 나오는 곳
 async function openAudioItem(id) {
   const src = id ? item(id) : null;
-  const a = { src: '', loop: true, vol: 80, sound: 'tv', ...(src?.audio || {}) };
+  // 새 반주는 반복 꺼짐이 처음 값 (사용자 의견: 한 번 나오고 끝나는 게 보통) — 이미 만든 반주는 저장된 값 그대로
+  const a = { src: '', loop: false, vol: 80, sound: 'tv', ...(src?.audio || {}) };
   const body = openDlg(`
     <div class="dlg-head"><h3>${src ? '🎵 반주 고치기' : '＋ 반주 (예배 순서에 넣기)'}</h3><button class="icon" data-x>✕</button></div>
     <p class="muted small" style="margin-top:0">대표기도·축도 뒤·통성기도·헌금 때 깔 반주를 예배 순서에 넣어 둡니다. 예배 때 이 칸을 누르면 <b>화면은 그대로 두고 소리만</b> 나옵니다. 다음 순서로 넘겨도 반주는 계속 나오고, <b>⏹ 천천히 멈추기</b>를 누르면 3초 동안 소리를 줄이며 멈춥니다.</p>
@@ -517,7 +518,7 @@ async function openVideoItem(id) {
     toast('올리는 중… (영상이 크면 시간이 걸립니다)');
     const up = await api('POST', '/api/media', fd).catch(() => null); if (!up) return;
     const u = up.find(x => isVid(x.url));
-    await loadFiles(u?.url); loadMediaBin().catch(() => {}); drawYtFiles();
+    await loadFiles(u?.url); drawYtFiles();   // 미디어 배경 칸에는 넣지 않음 (영상 자료로 쓸 파일)
     if (u) toast('올렸습니다');
   };
   await loadFiles(isFile ? v.src : '');
@@ -531,6 +532,7 @@ async function openVideoItem(id) {
     try {
       const saved = src ? await api('PUT', '/api/items/' + id, { title: name, video })
         : await api('POST', '/api/items', { type: 'video', title: name, theme: '', slides: [{ text: '' }], video, place: true, after: afterId() });
+      loadMediaBin().catch(() => {});   // 영상 자료가 쓰는 파일은 미디어 배경 칸에서 빠짐
       // 지금 나가는 영상 자료를 고쳤으면 크기·자리·소리·보이는 곳을 바로 맞춤 (영상이 바뀌었으면 다시 누르면 새 영상)
       if (src && snap?.live?.yt?.item === id) goLive({ yt: { place: video.place, psz: video.psz, px: video.px, py: video.py, sound: video.sound, tv: video.tv, obs: video.obs, stage: video.stage } }).catch(() => {});
       selId = saved.id; closeDlg(); toast(src ? '저장했습니다' : '예배 순서에 영상을 넣었습니다 — 예배 때 칸을 누르면 멈춘 채로 나옵니다');
@@ -912,6 +914,26 @@ function groupColor(g) {
   let h = 0; for (const c of g) h = (h * 31 + c.charCodeAt(0)) % 360;
   return `hsl(${h} 60% 45%)`;
 }
+// 슬라이드마다 정렬·글자 크기 (사용자 의견: 슬라이드마다 왼쪽·가운데·오른쪽 · 기본 크기가 안 맞을 때 · 대표기도 / 김민지 권사처럼 두 줄 크기 따로)
+//   빈칸 = 자막 스타일·모양(테마) 그대로 — 예배당 화면에 적용 (방송 자막 바는 자막 스타일 그대로)
+const SL_AL = [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']];
+function slFmtHTML(s) {
+  const n = (k, t, tip, lo, hi) => `<label class="small sl-fmt" title="${tip}">${t} <input type="number" data-f="${k}" min="${lo}" max="${hi}" step="5" value="${Number.isFinite(s[k]) ? +s[k] : ''}" placeholder="100" style="width:62px;padding:3px 6px;font-size:12px">%</label>`;
+  return `<label class="small sl-fmt" title="이 슬라이드만 가로 정렬을 바꿉니다 (예배당 화면)">↔ <select data-f="align" style="padding:3px 6px;font-size:12px"><option value="">정렬 그대로</option>${SL_AL.map(([v, t]) => `<option value="${v}"${s.align === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    n('tsize', '🔠 글자 크기', '이 슬라이드만 글자 크기를 바꿉니다 (100% = 그대로, 빈칸이면 자막 스타일대로)', 30, 300) +
+    n('h1', '첫 줄', '두 줄 이상일 때 첫 줄만 크기를 바꿉니다 (예: 대표기도) — 빈칸이면 그대로', 30, 300) +
+    n('h2', '나머지 줄', '두 줄 이상일 때 둘째 줄부터 크기를 바꿉니다 (예: 김민지 권사) — 빈칸이면 그대로', 20, 300);
+}
+// 칸 값을 슬라이드에 넣음 (빈칸이면 지움)
+function slFmtRead(root, y) {
+  root.querySelectorAll('[data-f]').forEach(el => {
+    const k = el.dataset.f, v = el.value.trim();
+    if (k === 'align') { if (SL_AL.some(a => a[0] === v)) y.align = v; else delete y.align; return; }
+    const lim = k === 'h2' ? [20, 300] : [30, 300], n = Number(v);
+    if (v === '' || !Number.isFinite(n)) delete y[k]; else y[k] = Math.min(lim[1], Math.max(lim[0], Math.round(n)));
+  });
+  return y;
+}
 // 빠른 수정: 슬라이드 글자만 바로 고침 (운영 중 오타)
 function quickEdit(it, s) {
   const body = openDlg(`
@@ -919,6 +941,7 @@ function quickEdit(it, s) {
     <textarea id="qeText" rows="5">${esc(s.text || '')}</textarea>
     <div class="row" style="margin:6px 0 0"><label class="small sl-color" title="이 슬라이드만 글자 색을 바꿉니다 (예배당 화면)">🎨 글자 색 <input type="color" id="qeColor" value="${esc(/^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#ffffff')}"></label>
       <button type="button" class="btn sm" id="qeColorDel" title="모양(테마) 색으로 되돌림"${s.color ? '' : ' hidden'}>기본</button></div>
+    <div class="row wrap sl-fmts" id="qeFmt" style="margin:6px 0 0;gap:8px">${slFmtHTML(s)}</div>
     <p class="muted small">저장하면 바로 화면에도 바뀝니다. (⌘/Ctrl + Enter 저장)</p>
     <div class="dlg-foot"><button class="btn" data-x>취소</button><button class="btn primary" id="qeSave">저장</button></div>`);
   const ta = body.querySelector('#qeText');
@@ -926,7 +949,7 @@ function quickEdit(it, s) {
   body.querySelector('#qeColor').oninput = e => { color = e.target.value; body.querySelector('#qeColorDel').hidden = false; };
   body.querySelector('#qeColorDel').onclick = e => { color = null; e.target.hidden = true; };
   const save = async () => {
-    const slides = it.slides.map(x => { if (x !== s) return x; const y = { ...x, text: ta.value }; if (color) y.color = color; else delete y.color; return y; });
+    const slides = it.slides.map(x => { if (x !== s) return x; const y = { ...x, text: ta.value }; if (color) y.color = color; else delete y.color; return slFmtRead(body.querySelector('#qeFmt'), y); });
     await api('PUT', '/api/items/' + it.id, { slides }); closeDlg(); toast('고쳤습니다');
   };
   body.querySelector('#qeSave').onclick = save;
@@ -1494,6 +1517,7 @@ function openItemEditor(id, focusIndex, preset) {
           ${isHtml || s.htmlFile || s.elements?.length ? '' : `<div class="row" style="margin:6px 0 0"><input data-label list="labelList" placeholder="이름 (1절·후렴…)" value="${esc(s.label || '')}" style="width:150px;padding:4px 8px;font-size:12px">
             <label class="small sl-color" title="이 슬라이드만 글자 색을 바꿉니다 (예배당 화면). [기본]을 누르면 모양(테마) 색으로">🎨 글자 색 <input type="color" data-color value="${esc(/^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#ffffff')}"></label>
             <button type="button" class="btn sm" data-colordel title="이 슬라이드의 글자 색을 모양(테마) 색으로 되돌림"${s.color ? '' : ' hidden'}>기본</button>
+            <span class="row wrap sl-fmts" data-fmt style="margin:0;gap:8px">${slFmtHTML(s)}</span>
             ${/\.(mp4|mov|m4v|webm)$/i.test(s.bg || '') ? `<label class="small" style="display:flex;gap:4px;align-items:center;color:var(--text)"><input type="checkbox" data-sound ${s.sound ? 'checked' : ''}> 🔊 소리 켜고 한 번 재생 (예배당 화면)</label>` : ''}</div>`}
           ${isHtml || s.htmlFile ? '' : `<div class="media-row small">
             <span title="슬라이드 뒤에 깔리는 배경">🖼 배경</span> <span class="mname">${s.bg ? esc(mediaName(s.bg)) : '<span class="muted">없음</span>'}</span>
@@ -1529,6 +1553,8 @@ function openItemEditor(id, focusIndex, preset) {
       // 슬라이드마다 글자 색: 고르면 이 슬라이드만, [기본]으로 모양 색으로 되돌림
       row.querySelector('[data-color]')?.addEventListener('input', e => { s.color = e.target.value; row.querySelector('[data-colordel]').hidden = false; repaint(); });
       row.querySelector('[data-colordel]')?.addEventListener('click', () => { delete s.color; draw(); });
+      row.querySelector('[data-fmt]')?.addEventListener('input', () => { slFmtRead(row.querySelector('[data-fmt]'), s); repaint(); });
+      row.querySelector('[data-fmt]')?.addEventListener('change', () => { slFmtRead(row.querySelector('[data-fmt]'), s); repaint(); });
       row.querySelectorAll('[data-el]').forEach(t => t.addEventListener('input', e => {
         s.elements[+t.dataset.el].text = e.target.value;
         s.text = s.elements.filter(x => x.type === 'text').map(x => x.text).join('\n');
@@ -2076,7 +2102,10 @@ function openStyle(pre, tab) {
         <label>테두리 두께</label><input type="range" id="m_strokeWidth" min="0" max="5" step="0.5" value="${esc(V.main.strokeWidth)}">
         <label>테두리 색</label><input type="color" id="m_stroke" value="${esc(V.main.stroke)}">
         <label>가로 정렬</label><select id="m_align">${['left', 'center', 'right'].map(v => `<option value="${v}" ${v === V.main.align ? 'selected' : ''}>${{ left: '왼쪽', center: '가운데', right: '오른쪽' }[v]}</option>`).join('')}</select>
-        <label>좌우 여백</label><input type="range" id="m_textM" min="0" max="30" step="1" value="${esc(V.main.textM ?? (V.main.textW != null ? (100 - V.main.textW) / 2 : 6))}" title="화면 양옆을 비워 둡니다. 늘리면 그 안에서 줄이 바뀝니다 (큰 LED·가로로 긴 화면). 6%가 예전 그대로">
+        <label class="mBoth">좌우 여백</label><input class="mBoth" type="range" id="m_textM" min="0" max="30" step="1" value="${esc(V.main.textM ?? (V.main.textW != null ? (100 - V.main.textW) / 2 : 6))}" title="화면 양옆을 비워 둡니다. 늘리면 그 안에서 줄이 바뀝니다 (큰 LED·가로로 긴 화면). 6%가 예전 그대로">
+        <label>왼쪽·오른쪽 따로</label><label class="small row" style="margin:0;gap:4px" title="왼쪽 여백과 오른쪽 여백을 다르게 정합니다 (화면 한쪽에 무엇이 있을 때)"><input type="checkbox" id="mSplitM" ${V.main.textML != null || V.main.textMR != null ? 'checked' : ''}> ↔ 왼쪽 여백·오른쪽 여백을 따로 정하기</label>
+        <label class="mLR">왼쪽 여백</label><input class="mLR" type="range" id="m_textML" min="0" max="30" step="1" value="${esc(V.main.textML ?? V.main.textM ?? (V.main.textW != null ? (100 - V.main.textW) / 2 : 6))}">
+        <label class="mLR">오른쪽 여백</label><input class="mLR" type="range" id="m_textMR" min="0" max="30" step="1" value="${esc(V.main.textMR ?? V.main.textM ?? (V.main.textW != null ? (100 - V.main.textW) / 2 : 6))}">
         <label>가로 위치</label><input type="range" id="m_textX" min="-30" max="30" step="1" value="${esc(V.main.textX ?? 0)}" title="글자를 통째로 왼쪽(−)·오른쪽(+)으로 옮깁니다. 정렬(왼쪽·가운데·오른쪽)은 그 안에서 맞춥니다">
         <label>세로 위치</label><select id="m_valign">${['top', 'middle', 'bottom'].map(v => `<option value="${v}" ${v === V.main.valign ? 'selected' : ''}>${{ top: '위', middle: '가운데', bottom: '아래' }[v]}</option>`).join('')}</select>
         <label>세로 미세 조정</label><input type="range" id="m_textY" min="-30" max="30" step="1" value="${esc(V.main.textY ?? 0)}" title="고른 세로 위치(위·가운데·아래)에서 조금 올리거나(−) 내립니다(+)">
@@ -2121,7 +2150,7 @@ function openStyle(pre, tab) {
     const wrap = document.createElement('div'); wrap.className = 'row'; wrap.style.margin = '0';
     el.replaceWith(wrap); wrap.append(el, out);
     const EN = I18N.lang === 'en', v = +el.value;
-    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$|textM$/.test(el.id) ? el.value + '%'
+    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$|textM[LR]?$/.test(el.id) ? el.value + '%'
       : /textX$/.test(el.id) ? (+el.value === 0 ? (EN ? 'center' : '가운데') : +el.value < 0 ? (EN ? 'left ' : '왼쪽 ') + -el.value + '%' : (EN ? 'right ' : '오른쪽 ') + el.value + '%')
       : /textY$/.test(el.id) ? (+el.value === 0 ? (EN ? 'as is' : '그대로') : +el.value < 0 ? (EN ? 'up ' : '위로 ') + -el.value + '%' : (EN ? 'down ' : '아래로 ') + el.value + '%') : el.value);
     el.addEventListener('input', upd); upd();
@@ -2136,11 +2165,29 @@ function openStyle(pre, tab) {
     const [grp, key] = [el.id[0] === 'm' ? 'main' : 'overlay', el.id.slice(2)];
     (T0 ? own()[grp] : st[grp])[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
     if (key === 'textM') delete (T0 ? own()[grp] : st[grp]).textW;   // 예전 이름(너비 %)은 지움
+    if (key === 'textM' || key === 'textML' || key === 'textMR') syncLR(key);
     paint();
   }));
+  // ↔ 왼쪽·오른쪽 여백 따로 (사용자 의견): 켜면 두 막대가 보이고 따로 저장, 끄면 좌우 여백 하나로 (따로 정한 값은 지움)
+  const splitM = body.querySelector('#mSplitM');
+  function syncLR(key) {
+    const o = (T0 ? own() : st).main, rng = id => body.querySelector('#m_' + id);
+    if (key === 'textM') { o.textML = null; o.textMR = null; for (const id of ['textML', 'textMR']) { rng(id).value = o.textM; const sp = rng(id).nextElementSibling; if (sp) sp.textContent = o.textM + '%'; } }
+    else if (key === 'textML' || key === 'textMR') { delete o.textW; const other = key === 'textML' ? 'textMR' : 'textML'; if (o[other] == null) o[other] = +rng(other).value; }
+  }
+  const showLR = () => {
+    body.querySelectorAll('.mLR').forEach(el => ((el.tagName === 'INPUT' ? el.parentElement : el).style.display = splitM.checked ? '' : 'none'));
+    body.querySelectorAll('.mBoth').forEach(el => ((el.tagName === 'INPUT' ? el.parentElement : el).style.display = splitM.checked ? 'none' : ''));   // 따로 정하면 좌우 여백 막대는 숨김
+  };
+  splitM.onchange = () => {
+    const o = (T0 ? own() : st).main;
+    if (splitM.checked) { o.textML = +body.querySelector('#m_textML').value; o.textMR = +body.querySelector('#m_textMR').value; }
+    else { o.textML = null; o.textMR = null; }   // null = 서버에서도 지움
+    showLR(); paint();
+  };
   body.querySelector('#sSave').onclick = async () => { await api('PUT', '/api/style', st); closeDlg(); toast('스타일을 적용했습니다'); };
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
-  paint();
+  showLR(); paint();
 }
 
 // OBS 안내
@@ -2280,7 +2327,7 @@ function openResize(it, s) {
     <div class="dlg-head"><h3>⤡ 그림 크기·자리</h3><button class="icon" data-x>✕</button></div>
     <p class="muted small" style="margin:0 0 8px">그림의 모서리를 끌면 크기(비율 그대로 · Shift 를 누르면 자유롭게), 가운데를 끌면 자리가 바뀝니다. 저장하면 예배당 화면과 방송(그림 그대로 보낼 때)에 같이 적용됩니다.</p>
     <div class="rz-stage"><div class="wc-screen rz-scr"></div><div class="rz-box" title="끌어서 옮기기"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
-    <div class="row" style="margin-top:8px"><button class="btn sm" data-p="100">꽉 차게</button><button class="btn sm" data-p="80">80%</button><button class="btn sm" data-p="60">60%</button><button class="btn sm" data-p="40">40%</button><span class="muted small" id="rzInfo"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-p="100">꽉 차게</button><button class="btn sm" data-p="80">80%</button><button class="btn sm" data-p="60">60%</button><button class="btn sm" data-p="40">40%</button><label class="small" title="크기를 숫자로 정확히 (예: 57) — 다른 자료의 그림과 똑같이 맞출 때">직접 <input type="number" id="rzPct" min="5" max="100" step="1" style="width:64px;padding:3px 6px">%</label><span class="muted small" id="rzInfo"></span></div>
     <div class="row" style="margin-top:6px"${s.img ? ' hidden' : ''}><label class="small">🖼 줄인 그림 둘레 배경 <select id="rzAround"><option value="">없음 (검정)</option></select></label>
       <span class="muted small">미디어 배경을 따로 띄우면 그것이 먼저 보입니다</span></div>
     <div class="dlg-foot"><button class="btn" id="rzReset">원래대로</button><div class="grow"></div><button class="btn" data-x>취소</button>${many > 1 ? `<button class="btn" id="rzAll" title="이 자료의 그림 장 ${many}장 모두 같은 크기·자리로 저장합니다">모든 장에 같게 (${many}장)</button>` : ''}<button class="btn primary" id="rzSave">${many > 1 ? '이 장만 저장' : '저장'}</button></div>`);
@@ -2290,6 +2337,7 @@ function openResize(it, s) {
     WC.thumb(scr, { ...s, box, around: around || undefined }, S.style, it, true);
     Object.assign(bx.style, { left: box.x + '%', top: box.y + '%', width: box.w + '%', height: box.h + '%' });
     info.textContent = `가로 ${Math.round(box.w)}% · 세로 ${Math.round(box.h)}%`;
+    const pc = body.querySelector('#rzPct'); if (pc && document.activeElement !== pc) pc.value = Math.round(box.w);
   };
   let drag = null;
   bx.addEventListener('pointerdown', e => {
@@ -2310,6 +2358,13 @@ function openResize(it, s) {
   const up = () => { drag = null; };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   body.querySelectorAll('[data-p]').forEach(b => (b.onclick = () => { const p = +b.dataset.p; box = { x: (100 - p) / 2, y: (100 - p) / 2, w: p, h: p }; paint(); }));
+  // % 직접 넣기 (사용자 의견: 57%처럼 다른 자료와 똑같이 맞추기 어려움) — 가로 크기 기준, 비율·가운데 자리 그대로
+  body.querySelector('#rzPct').addEventListener('input', e => {
+    const p = Number(e.target.value); if (!Number.isFinite(p) || p < 5 || p > 100) return;
+    const k = p / (box.w || 100), h = Math.min(100, box.h * k), cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    box = { x: Math.min(100 - p, Math.max(0, cx - p / 2)), y: Math.min(100 - h, Math.max(0, cy - h / 2)), w: p, h };
+    paint();
+  });
   body.querySelector('#rzReset').onclick = () => { box = { ...def }; paint(); };
   const arSel = body.querySelector('#rzAround');
   api('GET', '/api/media').then(files => {
@@ -2765,7 +2820,7 @@ function initMbBand() {
 const fitMem = () => { try { return JSON.parse(localStorage.getItem('wc-mb-fit') || '{}') || {}; } catch { return {}; } };
 async function loadMediaBin() {
   if (IS_EDITOR || !$('#mbGrid')) return;
-  mbFiles = (await api('GET', '/api/media')).filter(f => !/\.(mp3|m4a|wav|aac)$/i.test(f.url));
+  mbFiles = (await api('GET', '/api/media?bg=1')).filter(f => !/\.(mp3|m4a|wav|aac)$/i.test(f.url));
   renderMediaBin();
 }
 function renderMediaBin() {

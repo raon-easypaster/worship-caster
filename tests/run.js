@@ -1608,35 +1608,41 @@ async function main() {
     const get = async () => (await api('GET', '/api/state')).items.find(i => i.id === it.id);
     // 바쁠 때(배포 점검 중) 붙이기 화면이 늦게 열려 칸을 못 찾던 일 — 열릴 때까지 기다림
     const tagOpen = () => seen(`document.querySelectorAll('#slides .slide.tagpick').length === 6 && !!document.querySelector('#secNav #tagSave')`);
+    // 누를 것이 나올 때까지 기다렸다 누름 — 없으면 무엇이 없었는지·지금 고른 자료를 알려 줌
+    const clk = async (...qs) => { for (const q of qs) {
+      ok(await seen(`!!document.querySelector(${JSON.stringify(q)})`), '누를 것이 없음: ' + q + ' · 고른 자료 ' + await c.eval('selId') + ' · 붙이기 ' + await c.eval('!!tagMode'));
+      await c.eval(`(document.querySelector(${JSON.stringify(q)}).click(), 1)`); } };
     const tcard = i => `#slides .slide.tagpick[data-t="${i}"]`;
-    await openControl();
+    // 앞 점검이 띄운 자료가 늦게 알려져 고른 자료가 바뀌면 붙이기 화면이 닫힘 → 송출을 비우고 잠깐 기다린 뒤 시작
+    await api('POST', '/api/live', { itemId: null }).catch(() => {});
+    await openControl(); await sleep(600);
     await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
     // 취소하면 아무것도 안 바뀜 (Delete 키도 안 먹음)
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
+    await clk('#tagBtn'); await sleep(300); await tagOpen();
     ok(await seen(`document.querySelectorAll('#slides .slide.tagpick').length === 6 && !!document.querySelector('#secNav #tagSave')`), '곡 구성 붙이기 화면이 안 열림');
-    await c.eval(`(document.querySelector(${JSON.stringify(tcard(0))}).click(), document.querySelector('#secNav [data-tag="1절"]').click(), 1)`); await sleep(200);
+    await clk(tcard(0), '#secNav [data-tag="1절"]'); await sleep(200);
     await c.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })), 1)`); await sleep(300);
-    await c.eval(`(document.querySelector('#tagCancel').click(), 1)`); await sleep(300);
+    await clk('#tagCancel'); await sleep(300);
     let g = await get(); ok(g.slides.length === 6 && !g.slides.some(s => s.label) && !(g.arr || []).length, '취소했는데 바뀜: ' + JSON.stringify(g.slides));
     // 손으로: 1 → 1절, 2·4·6 (Shift 없이 하나씩) → 후렴, 3 → 2절, 5 → 3절
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
-    const tag = async (idx, name) => { for (const i of idx) { await c.eval(`(document.querySelector(${JSON.stringify(tcard(i))}).click(), 1)`); await sleep(120); }
-      await c.eval(`(document.querySelector('#secNav [data-tag=${JSON.stringify(name)}]').click(), 1)`); await sleep(150); };
+    await clk('#tagBtn'); await sleep(300); await tagOpen();
+    const tag = async (idx, name) => { for (const i of idx) { await clk(tcard(i)); await sleep(120); }
+      await clk(`#secNav [data-tag=${JSON.stringify(name)}]`); await sleep(150); };
     await tag([0], '1절'); await tag([1, 3, 5], '후렴'); await tag([2], '2절'); await tag([4], '3절');
-    await c.eval(`(document.querySelector('#tagSave').click(), 1)`);
+    await clk('#tagSave');
     g = await until(async () => { const x = await get(); return x.arr?.length && x; });
     ok(g && g.arr.join() === '1절,후렴,2절,후렴,3절,후렴', '부를 순서: ' + (g && g.arr.join()));
     ok(g.slides.map(s => (s.hidden ? 'H' : '-')).join('') === '---H-H', '숨김: ' + g.slides.map(s => (s.hidden ? 'H' : '-')).join(''));
     ok(await seen(`[...document.querySelectorAll('#slides .slide')].map(d => d.textContent.includes('후렴 글') ? 'C' : 'V').join('') === 'VCVCVC'`), '운영 화면 칸 순서가 다름');
     ok(await seen(`!document.querySelector('#slides .slide.hid')`), '숨긴 되풀이 후렴이 흐린 칸으로 보임');
     // 같은 가사 찾아 후렴으로: 이름을 다 뺐다가 단추 하나로 같은 결과
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
-    await c.eval(`(document.querySelector('#tagAll').click(), 1)`); await sleep(150);
-    await c.eval(`(document.querySelector('#secNav [data-tag=""]').click(), document.querySelector('#tagSave').click(), 1)`);
+    await clk('#tagBtn'); await sleep(300); await tagOpen();
+    await clk('#tagAll'); await sleep(150);
+    await clk('#secNav [data-tag=""]', '#tagSave');
     g = await until(async () => { const x = await get(); return !x.arr.length && x; });
     ok(g && !g.slides.some(s => s.hidden || s.label), '이름 빼기 저장 뒤에도 숨김·이름이 남음: ' + JSON.stringify(g && g.slides));
-    await c.eval(`(document.querySelector('#tagBtn').click(), 1)`); await sleep(300); await tagOpen();
-    await c.eval(`(document.querySelector('#tagAuto').click(), document.querySelector('#tagSave').click(), 1)`);
+    await clk('#tagBtn'); await sleep(300); await tagOpen();
+    await clk('#tagAuto', '#tagSave');
     g = await until(async () => { const x = await get(); return x.arr?.length && x; });
     ok(g && g.arr.join() === '1절,후렴,2절,후렴,3절,후렴' && g.slides.filter(s => s.hidden).length === 2, '같은 가사 찾기 결과: ' + JSON.stringify(g && { arr: g.arr, hid: g.slides.map(s => !!s.hidden) }));
     noErr();
@@ -2376,6 +2382,139 @@ async function main() {
       await api('PUT', '/api/style', before);
       await api('DELETE', '/api/items/' + it.id).catch(() => {});
     }
+  });
+  await check('↔ 왼쪽·오른쪽 여백 따로 (사용자 의견): 왼쪽 10%·오른쪽 25% · 따로 끄면(null) 좌우 여백 하나로 돌아가고 저장값도 지워짐 · 자막 스타일 창에 「따로 정하기」를 켜면 왼쪽·오른쪽 막대', async () => {
+    const it = await api('POST', '/api/items', { type: 'bible', title: '여백 따로 점검', slides: [{ text: '(예시) 아주 긴 구절이 큰 화면에서 이쪽 끝에서 저쪽 끝까지 길게 펼쳐지지 않도록 영역 안에서 줄이 바뀌는지 봅니다', ref: '예시 1:1' }] });
+    const area = `(() => { const s = document.querySelector('#screen').getBoundingClientRect(), w = document.querySelector('#screen .wc-textwrap'); const r = w.getBoundingClientRect();
+      return JSON.stringify({ l: +((r.left - s.left) / s.width).toFixed(3), r: +((s.right - r.right) / s.width).toFixed(3) }); })()`;
+    const before = JSON.parse(JSON.stringify((await api('GET', '/api/state')).style));
+    const near = (a, b) => Math.abs(a - b) < 0.012;
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 }); await c.go(BASE + '/output?nohint', 1200);
+      // 앞 점검이 남긴 종류별 설정은 비우고 시작
+      await api('PUT', '/api/style', { main: { textM: 6, textML: 10, textMR: 25 }, byType: {} }); await sleep(700);
+      let r = JSON.parse(await c.eval(area));
+      ok(near(r.l, 0.10) && near(r.r, 0.25), '왼쪽 10%·오른쪽 25% 가 아님: ' + JSON.stringify(r));
+      // 말씀 탭에서 좌우 여백을 하나로 정하면 그것이 먼저 (전체의 왼쪽·오른쪽 따로보다)
+      await api('PUT', '/api/style', { byType: { bible: { main: { textM: 20 }, overlay: {} } } }); await sleep(700);
+      r = JSON.parse(await c.eval(area));
+      ok(near(r.l, 0.20) && near(r.r, 0.20), '말씀 탭 좌우 여백 20%가 전체 왼쪽·오른쪽 따로에 밀림: ' + JSON.stringify(r));
+      await api('PUT', '/api/style', { byType: {} }); await sleep(300);
+      let st = await api('PUT', '/api/style', { main: { textM: 12, textML: null, textMR: null } }); await sleep(700);
+      ok(st.main.textML === undefined && st.main.textMR === undefined, '따로 끄기(null)인데 저장값이 남음: ' + JSON.stringify(st.main));
+      r = JSON.parse(await c.eval(area));
+      ok(near(r.l, 0.12) && near(r.r, 0.12), '따로 끈 뒤 좌우 여백 12%가 아님: ' + JSON.stringify(r));
+      await openControl();
+      await c.eval(`(document.querySelector('#styleBtn').click(), 1)`);
+      ok(await seen(`!!document.querySelector('#mSplitM') && !!document.querySelector('#m_textML') && !!document.querySelector('#m_textM')`), '자막 스타일 창에 왼쪽·오른쪽 따로 칸이 없음');
+      const vis = JSON.parse(await c.eval(`(() => { const on = id => document.querySelector(id).parentElement.style.display !== 'none';
+        const a = { both: on('#m_textM'), lr: on('#m_textML') }; const cb = document.querySelector('#mSplitM'); cb.checked = true; cb.dispatchEvent(new Event('change'));
+        return JSON.stringify({ a, b: { both: on('#m_textM'), lr: on('#m_textML') } }); })()`));
+      ok(vis.a.both && !vis.a.lr && !vis.b.both && vis.b.lr, '따로 정하기를 켜고 끌 때 막대가 바뀌지 않음: ' + JSON.stringify(vis));
+      await c.eval(`(closeDlg(), 1)`);
+      noErr();
+    } finally {
+      await api('PUT', '/api/style', { ...before, main: { ...before.main, textML: null, textMR: null }, byType: before.byType || {} });
+      await api('POST', '/api/live', { itemId: null }).catch(() => {});
+      await api('DELETE', '/api/items/' + it.id).catch(() => {});
+    }
+  });
+  await check('␣ 스페이스바로 여러 칸 띄운 글자가 예배당 화면·방송 자막에 그대로 (사용자 의견: 줄은 띄워지는데 칸은 안 띄워짐)', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '띄어쓰기 점검', slides: [{ text: '가     나' }] });
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      await c.go(BASE + '/output?nohint', 1000);
+      ok(await seen(`(document.querySelector('#screen .wc-text-main')?.innerText || '').includes('가     나')`), '예배당 화면에서 여러 칸 띄어쓰기가 하나로 합쳐짐: ' + await c.eval(`JSON.stringify(document.querySelector('#screen .wc-text-main')?.innerText)`));
+      await c.go(BASE + '/overlay', 1000);
+      ok(await seen(`(document.querySelector('.wc-ov-text')?.innerText || '').includes('가     나')`), '방송 자막에서 여러 칸 띄어쓰기가 하나로 합쳐짐');
+    } finally {
+      await api('POST', '/api/live', { itemId: null }).catch(() => {});
+      await api('DELETE', '/api/items/' + it.id).catch(() => {});
+      await openControl();
+    }
+  });
+  await check('🎵 새 반주는 「반복」이 꺼진 채로 열림 (사용자 의견) · 이미 반복으로 만든 반주는 고칠 때도 반복 그대로', async () => {
+    const old = await api('POST', '/api/items', { type: 'audio', title: '반복 반주 점검', slides: [{ text: '' }], audio: { src: '', loop: true } });
+    try {
+      await openControl();
+      await c.eval(`(document.querySelector('#newAudio').click(), 1)`);
+      ok(await seen(`!!document.querySelector('#aLoop')`), '반주 창이 안 열림');
+      ok(await c.eval(`document.querySelector('#aLoop').checked`) === false, '새 반주의 반복이 켜져 있음');
+      await c.eval(`(closeDlg(), 1)`);
+      await c.eval(`(openAudioItem(${JSON.stringify(old.id)}), 1)`);
+      ok(await seen(`!!document.querySelector('#aLoop')`), '반주 고치기 창이 안 열림');
+      ok(await c.eval(`document.querySelector('#aLoop').checked`) === true, '이미 반복으로 만든 반주가 꺼진 채로 열림');
+      await c.eval(`(closeDlg(), 1)`);
+      noErr();
+    } finally { await api('DELETE', '/api/items/' + old.id).catch(() => {}); }
+  });
+  await check('🎞 예배 순서의 🎬 영상 자료로 올린 파일은 미디어 배경 칸에 들어가지 않음 (사용자 의견) · 영상 창 파일 목록·🖼 미디어 창에는 그대로 · 영상 자료를 지우면 다시 보임', async () => {
+    const vids = (await api('GET', '/api/media')).filter(m => /\.mp4$/i.test(m.url));
+    ok(vids.length >= 1, '시험용 영상이 없음');
+    const u = vids[0].url;
+    const it = await api('POST', '/api/items', { type: 'video', title: '영상 자료 점검', slides: [{ text: '' }], video: { src: u } });
+    try {
+      ok(!(await api('GET', '/api/media?bg=1')).some(m => m.url === u), '영상 자료의 파일이 미디어 배경 목록에 들어감');
+      ok((await api('GET', '/api/media')).some(m => m.url === u), '영상 창 파일 목록에서 빠짐');
+      ok((await api('GET', '/api/media?all=1')).some(m => m.url === u), '🖼 미디어 창에서 빠짐');
+      await openControl();
+      ok(await seen(`!!document.querySelector('#mbGrid') && ![...document.querySelectorAll('#mbGrid [data-url]')].some(e => e.dataset.url === ${JSON.stringify(u)})`), '운영 화면 미디어 배경 칸에 영상 자료 파일이 보임');
+    } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
+    ok((await api('GET', '/api/media?bg=1')).some(m => m.url === u), '영상 자료를 지웠는데 미디어 배경 목록에 다시 안 나옴');
+  });
+  await check('🔠 슬라이드마다 정렬·글자 크기·첫 줄/나머지 줄 크기 (사용자 의견: 대표기도 / 김민지 권사) · 정하지 않은 슬라이드는 그대로 · 빠른 수정 창에서 고치고 빈칸이면 지움', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '슬라이드 모양 점검', slides: [{ text: '대표기도\n김민지 권사', align: 'left', tsize: 150, h1: 120, h2: 70 }, { text: '그대로\n둘째 줄' }] });
+    // 웹 편집기에서 온 이상한 값은 버림 (따옴표로 운영 화면 HTML을 깨뜨리지 못하게)
+    const bad = await api('POST', '/api/items', { type: 'text', title: '이상한 값', slides: [{ text: 'x', align: 'x" onmouseover="1', tsize: '"><b>', h1: 999, h2: -5 }] });
+    ok(bad.slides[0].align === undefined && bad.slides[0].tsize === undefined && bad.slides[0].h1 === 300 && bad.slides[0].h2 === 20, '이상한 정렬·크기 값을 받아들임: ' + JSON.stringify(bad.slides[0]));
+    await api('DELETE', '/api/items/' + bad.id);
+    const m = `(() => { const w = document.querySelector('#screen .wc-textwrap'), t = document.querySelector('#screen .wc-text-main'); if (!w || !t) return 'null';
+      const f = e => e ? parseFloat(getComputedStyle(e).fontSize) : 0, a = t.querySelector('.wc-head, .wc-l1'), b = t.querySelector('.wc-sub, .wc-l2');
+      return JSON.stringify({ al: w.style.textAlign, fs: f(t), r1: a ? +(f(a) / f(t)).toFixed(2) : 0, r2: b ? +(f(b) / f(t)).toFixed(2) : 0 }); })()`;
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 1 });
+      await c.go(BASE + '/output?nohint', 1000);
+      const plain = JSON.parse(await c.eval(m));
+      await api('POST', '/api/live', { itemId: it.id, index: 0 }); await sleep(700);
+      const own = JSON.parse(await c.eval(m));
+      ok(own.al === 'left', '이 슬라이드만 왼쪽 정렬이 안 됨: ' + JSON.stringify(own));
+      ok(Math.abs(own.fs / plain.fs - 1.5) < 0.05, '글자 크기 150%가 아님: ' + JSON.stringify({ own, plain }));
+      ok(Math.abs(own.r1 - 1.2) < 0.03 && Math.abs(own.r2 - 0.7) < 0.03, '첫 줄 120%·나머지 줄 70%가 아님: ' + JSON.stringify(own));
+      ok(plain.al !== 'left' || (await api('GET', '/api/state')).style.main.align === 'left', '정하지 않은 슬라이드까지 바뀜: ' + JSON.stringify(plain));
+      // 빠른 수정 창: 둘째 슬라이드를 오른쪽·80% 로, 첫 슬라이드의 크기 칸을 비우면 지워짐
+      await openControl();
+      ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(it.id)})`), '자료가 운영 화면에 안 들어옴');
+      await c.eval(`(quickEdit(item(${JSON.stringify(it.id)}), item(${JSON.stringify(it.id)}).slides[1]), 1)`);
+      ok(await seen(`!!document.querySelector('#qeFmt [data-f=align]') && !!document.querySelector('#qeFmt [data-f=h2]')`), '빠른 수정 창에 정렬·글자 크기 칸이 없음');
+      await c.eval(`(() => { const q = s => document.querySelector('#qeFmt ' + s); q('[data-f=align]').value = 'right'; q('[data-f=tsize]').value = '80'; document.querySelector('#qeSave').click(); return 1; })()`);
+      let g = await until(async () => { const x = (await api('GET', '/api/state')).items.find(i => i.id === it.id); return x.slides[1].align === 'right' && x; });
+      ok(g && g.slides[1].tsize === 80 && g.slides[1].h1 === undefined, '빠른 수정에서 정렬·크기가 저장되지 않음: ' + JSON.stringify(g && g.slides[1]));
+      await c.eval(`(quickEdit(item(${JSON.stringify(it.id)}), item(${JSON.stringify(it.id)}).slides[0]), 1)`);
+      ok(await seen(`document.querySelector('#qeFmt [data-f=tsize]')?.value === '150'`), '빠른 수정 창에 저장된 크기가 안 보임');
+      await c.eval(`(() => { document.querySelector('#qeFmt [data-f=tsize]').value = ''; document.querySelector('#qeFmt [data-f=align]').value = ''; document.querySelector('#qeSave').click(); return 1; })()`);
+      g = await until(async () => { const x = (await api('GET', '/api/state')).items.find(i => i.id === it.id); return x.slides[0].tsize === undefined && x; });
+      ok(g && g.slides[0].align === undefined && g.slides[0].h1 === 120, '빈칸으로 지운 값이 남거나 다른 값까지 지워짐: ' + JSON.stringify(g && g.slides[0]));
+      noErr();
+    } finally {
+      await api('POST', '/api/live', { itemId: null }).catch(() => {});
+      await api('DELETE', '/api/items/' + it.id).catch(() => {});
+    }
+  });
+  await check('⤡ 그림 크기 % 직접 넣기 (사용자 의견: 57%처럼 다른 자료와 똑같이) · 넣은 크기로 저장', async () => {
+    const media = await api('GET', '/api/media');
+    const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];
+    const it = await api('POST', '/api/items', { type: 'score', title: '크기 % 점검', slides: [{ bg: pic.url, fit: 'contain' }], place: true });
+    try {
+      await openControl();
+      await c.eval(`(openResize(item(${JSON.stringify(it.id)}), item(${JSON.stringify(it.id)}).slides[0]), 1)`);
+      ok(await seen(`!!document.querySelector('#rzPct')`), '그림 크기 창에 % 칸이 없음');
+      await c.eval(`(() => { const e = document.querySelector('#rzPct'); e.value = '57'; e.dispatchEvent(new Event('input')); return 1; })()`);
+      ok(await seen(`document.querySelector('#rzInfo').textContent.includes('가로 57%')`), '57%를 넣어도 크기가 안 바뀜: ' + await c.eval(`document.querySelector('#rzInfo').textContent`));
+      await c.eval(`(document.querySelector('#rzSave').click(), 1)`);
+      const b = await until(async () => (await api('GET', '/api/state')).items.find(x => x.id === it.id)?.slides[0].box, 5000);
+      ok(b && Math.round(b.w) === 57 && b.x >= 0 && b.x + b.w <= 100.01, '57%로 저장되지 않음: ' + JSON.stringify(b));
+      noErr();
+    } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
   });
   await check('📺 유튜브·내 영상 크기·자리: 예배당 화면에서 오른쪽 위 등 구석에 작게(크기 %) · 뒤로 슬라이드가 보임 · 다음 영상에도 그대로 · 화면 가득으로 되돌림 · 방송·프롬프터는 화면 가득 (사용자 의견)', async () => {
     const vids = (await api('GET', '/api/media')).filter(m => /\.mp4$/i.test(m.url));

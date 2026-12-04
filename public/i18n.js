@@ -558,6 +558,16 @@
     '송출 조작은 운영 컴퓨터에서만 됩니다 (⚙︎ 설정에서 휴대폰 리모컨을 켜면 휴대폰에서도 됨)': 'Output controls work only on the operator computer (turn on the phone remote in ⚙︎ Settings to use a phone)',
     '다른 사이트에서 온 요청은 막혀 있습니다': 'Requests from other sites are blocked', '허용되지 않은 주소입니다': 'Address not allowed',
     '슬라이드 파일이 없습니다': 'Slide file not found',
+    // ── 0.24: 왼쪽·오른쪽 여백 따로 · 슬라이드마다 정렬·글자 크기 · 그림 크기 % ──
+    '왼쪽·오른쪽 따로': 'Left / right separately', '↔ 왼쪽 여백·오른쪽 여백을 따로 정하기': '↔ Set the left and right margins separately',
+    '왼쪽 여백과 오른쪽 여백을 다르게 정합니다 (화면 한쪽에 무엇이 있을 때)': 'Sets different left and right margins (when something sits on one side of the screen)',
+    '왼쪽 여백': 'Left margin', '오른쪽 여백': 'Right margin', '정렬 그대로': 'Align as set',
+    '이 슬라이드만 가로 정렬을 바꿉니다 (예배당 화면)': 'Changes the alignment of this slide only (sanctuary screen)',
+    '🔠 글자 크기': '🔠 Text size', '첫 줄': 'First line', '나머지 줄': 'Other lines',
+    '이 슬라이드만 글자 크기를 바꿉니다 (100% = 그대로, 빈칸이면 자막 스타일대로)': 'Changes the text size of this slide only (100% = as is, empty = Caption Style)',
+    '두 줄 이상일 때 첫 줄만 크기를 바꿉니다 (예: 대표기도) — 빈칸이면 그대로': 'With two or more lines, sizes the first line only (e.g. a title) — empty = as is',
+    '두 줄 이상일 때 둘째 줄부터 크기를 바꿉니다 (예: 김민지 권사) — 빈칸이면 그대로': 'With two or more lines, sizes the second line onward (e.g. a name) — empty = as is',
+    '직접': 'Exact', '크기를 숫자로 정확히 (예: 57) — 다른 자료의 그림과 똑같이 맞출 때': 'Type an exact size (e.g. 57) — to match a picture in another item',
   };
   // 숫자·이름이 들어가는 문장
   const RX = [

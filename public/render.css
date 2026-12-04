@@ -13,7 +13,8 @@
 .wc-img { position: absolute; inset: 5cqh 5cqw; background: center / contain no-repeat; object-fit: contain; width: 90cqw; height: 90cqh; }
 .wc-bg { position: absolute; inset: 0; width: 100%; height: 100%; background-position: center; background-repeat: no-repeat; object-fit: cover; }
 .wc-textwrap { position: absolute; inset: 7cqh 6cqw; display: flex; flex-direction: column; }
-.wc-text-main { white-space: normal; word-break: keep-all; }
+/* pre-wrap: 스페이스바로 여러 칸 띄운 것을 그대로 (사용자 의견) — 줄 끝 빈칸은 가운데 맞춤에 영향 없음 */
+.wc-text-main, .wc-ov-text { white-space: pre-wrap; word-break: keep-all; }
 .wc-ref { color: #ffe9a8; margin-top: 2cqh; font-weight: 700; text-shadow: 0 .3cqh 1cqh rgba(0,0,0,.8); }
 .wc-el { position: absolute; box-sizing: border-box; overflow: hidden; }
 .wc-text { white-space: normal; word-break: keep-all; line-height: 1.25; padding: .6cqh 1cqw; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Noto Sans', 'Noto Sans Thai', 'Noto Sans Myanmar', sans-serif; }

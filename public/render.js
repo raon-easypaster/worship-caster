@@ -290,7 +290,13 @@
   function mainStyle(snap) {
     const { name, motion, base, bgImg, ...t } = themeOf(snap);
     const { motionOn, aspect, ...ty } = typeStyle(snap).main;
-    return safeMain({ ...snap.style.main, ...t, ...ty });
+    // 모양·종류별(예: 말씀 탭)에서 좌우 여백을 하나로 정했으면, 전체에서 따로 정한 왼쪽·오른쪽 여백보다 그것이 먼저
+    const out = { ...snap.style.main };
+    for (const o of [t, ty]) {
+      if ((o.textM != null || o.textW != null) && o.textML == null && o.textMR == null) { delete out.textML; delete out.textMR; }
+      Object.assign(out, o);
+    }
+    return safeMain(out);
   }
   // 유튜브·내 영상 크기·자리 (예배당 화면): 구석에 16:9 상자, 그 뒤로 슬라이드·배경이 그대로 보임
   function ytPlaceCss(y) {
@@ -312,10 +318,12 @@
   //   모두 예전 값이면 '' (CSS 그대로 — 기존 화면은 바뀌지 않음)
   function areaCss(st, scroll = false) {
     const m = st.textM != null ? num(st.textM, 6, 0, 30) : st.textW != null ? (100 - num(st.textW, 88, 40, 100)) / 2 : 6;
+    // textML·textMR: 왼쪽·오른쪽 여백 따로 (사용자 의견) — 없으면 좌우 여백(textM) 그대로
+    const ml = st.textML != null ? num(st.textML, m, 0, 30) : m, mr = st.textMR != null ? num(st.textMR, m, 0, 30) : m;
     const x = num(st.textX, 0, -30, 30), y = num(st.textY, 0, -30, 30);
-    if (m === 6 && x === 0 && y === 0) return '';
-    const bx = scroll && m === 6 ? 3.5 : m, by = scroll ? 4 : 7;
-    const l = Math.max(0, bx + x), r = Math.max(0, bx - x), t = Math.max(0, by + y), b = Math.max(0, by - y);
+    if (ml === 6 && mr === 6 && x === 0 && y === 0) return '';
+    const by = scroll ? 4 : 7, sb = v => (scroll && v === 6 ? 3.5 : v);
+    const l = Math.max(0, sb(ml) + x), r = Math.max(0, sb(mr) - x), t = Math.max(0, by + y), b = Math.max(0, by - y);
     return `left:${+l.toFixed(2)}cqw;right:${+r.toFixed(2)}cqw;top:${+t.toFixed(2)}cqh;bottom:${+b.toFixed(2)}cqh;`;
   }
   // 📖 교독문 인도자·회중 구분: 슬라이드에 줄마다 읽는 사람(roles)이 있고 줄 수가 맞을 때만 (글을 고쳐 줄 수가 달라지면 예전처럼)
@@ -409,23 +417,31 @@
     const lines = String(s.text || '').split('\n');
     // 슬라이드마다 글자 색 (✎ 편집·빠른 수정에서 고름) — 정하면 이 슬라이드만 모양(테마)·자막 스타일의 글자 색 대신
     const sc = /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : null;
+    // 슬라이드마다 정렬·글자 크기 (✎ 편집·빠른 수정, 사용자 의견) — 정하지 않으면 자막 스타일·모양(테마) 그대로
+    //   align: 왼쪽·가운데·오른쪽 · tsize: 글자 크기 %(100 = 그대로) · h1·h2: 첫 줄·나머지 줄 크기 %(두 줄 이상일 때, 예: 대표기도 / 김민지 권사)
+    const al = pick(s.align, ['left', 'center', 'right'], st.align);
+    const fsz = +(st.size * num(s.tsize, 100, 30, 300) / 100).toFixed(3);
+    const h1 = s.h1 != null && s.h1 !== '' ? num(s.h1, 100, 30, 300) / 100 : null, h2 = s.h2 != null && s.h2 !== '' ? num(s.h2, 100, 20, 300) / 100 : null;
     let body;
     if (st.headline && lines[0].trim()) {
       const rest = lines.slice(1).join('\n').trim();
-      // 첫 줄 크기·나머지 줄 크기: 모양(테마)에서 고름 (없으면 예전 1.2배 · 0.8배, 한 줄뿐이면 첫 줄을 1.3/1.2 만큼 더 크게)
-      const hs = num(st.headSize, 1.2, 0.6, 3), ss = num(st.subSize, 0.8, 0.3, 1.5);
-      body = `<div class="wc-head" style="color:${sc || st.headColor};font-size:${+(rest ? hs : hs * 1.3 / 1.2).toFixed(3)}em">${esc(lines[0])}</div>` +
+      // 첫 줄 크기·나머지 줄 크기: 모양(테마)에서 고름 (없으면 예전 1.2배 · 0.8배, 한 줄뿐이면 첫 줄을 1.3/1.2 만큼 더 크게) — 슬라이드에서 정하면 그 값
+      const hs = num(st.headSize, 1.2, 0.6, 3), ss = h2 ?? num(st.subSize, 0.8, 0.3, 1.5);
+      body = `<div class="wc-head" style="color:${sc || st.headColor};font-size:${+(h1 ?? (rest ? hs : hs * 1.3 / 1.2)).toFixed(3)}em">${esc(lines[0])}</div>` +
         (rest ? `<div class="wc-sub" style="font-size:${ss}em">${esc(rest).replace(/\n/g, '<br>')}</div>` : '');
+    } else if ((h1 != null || h2 != null) && lines.length > 1 && !(s.roles && readingBody(snap, s) != null)) {
+      const rest = lines.slice(1).join('\n');
+      body = `<div class="wc-l1" style="font-size:${h1 ?? 1}em">${esc(lines[0])}</div><div class="wc-l2" style="font-size:${h2 ?? 1}em">${esc(rest).replace(/\n/g, '<br>')}</div>`;
     } else body = readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>');
     if (scrollOn(snap, 'main')) {
       const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
       return inner + `<div class="wc-scrollwrap" style="${areaCss(st, true)}"><div class="wc-scroll"><i class="wc-rod"></i>
-        <div class="wc-paper" style="justify-content:${jc};text-align:${st.align}">
-        <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;font-weight:${st.bold ? 700 : 400};
+        <div class="wc-paper" style="justify-content:${jc};text-align:${al}">
+        <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;font-weight:${st.bold ? 700 : 400};
           line-height:${lhFor(s.text || '', st.lineHeight)}${sc ? `;color:${sc}` : ''}">${body}</div>${rf}</div><i class="wc-rod"></i></div></div>`;
     }
-    return inner + `<div class="wc-textwrap" style="${areaCss(st)}justify-content:${jc};text-align:${st.align}">
-      <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${st.size}cqh;color:${sc || st.color};font-weight:${st.bold ? 700 : 400};
+    return inner + `<div class="wc-textwrap" style="${areaCss(st)}justify-content:${jc};text-align:${al}">
+      <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;color:${sc || st.color};font-weight:${st.bold ? 700 : 400};
         line-height:${lhFor(s.text || '', st.lineHeight)};text-shadow:${textShadow(st)};${st.strokeWidth ? `-webkit-text-stroke:${st.strokeWidth / 10}cqh ${st.stroke};paint-order:stroke fill;` : ''}">${body}</div>${ref}</div>`;
   }
 

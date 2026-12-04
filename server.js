@@ -151,15 +151,24 @@ function arrangeFields(b, it) {
   // 하나도 없으면 undefined → 저장(JSON)할 때 칸이 빠짐 (마지막 순서를 지운 경우도 지워짐)
   return arrs.length ? { arrs, arrName } : { arrs: undefined, arrName: undefined };
 }
+const SLIDE_FMT = { tsize: [30, 300], h1: [30, 300], h2: [20, 300] };
+function cleanSlideFmt(x) {
+  const y = { ...x };
+  if (!['left', 'center', 'right'].includes(y.align)) delete y.align;
+  for (const [k, [lo, hi]] of Object.entries(SLIDE_FMT)) {
+    const n = typeof y[k] === 'number' ? y[k] : NaN;
+    if (Number.isFinite(n)) y[k] = Math.min(hi, Math.max(lo, Math.round(n))); else delete y[k];
+  }
+  return y;
+}
 function itemFields(b, it = {}) {
   return {
     title: String(b.title ?? it.title ?? '새 자료').slice(0, 200),
     type: ITEM_TYPES.includes(b.type) ? b.type : (it.type || 'song'),
     // 슬라이드 이름(곡 구성)은 짧은 글자만
-    slides: Array.isArray(b.slides) ? b.slides.filter(x => x && typeof x === 'object').map(x => {
-      if (x.label == null || x.label === '') { const { label, ...rest } = x; return rest; }
-      return { ...x, label: String(x.label).trim().slice(0, 20) };
-    }) : (it.slides || []),
+    //   슬라이드마다 정렬·글자 크기(align·tsize·h1·h2): 정해진 값·범위의 숫자만 (웹 편집기에서 온 이상한 값은 버림)
+    slides: Array.isArray(b.slides) ? b.slides.filter(x => x && typeof x === 'object').map(x => cleanSlideFmt(
+      x.label == null || x.label === '' ? (({ label, ...rest }) => rest)(x) : { ...x, label: String(x.label).trim().slice(0, 20) })) : (it.slides || []),
     noBroadcast: b.noBroadcast !== undefined ? !!b.noBroadcast : !!it.noBroadcast,
     bcFull: b.bcFull !== undefined ? !!b.bcFull : !!it.bcFull,
     // 말씀 배경: 'on' 📜 두루마리 · 'off' 기존 모양 · '' 🎨 자막 스타일(말씀 탭) 설정을 따름
@@ -672,13 +681,14 @@ const STYLE_RULES = {
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',
-  textW: [40, 100], textM: [0, 30], textX: [-30, 30], textY: [-30, 30],   // 글자 영역 — 좌우 여백(%)·가로 위치·세로 위치 미세 조정 (textW 는 예전 이름: 너비 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
+  textW: [40, 100], textM: [0, 30], textML: [0, 30], textMR: [0, 30], textX: [-30, 30], textY: [-30, 30],   // 글자 영역 — 좌우 여백(%)·가로 위치·세로 위치 미세 조정 (textW 는 예전 이름: 너비 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
 };
 function cleanStyle(src, base) {
   const out = { ...base };
   for (const [k, v] of Object.entries(src || {})) {
     const r = STYLE_RULES[k];
     if (!r) continue;
+    if (v === null && (k === 'textML' || k === 'textMR')) { delete out[k]; continue; }   // 왼쪽·오른쪽 따로 끄기: null 이면 지움 (좌우 여백 하나로)
     if (r === 'color') { if (/^#[0-9a-f]{3,8}$/i.test(String(v))) out[k] = v; }
     else if (r === 'bool') out[k] = !!v;
     else if (r === 'font') { if (/^[\w\s',\-가-힣]{1,120}$/.test(String(v))) out[k] = v; }
@@ -989,7 +999,14 @@ app.get('/api/media', needAuth, (req, res) => {
   // 예전(0.18.0 까지) PDF·악보 장 그림 중 자료를 지워 주인 없이 남은 것: 이름 모양 '…_p숫자(_칸)_xxxx.jpg' 로 알아봄 — 배경 목록에서는 빼고,
   //   🖼 미디어 창(?all=1)에는 보여서 직접 지울 수 있게
   const all = req.query.all === '1';
-  const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !/^(ppt|pdf)_/.test(f) && !pageImgs.has(f.normalize('NFC')) && (all || !OLD_PAGE_RE.test(f)))
+  // 예배 순서의 🎬 영상 자료·🎵 반주 자료로 올린 파일도 미디어 배경 목록에는 넣지 않음 (사용자 의견: 영상 파일을 올리니 미디어 배경에 저절로 들어감)
+  //   미디어 배경 칸(?bg=1)에서만 뺌 — 영상·반주 창의 파일 고르기 목록과 🖼 미디어 창에는 그대로
+  const itemFiles = new Set();
+  if (!all && req.query.bg === '1') for (const i of db.items) {
+    const u = i.type === 'video' ? i.video?.src : i.type === 'audio' ? i.audio?.src : '';
+    if (/^\/media\//.test(u || '')) { let n = u.slice(7); try { n = decodeURIComponent(n); } catch {} itemFiles.add(n.normalize('NFC')); }
+  }
+  const files = fs.readdirSync(MEDIA_DIR).filter(f => mediaExt.test(f) && !/^(ppt|pdf)_/.test(f) && !pageImgs.has(f.normalize('NFC')) && (all || (!OLD_PAGE_RE.test(f) && !itemFiles.has(f.normalize('NFC')))))
     .map(f => ({ url: '/media/' + f, name: f, size: fs.statSync(path.join(MEDIA_DIR, f)).size }));
   // 🎞 순서 (사용자 의견: 자주 쓰는 배경을 앞으로): 끌어서 정한 순서(settings.mediaOrder) 먼저, 나머지는 예전처럼 이름 순
   const at = new Map((db.settings.mediaOrder || []).map((n, i) => [String(n).normalize('NFC'), i]));
