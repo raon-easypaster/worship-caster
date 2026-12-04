@@ -3355,10 +3355,10 @@ async function main() {
         // 운영 화면에 안내 창이 저절로 뜸
         await c.go(B2 + '/control', 2500);
         await until(() => c.eval(`!!document.querySelector('#updDlg')?.open`), 6000);   // 바쁜 컴퓨터에서도 창이 뜰 때까지
-        const dl = await c.eval(`({ open: !!document.querySelector('#updDlg')?.open, t: document.querySelector('#updDlg')?.innerText || '', btn: !!document.querySelector('#updBtn'),
+        const dl = await c.eval(`({ open: !!document.querySelector('#updDlg')?.open, t: document.querySelector('#updDlg')?.innerText || '', btn: !!document.querySelector('#updBtn'), gh: !!document.querySelector('#updDlg a[href*="github"]'),
           why: { dlg: typeof dlg !== 'undefined' && dlg.open ? (document.querySelector('#dlg h3')?.textContent || '창') : '', live: snap?.live?.itemId || null, clear: !!snap?.live?.clear,
             later: localStorage.getItem('wc-upd-later'), notice: !!document.querySelector('#winNotice'), url: location.href } })`);
-        ok(dl.open && dl.t.includes('v99.0.0') && dl.t.includes('점검용 새 기능') && dl.t.includes('지금 업데이트') && dl.btn, '안내 창: ' + JSON.stringify(dl));
+        ok(dl.open && dl.t.includes('v99.0.0') && dl.t.includes('점검용 새 기능') && dl.t.includes('지금 업데이트') && dl.btn && !dl.gh && !dl.t.includes('GitHub'), '안내 창(깃허브 바로가기는 없어야 함): ' + JSON.stringify(dl));
         await c.eval(`(document.querySelector('#updDlg .upd-later').click(), 1)`);
         // 확인값이 틀리면 설치하지 않음
         const bad = await post('/api/update/install');

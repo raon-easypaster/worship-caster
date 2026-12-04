@@ -3659,7 +3659,6 @@ function showUpdate(u) {
       <div class="upd-ver"><span>v${esc(u.current)}</span> → <b>v${esc(u.latest)}</b></div></div>
     <div class="upd-body"><div class="small muted">업데이트 내용</div>
       <div class="upd-notes" data-noi18n>${mdLite(u.notes) || `<p class="muted">설명이 없습니다</p>`}</div>
-      ${u.page ? `<a class="small" href="${esc(u.page)}" target="_blank" rel="noopener">GitHub에서 전체 보기</a>` : ''}
       <p class="small muted upd-hint">${u.canInstall ? '자료(예배 순서·찬양·설정)는 그대로 남습니다. 받은 뒤 프로그램이 잠깐 꺼졌다가 새 버전으로 다시 켜집니다. 예배 중에는 하지 마세요.' : '이 버전은 자동 설치 파일이 없습니다. 받는 곳에서 새 앱(폴더)을 받아 바꿔 넣으세요. 자료는 그대로 남습니다.'}</p>
       <div class="upd-msg small"></div>
       <button class="btn primary upd-go">${u.canInstall ? '지금 업데이트' : '받는 곳 열기'}</button>
