@@ -80,7 +80,7 @@ function renderServices() {
       <span class="acts"><button class="icon" data-a="copy" title="복제 — 똑같은 것을 바로 아래에 하나 더 (⌘C · ⌘V 도 됨)">⧉</button><button class="icon" data-a="up" title="위로">↑</button><button class="icon" data-a="down" title="아래로">↓</button><button class="icon" data-a="rm" title="순서에서 빼기">✕</button></span>`;
     li.onclick = e => {
       const a = e.target.dataset.a;
-      if (!a) return select(id);
+      if (!a) return select(id, { scroll: true });   // 📜 전체 이어 보기면 그 자료 자리로 옮김
       e.stopPropagation();
       if (a === 'copy') return copyItem(id, id);
       const ids = [...svc.itemIds];
@@ -993,7 +993,11 @@ function renderLive() {
   renderSecNav();
 }
 
-function select(id) { selId = id; renderServices(); renderLib(); renderSlides(); }
+function select(id, o = {}) {
+  selId = id; renderServices(); renderLib(); renderSlides();
+  // 📜 전체 이어 보기에서 예배 순서를 고르면 그 자료가 맨 위에 보이게 (사용자 의견)
+  if (o.scroll && allViewOn()) $(`#slides .allsec[data-sec="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+}
 
 // ── 송출 ─────────────────────────────────────────
 // 다른 운영 창이 자막을 넘기는 중이면 이 창은 쉬게 함 (실수로 두 창에서 넘기는 일 방지)

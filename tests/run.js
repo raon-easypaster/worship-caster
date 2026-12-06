@@ -1708,6 +1708,25 @@ async function main() {
     ok(await seen(`!document.querySelector('#slides .allsec') && document.querySelector('#slides').classList.contains('grid') && S.settings.continuous === false`), '끄면 한 자료 보기로 안 돌아감');
     await c.eval(`(goLive({ reset: true }), 1)`); await sleep(300); noErr();
   });
+  await check('📜 전체 이어 보기: 왼쪽 예배 순서를 누르면 그 자료 자리로 옮겨 감 (맨 위에) · 맨 아래 자료 → 맨 위 자료도', async () => {
+    const big = await api('POST', '/api/items', { type: 'text', title: '자리 옮김 점검', slides: Array.from({ length: 16 }, (_, i) => ({ text: '칸 ' + (i + 1) })), place: true });
+    await openControl();
+    await c.eval(`(S.settings.continuous || document.querySelector('#allView').click(), 1)`); await sleep(700);
+    const liOf = id => `[...document.querySelectorAll('#serviceList li')][service().itemIds.filter(x => item(x)).indexOf(${JSON.stringify(id)})]`;
+    const gap = id => `(() => { const sc = document.querySelector('#slides').closest('.center-main'), sec = document.querySelector('#slides .allsec[data-sec=${JSON.stringify(id)}]');
+      return { top: Math.round(sec.getBoundingClientRect().top - sc.getBoundingClientRect().top), st: sc.scrollTop, atEnd: sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2 }; })()`;
+    await c.eval(`(document.querySelector('#slides').closest('.center-main').scrollTop = 0, 1)`); await sleep(200);
+    await c.eval(`(${liOf(big.id)}.click(), 1)`); await sleep(600);
+    let g = await c.eval(gap(big.id));
+    ok(await c.eval(`selId === ${JSON.stringify(big.id)}`), '누른 자료가 골라지지 않음');
+    ok(g.st > 0 && (Math.abs(g.top) <= 40 || g.atEnd), `맨 아래 자료로 안 옮겨 감 (위치 ${g.top}, 스크롤 ${g.st})`);
+    const first = await c.eval(`service().itemIds.find(x => item(x))`);
+    await c.eval(`(${liOf(first)}.click(), 1)`); await sleep(600);
+    g = await c.eval(gap(first));
+    ok(Math.abs(g.top) <= 40, `맨 위 자료로 안 돌아옴 (위치 ${g.top})`);
+    await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(500);
+    await api('DELETE', '/api/items/' + big.id); noErr();
+  });
   await check('📜 전체 이어 보기 [✕ 순서에서 빼기]: 예배 순서에서만 빠지고 내용(문구)은 지워지지 않고 자료실에 남음 · ＋로 다시 넣기', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '빼기 점검 문구', slides: [{ text: '보관될 내용' }], place: true });
     await openControl();
