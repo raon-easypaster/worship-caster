@@ -924,6 +924,18 @@ function slFmtHTML(s) {
     n('h1', '첫 줄', '두 줄 이상일 때 첫 줄만 크기를 바꿉니다 (예: 대표기도) — 빈칸이면 그대로', 30, 300) +
     n('h2', '나머지 줄', '두 줄 이상일 때 둘째 줄부터 크기를 바꿉니다 (예: 김민지 권사) — 빈칸이면 그대로', 20, 300);
 }
+// 빈칸(= 100%)에서 ▲▼ 화살표·키를 누르면 100에서 시작해 95·105로 (사용자 의견: 빈칸이면 브라우저가 맨 아래 30·20으로 뛰었음)
+function slFmtStart(e) {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== 'number' || !el.closest('.sl-fmt') || el.value.trim() !== '') return;
+  if (e.type === 'keydown' && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) return;
+  if (e.type === 'pointerdown' && e.clientX < el.getBoundingClientRect().right - 22) return;   // ▲▼ 단추 자리만 (글자 칸을 눌러 숫자를 쓸 때는 그대로)
+  if (e.type === 'wheel' && document.activeElement !== el) return;
+  el.value = '100';
+}
+document.addEventListener('keydown', slFmtStart, true);
+document.addEventListener('pointerdown', slFmtStart, true);
+document.addEventListener('wheel', slFmtStart, { capture: true, passive: true });
 // 칸 값을 슬라이드에 넣음 (빈칸이면 지움)
 function slFmtRead(root, y) {
   root.querySelectorAll('[data-f]').forEach(el => {

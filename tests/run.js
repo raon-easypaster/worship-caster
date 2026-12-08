@@ -2519,6 +2519,44 @@ async function main() {
       await api('DELETE', '/api/items/' + it.id).catch(() => {});
     }
   });
+  await check('🔠 빈 글자 크기 칸에서 ▼ 키·▼ 단추를 누르면 100→95→90 (사용자 의견: 바로 30·20으로 뛰던 것) · ▲는 105 · 칸을 눌러 숫자를 쓰는 것은 그대로', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '크기 화살표 점검', slides: [{ text: '빈칸 점검' }] });
+    try {
+      await openControl();
+      ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(it.id)})`), '자료가 운영 화면에 안 들어옴');
+      const open = async () => { await c.eval(`(closeDlg(), quickEdit(item(${JSON.stringify(it.id)}), item(${JSON.stringify(it.id)}).slides[0]), 1)`); ok(await seen(`document.querySelector('#qeFmt [data-f=h2]')?.value === ''`), '빈 크기 칸이 안 보임'); await sleep(250); };   // 창이 글자 칸에 커서를 놓은 뒤에
+      const press = async (f, key, code) => {
+        await c.eval(`(document.querySelector('#qeFmt [data-f=${f}]').focus(), 1)`);
+        ok(await seen(`document.activeElement === document.querySelector('#qeFmt [data-f=${f}]')`), f + ' 칸에 들어가지 못함'); await sleep(100);
+        for (const type of ['rawKeyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+        await sleep(80);
+        return c.eval(`document.querySelector('#qeFmt [data-f=${f}]').value`);
+      };
+      await open();
+      let v = [await press('tsize', 'ArrowDown', 40), await press('tsize', 'ArrowDown', 40)];
+      ok(v[0] === '95' && v[1] === '90', '글자 크기 ▼ 키가 100→95→90 이 아님: ' + v.join('→'));
+      v = [await press('h2', 'ArrowDown', 40), await press('h1', 'ArrowUp', 38)];
+      ok(v[0] === '95' && v[1] === '105', '나머지 줄 ▼ / 첫 줄 ▲ 가 95 / 105 가 아님: ' + v.join(' / '));
+      // ▼ 단추(칸 오른쪽 아래)를 마우스로 누름
+      await open();
+      const r = JSON.parse(await c.eval(`(() => { const e = document.querySelector('#qeFmt [data-f=tsize]'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return JSON.stringify({ x: b.right - 7, y: b.bottom - 4, tx: b.left + 8, ty: b.top + b.height / 2 }); })()`));
+      for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
+      await sleep(150);
+      // 시험용 브라우저(창 없음)는 ▲▼ 단추로 숫자를 바꾸지 않음 → 누르는 순간 100에서 시작하는지까지만 봄 (실제 크롬에서는 이어서 95)
+      v = await c.eval(`document.querySelector('#qeFmt [data-f=tsize]').value`);
+      ok(v === '100' || v === '95', '▼ 단추를 누를 때 100에서 시작하지 않음: ' + v);
+      // 글자 칸을 눌러 숫자를 쓰면 그 숫자만 (100이 미리 들어가지 않음)
+      await open();
+      for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: r.tx, y: r.ty, button: 'left', clickCount: 1 });
+      await sleep(100);
+      ok(await c.eval(`document.activeElement === document.querySelector('#qeFmt [data-f=tsize]') && document.activeElement.value === ''`), '글자 칸을 누르자 100이 미리 들어감');
+      await c.send('Input.insertText', { text: '80' }); await sleep(80);
+      v = await c.eval(`document.querySelector('#qeFmt [data-f=tsize]').value`);
+      ok(v === '80', '숫자를 쓰면 80 이 아님: ' + v);
+      await c.eval(`(closeDlg(), 1)`);
+      noErr();
+    } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
+  });
   await check('⤡ 그림 크기 % 직접 넣기 (사용자 의견: 57%처럼 다른 자료와 똑같이) · 넣은 크기로 저장', async () => {
     const media = await api('GET', '/api/media');
     const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];
