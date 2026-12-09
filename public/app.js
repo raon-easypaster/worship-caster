@@ -326,7 +326,7 @@ function videoCard(d, it) {
   const v = it.video || {};
   d.classList.add('vslide');
   d.querySelector('.wc-screen').innerHTML = videoThumbHTML(v.src) +
-    `<div class="vinfo"><b>🎬 ${esc(it.title)}</b><span>${v.src ? (/^\/media\//.test(v.src) ? '📁 내 영상' : '유튜브') + ' · ' + (v.hide ? '🔈 소리만' : (PLACE_NAME[v.place] || '화면 가득') + (v.place && v.place !== 'full' ? ` ${v.psz || 35}%` : '')) : '⚠ 영상을 고르세요 (✎ 편집)'}</span></div>`;
+    `<div class="vinfo"><b>🎬 ${esc(it.title)}</b><span>${v.src ? (/^\/media\//.test(v.src) ? '📁 내 영상' : '유튜브') + (v.start ? ' · ⏱ ' + WC.fmt(v.start) + '부터' : '') + ' · ' + (v.hide ? '🔈 소리만' : (PLACE_NAME[v.place] || '화면 가득') + (v.place && v.place !== 'full' ? ` ${v.psz || 35}%` : '')) : '⚠ 영상을 고르세요 (✎ 편집)'}</span></div>`;
   if (IS_EDITOR) return d;
   const p = document.createElement('button');
   p.type = 'button'; p.className = 'vplay'; p.dataset.item = it.id;
@@ -339,15 +339,29 @@ function videoCard(d, it) {
     if (snap?.live?.yt?.item === it.id) goLive({ yt: { playing: true } }).catch(() => {});
     else toast('영상을 띄우지 못했습니다. ✎ 편집에서 영상을 다시 고르세요');
   };
-  d.appendChild(p);
-  markVideoPlay();
+  // ⏱ 이 영상이 떠 있으면 칸 아래에 위치 막대: 끌어서 원하는 곳으로 옮긴 뒤 ▶ 재생 (사용자 의견: 선택한 곳부터 재생)
+  const sk = document.createElement('input');
+  sk.type = 'range'; sk.className = 'vseek hidden'; sk.min = 0; sk.max = 100; sk.step = 1; sk.dataset.item = it.id;
+  sk.title = '끌어서 원하는 곳으로 — 그 자리부터 나옵니다';
+  for (const ev of ['click', 'pointerdown', 'mousedown']) sk.addEventListener(ev, e => e.stopPropagation());   // 칸 누르기(송출)로 번지지 않게
+  sk.oninput = () => { sk._drag = true; };
+  sk.onchange = () => { sk._drag = false; if (snap?.live?.yt?.item === it.id) goLive({ yt: { seek: +sk.value } }).catch(() => {}); };
+  d.append(p, sk);
+  markVideoPlay(d);   // 칸을 화면에 붙이기 전에 글자를 넣음 (빈 파란 바로 보이던 것: 사용자 의견)
   return d;
 }
-function markVideoPlay() {
+function markVideoPlay(root) {
   const y = snap?.live?.yt;
-  document.querySelectorAll('#slides .vplay:not(.aplay):not(.afade)').forEach(b => {   // 🎵 반주 단추는 markAudioPlay 가
+  (root || document).querySelectorAll((root ? '' : '#slides ') + '.vplay:not(.aplay):not(.afade)').forEach(b => {   // 🎵 반주 단추는 markAudioPlay 가
     const on = y?.item === b.dataset.item && y.playing;
     b.textContent = on ? '⏸ 일시정지' : '▶ 재생'; b.classList.toggle('on', !!on);
+  });
+  (root || document).querySelectorAll((root ? '' : '#slides ') + '.vseek').forEach(sk => {
+    const mine = y?.item === sk.dataset.item && y.dur > 0 && !y.error;
+    sk.classList.toggle('hidden', !mine);
+    if (!mine) return;
+    sk.max = y.dur;
+    if (!sk._drag) sk.value = Math.round(Math.min(y.dur, Math.max(0, y.pos + (y.playing ? (Date.now() - y.at) / 1000 : 0))));
   });
 }
 // 🎵 반주 자료 칸: 누르면 화면은 그대로 두고 반주만 처음부터 · [▶/⏸] · [⏹ 천천히 멈추기]
@@ -374,12 +388,12 @@ function audioCard(d, it) {
   f.title = '3초 동안 소리를 줄인 뒤 멈춥니다';
   f.onclick = e => { e.stopPropagation(); goLive({ bgm: { fade: true } }).catch(() => {}); };
   d.append(p, f);
-  markAudioPlay();
+  markAudioPlay(d);   // 칸을 화면에 붙이기 전에 글자를 넣음
   return d;
 }
-function markAudioPlay() {
+function markAudioPlay(root) {
   const g = snap?.live?.bgm;
-  document.querySelectorAll('#slides .aplay').forEach(b => {
+  (root || document).querySelectorAll((root ? '' : '#slides ') + '.aplay').forEach(b => {
     const mine = g?.item === b.dataset.item, on = mine && g.playing && !g.fade;
     b.textContent = on ? '⏸ 잠깐 멈춤' : mine && g.playing ? '▶ 다시 크게' : mine ? '▶ 계속' : '▶ 틀기';
     b.classList.toggle('on', !!on);
@@ -467,6 +481,9 @@ async function openVideoItem(id) {
         <label class="small row" id="vSizeRow" style="margin:0;gap:4px">크기 <input type="range" id="vSize" min="20" max="60" step="1" value="${v.psz}" style="width:130px"> <span id="vSizeN"></span></label></div>
       <label></label><div><div class="vplace-pv" id="vPv"></div>
         <span class="muted small">✋ 영상 상자를 끌어서 옮기고, 모서리를 끌어 크기를 바꿉니다. 예배당 화면에서 이렇게 나옵니다(방송(OBS)·프롬프터는 화면 가득).</span></div>
+      <label>⏱ 시작 위치</label><div class="row wrap" style="margin:0;gap:8px"><input id="vStart" style="width:90px" placeholder="0:00" value="${v.start ? WC.fmt(v.start) : ''}" title="분:초 (예: 2:30) — 칸을 누르면 여기서부터 멈춘 채로 나옵니다">
+        <button class="btn sm" type="button" id="vStartNow" title="지금 띄운 이 영상이 가 있는 자리를 시작 위치로 (▶ 영상 조작판 막대로 옮겨 둔 곳)">⏱ 지금 나가는 자리로</button>
+        <span class="muted small">비우면 처음부터. 유튜브 통성기도 음악처럼 중간부터 틀 때</span></div>
       <label>소리</label><select id="vSound" style="width:auto"><option value="tv">예배당 화면에서</option><option value="obs">방송(OBS)에서</option><option value="both">둘 다</option><option value="none">소리 없음</option></select>
       <label>보이는 곳</label><div class="row wrap" style="margin:0;gap:12px">
         <label class="small row" style="margin:0;gap:4px"><input type="checkbox" id="vTv" ${v.tv ? 'checked' : ''}> 📺 예배당</label>
@@ -524,12 +541,22 @@ async function openVideoItem(id) {
   };
   await loadFiles(isFile ? v.src : '');
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
+  // ⏱ 시작 위치: 분:초 · 시:분:초 · 초
+  const startOf = str => { const p = String(str || '').trim().split(':').map(Number); if (!p[0] && p.length === 1) return 0; if (p.some(n => !Number.isFinite(n) || n < 0)) return NaN; return p.reduce((a, n) => a * 60 + n, 0); };
+  $b('#vStartNow').onclick = () => {
+    const y = snap?.live?.yt;
+    if (!y || (id && y.item !== id)) return toast('먼저 이 영상 칸을 눌러 띄우고, ▶ 영상 조작판 막대로 자리를 옮기세요');
+    const t = Math.round(Math.max(0, y.pos + (y.playing ? (Date.now() - y.at) / 1000 : 0)));
+    $b('#vStart').value = t ? WC.fmt(t) : '';
+  };
   $b('#vSave').onclick = async () => {
     const s0 = cur();
+    const start = startOf($b('#vStart').value);
+    if (!Number.isFinite(start)) return toast('시작 위치는 2:30 처럼 분:초로 적으세요');
     if (!s0) return toast($b('#vKind').value === 'file' ? '내 영상을 고르세요 (없으면 ＋ 올리기)' : '유튜브 주소를 붙여 넣으세요');
     if ($b('#vKind').value === 'yt' && !ytIdOf(s0)) return toast('유튜브 주소를 알아보지 못했습니다');
     const name = $b('#vTitle').value.trim() || ($b('#vKind').value === 'file' ? fileSel.selectedOptions[0]?.textContent.replace(/\.\w+$/, '') : '') || '영상';
-    const video = { src: s0, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: $b('#vSound').value, tv: $b('#vTv').checked, obs: $b('#vObs').checked, stage: $b('#vStage').checked, hide: $b('#vHide').checked };
+    const video = { src: s0, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: $b('#vSound').value, tv: $b('#vTv').checked, obs: $b('#vObs').checked, stage: $b('#vStage').checked, hide: $b('#vHide').checked, start };
     try {
       const saved = src ? await api('PUT', '/api/items/' + id, { title: name, video })
         : await api('POST', '/api/items', { type: 'video', title: name, theme: '', slides: [{ text: '' }], video, place: true, after: afterId() });
@@ -3263,6 +3290,7 @@ function tickTools() {
     $('#ytTime').textContent = WC.fmt(Math.round(t)).replace(/^-/, '') + (y.dur ? ' / ' + WC.fmt(y.dur) : '');
     seek.disabled = !y.dur; seek.max = y.dur || 100;
     if (!seek._drag) seek.value = Math.round(t);
+    document.querySelectorAll('#slides .vseek:not(.hidden)').forEach(sk => { if (!sk._drag) sk.value = Math.round(t); });   // 영상 칸의 위치 막대도
     $('#ytState').textContent = y.error ? '⚠ 틀 수 없는 영상' : y.ended ? '끝남' : y.playing ? '재생 중' : '일시정지';
     ytErrToast(y);
   } else $('#ytState').textContent = '';
@@ -3521,6 +3549,10 @@ function bind() {
   $('#bgmVol').onchange = e => { $('#bgmVol')._drag = false; goLive({ bgm: { vol: +e.target.value } }).catch(() => {}); };
   $('#editItem').onclick = () => selId && openItemEditor(selId);
   $('#tagBtn').onclick = () => { if (tagMode) { tagMode = null; renderSlides(); } else if (item(selId)) startTagMode(item(selId)); };
+  // ▦ 칸 크기: 이 컴퓨터(브라우저)에 기억
+  { const sel = $('#slideCols'), apply = v => { if (['1', '2', '3'].includes(v)) $('#slides').dataset.cols = v; else delete $('#slides').dataset.cols; };
+    const v0 = lsGet('wc-cols') || ''; sel.value = ['1', '2', '3'].includes(v0) ? v0 : ''; apply(sel.value);
+    sel.onchange = () => { lsSet('wc-cols', sel.value); apply(sel.value); scrollToLive?.($('#slides')); }; }
   $('#allView').onclick = async () => {
     const on = !allViewOn();
     if (IS_EDITOR) lsSet('wc-all-view', on ? '1' : '0');

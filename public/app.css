@@ -61,6 +61,10 @@ li.sel .badge { background: rgba(255,255,255,.2); color: #fff; }
 #serviceList:empty::after { content: '자료실에서 ＋ 를 눌러 순서를 추가하세요'; color: var(--muted); font-size: 12px; padding: 6px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+/* ▦ 슬라이드 칸 크기: 1열(크게)·2열·3열 — 전체 이어 보기의 자료마다 칸에도 (사용자 의견: 성경 구절을 보며 고르기 어려움) */
+#slides[data-cols="1"].grid, #slides[data-cols="1"] .grid { grid-template-columns: minmax(0, 1fr); }
+#slides[data-cols="2"].grid, #slides[data-cols="2"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#slides[data-cols="3"].grid, #slides[data-cols="3"] .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .slide { position: relative; border-radius: 10px; overflow: hidden; cursor: pointer; outline: 3px solid transparent; outline-offset: 2px; transition: outline-color .1s; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .slide:hover { outline-color: var(--line); }
 .slide.live { outline-color: var(--live); }
@@ -328,6 +332,9 @@ table.conti input { width: 100%; padding: 4px 6px; }
 .allsec { flex: 0 1 auto; max-width: 100%; min-width: 0; border-radius: 10px; padding: 0 4px 6px; }
 .allsec > .grid { display: flex; flex-wrap: wrap; gap: 10px; }
 .allsec > .grid > .slide { width: 220px; flex: 0 0 220px; }
+#slides[data-cols] .allsec { flex: 1 1 100%; }   /* ▦ 칸 크기를 고르면 자료마다 한 줄 전체를 쓰고 그 열 수로 */
+#slides[data-cols] .allsec > .grid { display: grid; }
+#slides[data-cols] .allsec > .grid > .slide { width: auto; flex: none; }
 .allhead { display: flex; align-items: center; gap: 6px; padding: 4px 2px 6px; width: 0; min-width: 100%; box-sizing: border-box; cursor: pointer; }
 .allhead .t { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .allhead .fold { width: 20px; flex: none; }
@@ -382,6 +389,8 @@ table.conti input { width: 100%; padding: 4px 6px; }
 .slide .vinfo span { opacity: .85; font-size: 11px; }
 .slide .vplay { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 2; background: var(--accent); color: #fff; border: 0; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .slide .vplay.on { background: var(--live); }
+.slide .vseek { position: absolute; left: 8%; right: 8%; top: 58%; z-index: 2; width: auto; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.slide .vseek.hidden { display: none; }
 .vplace-pv { position: relative; width: 260px; aspect-ratio: 16/9; background: #1d2433; border-radius: 6px; overflow: hidden; }
 .vplace-pv .vp-slide { position: absolute; inset: 0; display: grid; place-items: center; color: #8a94a8; font-size: 11px; }
 .vplace-pv { width: min(420px, 100%); touch-action: none; user-select: none; }

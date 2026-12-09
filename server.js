@@ -207,6 +207,7 @@ function videoFields(v) {
     sound: ['tv', 'obs', 'both', 'none'].includes(v.sound) ? v.sound : 'tv',
     tv: v.tv !== false, obs: !!v.obs, stage: v.stage !== false,
     hide: !!v.hide,   // 🔈 소리만: 화면에는 안 보이고 소리만 (사용자 의견)
+    start: Number.isFinite(+v.start) && +v.start > 0 ? Math.min(86400, Math.round(+v.start)) : 0,   // ⏱ 시작 위치(초): 칸을 누르면 여기서부터 (사용자 의견)
   };
 }
 // 🎵 반주: 미디어에 올린 소리 파일 · 반복 · 소리 크기(10~100) · 나오는 곳(예배당·방송·둘 다)
@@ -1574,6 +1575,7 @@ function videoItemSync() {
     if (!v.src) { live.yt = null; return; }
     ytCommand({ ...(VIDEO_FILE_RE.test(v.src) ? { file: v.src } : { open: v.src }), playing: false });
     if (live.yt) Object.assign(live.yt, { item: it.id, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: v.sound, tv: v.tv, obs: v.obs, stage: v.stage, hide: v.hide });
+    if (live.yt && v.start > 0) Object.assign(live.yt, { pos: v.start, at: Date.now() });   // ⏱ 정해 둔 시작 위치에서 멈춘 채로
   } else if (live.yt?.item) live.yt = null;
 }
 app.post('/api/live', needControl, (req, res) => {

@@ -3418,6 +3418,72 @@ async function main() {
     await api('DELETE', '/api/items/' + it.id);
     noErr();
   });
+  await check('🎬 영상·🎵 반주 칸의 ▶ 단추: 처음 그릴 때부터 「▶ 재생」·「▶ 틀기」 글자가 보임 (사용자 의견: 글자 없는 파란 바로 보여 뜻을 모름)', async () => {
+    const vi = await api('POST', '/api/items', { type: 'video', title: '단추 글자 영상', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' }, place: true });
+    const au = await api('POST', '/api/items', { type: 'audio', title: '단추 글자 반주', slides: [{ text: '' }], place: true });
+    await api('POST', '/api/live', { reset: true });
+    await openControl();
+    const v = await c.eval(`(select(${JSON.stringify(vi.id)}), document.querySelector('#slides .vplay')?.textContent || '(없음)')`);
+    ok(v.includes('재생'), '영상 칸 ▶ 단추가 처음에 빈 바: ' + JSON.stringify(v));
+    const a = await c.eval(`(select(${JSON.stringify(au.id)}), document.querySelector('#slides .aplay')?.textContent || '(없음)')`);
+    ok(a.includes('틀기'), '반주 칸 ▶ 단추가 처음에 빈 바: ' + JSON.stringify(a));
+    await api('DELETE', '/api/items/' + vi.id); await api('DELETE', '/api/items/' + au.id);
+    noErr();
+  });
+  await check('⏱ 영상 시작 위치 (사용자 의견: 유튜브 통성기도 음악을 선택한 곳부터): 영상 자료 창에 분:초로 저장 · 칸을 누르면 그 자리에서 멈춘 채 · 잘못 적으면 막음 · 띄운 영상 칸에 위치 막대 → 끌면 그 자리로', async () => {
+    const it = await api('POST', '/api/items', { type: 'video', title: '시작 위치 영상', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', start: 150 }, place: true });
+    ok(it.video?.start === 150, '시작 위치가 저장되지 않음: ' + JSON.stringify(it.video));
+    const bad = await api('POST', '/api/items', { type: 'video', title: 'x', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', start: -5 } });
+    ok(bad.video?.start === 0, '이상한 시작 위치를 받아들임: ' + bad.video?.start);
+    await api('DELETE', '/api/items/' + bad.id);
+    await api('POST', '/api/live', { itemId: it.id, index: 0 });
+    let y = (await api('GET', '/api/state')).live.live.yt;
+    ok(y?.item === it.id && Math.round(y.pos) === 150 && !y.playing, '칸을 누르면 시작 위치에서 멈춘 채로 안 나옴: ' + JSON.stringify(y && { pos: y.pos, playing: y.playing }));
+    await openControl();
+    // ✎ 영상 창: 분:초로 보이고 고쳐서 저장
+    await c.eval(`(openVideoItem(${JSON.stringify(it.id)}), 1)`); await sleep(800);
+    ok(await seen(`document.querySelector('#vStart')?.value === '2:30'`), '영상 창 시작 위치가 2:30 으로 안 보임');
+    await c.eval(`(document.querySelector('#vStart').value = '1:xx', document.querySelector('#vSave').click(), 1)`); await sleep(600);
+    ok((await api('GET', '/api/state')).items.find(x => x.id === it.id).video.start === 150 && await c.eval(`document.querySelector('#dlg').open`), '잘못 적은 시작 위치를 막지 않음');
+    await c.eval(`(document.querySelector('#vStart').value = '1:05', document.querySelector('#vSave').click(), 1)`); await sleep(900);
+    ok((await api('GET', '/api/state')).items.find(x => x.id === it.id).video.start === 65, '1:05 가 65초로 저장되지 않음');
+    // 띄운 영상 칸의 위치 막대 (길이를 알면 보임) → 끌면 그 자리로
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+    ok(await c.eval(`document.querySelector('#slides .vseek')?.classList.contains('hidden')`), '길이를 모르는데 위치 막대가 보임');
+    const r = await c.eval(`(() => { snap.live.yt.dur = 300; markVideoPlay(); const sk = document.querySelector('#slides .vseek');
+      const shown = !sk.classList.contains('hidden') && +sk.max === 300; sk.value = 120; sk.dispatchEvent(new Event('input')); sk.dispatchEvent(new Event('change')); return shown; })()`);
+    ok(r, '띄운 영상 칸에 위치 막대가 안 보임');
+    await sleep(700);
+    y = (await api('GET', '/api/state')).live.live.yt;
+    ok(Math.round(y.pos) === 120 && y.item === it.id, '위치 막대를 끌어도 그 자리로 안 감: ' + y.pos);
+    ok((await api('GET', '/api/state')).live.live.itemId === it.id, '막대를 끄니 송출이 바뀜');
+    await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), 1)`);
+    await api('POST', '/api/live', { reset: true });
+    await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
+  await check('▦ 슬라이드 칸 크기: 자동·1열(크게)·2열·3열 고르기 · 전체 이어 보기에도 · 다시 열어도 기억 (사용자 의견: 성경 구절 자막을 보며 고르기 어려움)', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '칸 크기 점검', slides: Array.from({ length: 6 }, (_, i) => ({ text: '구절 ' + (i + 1) })), place: true });
+    await openControl();
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+    const cols = () => c.eval(`getComputedStyle(document.querySelector('#slides')).gridTemplateColumns.split(' ').length`);
+    const pick = v => c.eval(`(() => { const s = document.querySelector('#slideCols'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change')); return 1; })()`);
+    for (const n of ['1', '2', '3']) { await pick(n); await sleep(200); ok(await cols() === +n, `${n}열을 골랐는데 ${await cols()}열`); }
+    await pick('1'); await sleep(200);
+    const w = await c.eval(`(() => { const a = document.querySelector('#slides .slide').getBoundingClientRect().width, b = document.querySelector('#slides').getBoundingClientRect().width; return a / b; })()`);
+    ok(w > 0.9, '1열인데 칸이 크지 않음: ' + w);
+    // 전체 이어 보기에서도
+    await c.eval(`(S.settings.continuous || document.querySelector('#allView').click(), 1)`); await sleep(700);
+    ok(await c.eval(`getComputedStyle(document.querySelector('#slides .allsec .grid')).gridTemplateColumns.split(' ').length`) === 1, '전체 이어 보기에서는 1열이 안 됨');
+    await c.eval(`(document.querySelector('#allView').click(), 1)`); await sleep(500);
+    // 다시 열어도 기억
+    await openControl();
+    ok(await seen(`document.querySelector('#slideCols').value === '1' && document.querySelector('#slides').dataset.cols === '1'`), '다시 여니 칸 크기를 잊음');
+    await pick(''); await sleep(200);
+    ok(!(await c.eval(`document.querySelector('#slides').dataset.cols`)) && await c.eval(`localStorage.getItem('wc-cols')`) === '', '자동으로 안 돌아감');
+    await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });
     await api('POST', '/api/live', { itemId: it.id, index: 0 });
