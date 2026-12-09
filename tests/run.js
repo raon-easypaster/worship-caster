@@ -3369,6 +3369,55 @@ async function main() {
     ok(blk.rep.includes('audioBlocked') && blk.muted === true, '정말 소리가 막혔는데 알리지 않음: ' + JSON.stringify(blk));
     noErr();
   });
+  await check('🔈 유튜브 소리만 (사용자 의견: 화면에는 안 나오고 소리만): 영상 자료 「소리만」 저장 · 띄우면 예배당 화면에 영상이 안 보이고(투명) 소리는 남 · 방송·프롬프터에는 안 띄움 · 운영 화면 조작판에서 켜고 끄기 · 끄면 다시 보임', async () => {
+    const it = await api('POST', '/api/items', { type: 'video', title: '소리만 영상', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', hide: true, sound: 'tv' }, place: true });
+    ok(it.video?.hide === true, '소리만이 저장되지 않음: ' + JSON.stringify(it.video));
+    const bad = await api('POST', '/api/items', { type: 'video', title: '보통 영상', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', hide: 'x' } });
+    ok(bad.video?.hide === true || bad.video?.hide === false, '소리만 값이 참/거짓이 아님');
+    await api('DELETE', '/api/items/' + bad.id);
+    await api('POST', '/api/live', { itemId: it.id, index: 0 });
+    let y = (await api('GET', '/api/state')).live.live.yt;
+    ok(y?.item === it.id && y.hide === true, '띄운 영상에 소리만이 안 들어감: ' + JSON.stringify(y));
+    await openControl();
+    const look = yy => c.eval(`(async () => {
+      const keepYT = window.YT;
+      class P { constructor(el, o) { this.st = -1; this.m = true; setTimeout(() => o.events.onReady(), 30); }
+        getPlayerState() { return this.st; } getCurrentTime() { return 0; } getDuration() { return 100; } playVideo() { this.st = 1; } pauseVideo() { this.st = 2; }
+        seekTo() {} isMuted() { return this.m; } mute() { this.m = true; } unMute() { this.m = false; } setVolume() {} unloadModule() {} setOption() {} }
+      window.YT = { Player: P }; window.WC_YT_PLAYER = true;
+      const out = {};
+      for (const m of ['main', 'overlay', 'stage']) {
+        const box = document.createElement('div'); box.className = 'wc-screen'; box.style.cssText = 'width:640px;height:360px;position:fixed;left:0;top:0'; document.body.append(box);
+        WC.render(box, { slide: { text: '가사' }, style: S.style, item: null, live: { yt: { ...${JSON.stringify(yy)}, pos: 0, at: Date.now(), playing: true, dur: 100 } } }, m, { fade: false });
+        await new Promise(r => setTimeout(r, 400));
+        const el = box.querySelector(':scope > .wc-yt'), yin = el?.querySelector('.wc-yt-in');
+        out[m] = el ? { op: getComputedStyle(yin).opacity, muted: el._player?.isMuted(), text: !!box.querySelector('.wc-text, .wc-line') || box.textContent.includes('가사') } : null;
+        box.remove();
+      }
+      window.YT = keepYT; delete window.WC_YT_PLAYER;
+      return out; })()`);
+    const base = { id: 'aqz-KE-bpKQ', tv: true, obs: true, stage: true, sound: 'tv', place: 'full' };
+    const h = await look({ ...base, hide: true });
+    ok(h.main && h.main.op === '0' && h.main.muted === false, '소리만인데 예배당 화면에 영상이 보이거나 소리가 안 남: ' + JSON.stringify(h.main));
+    ok(h.main.text, '소리만인데 슬라이드 글자가 안 보임');
+    ok(h.overlay === null && h.stage === null, '소리만인데 방송·프롬프터에 영상이 띄워짐: ' + JSON.stringify(h));
+    const hb = await look({ ...base, hide: true, sound: 'both' });
+    ok(hb.overlay && hb.overlay.op === '0' && hb.overlay.muted === false, '소리 「둘 다」면 방송에서도 (안 보이게) 소리가 나야 함: ' + JSON.stringify(hb.overlay));
+    const sh = await look({ ...base, hide: false });
+    ok(sh.main && sh.main.op === '1' && sh.overlay && sh.stage, '소리만을 끄면 예전처럼 보여야 함: ' + JSON.stringify(sh));
+    // 운영 화면 ▶ 영상 조작판: 🔈 소리만 칸
+    ok(await seen(`document.querySelector('#ytHide')?.checked === true`), '조작판의 소리만 칸이 켜져 있지 않음');
+    await c.eval(`(() => { const b = document.querySelector('#ytHide'); b.checked = false; b.dispatchEvent(new Event('change')); return 1; })()`); await sleep(600);
+    ok((await api('GET', '/api/state')).live.live.yt?.hide === false, '조작판에서 소리만을 꺼도 안 바뀜');
+    await c.eval(`(() => { const b = document.querySelector('#ytHide'); b.checked = true; b.dispatchEvent(new Event('change')); return 1; })()`); await sleep(600);
+    ok((await api('GET', '/api/state')).live.live.yt?.hide === true, '조작판에서 소리만을 켜도 안 바뀜');
+    // 영상 자료 칸에 🔈 소리만 표시 · ✎ 편집 창에 칸
+    await c.eval(`(select(${JSON.stringify(it.id)}), 1)`); await sleep(400);
+    ok(await seen(`document.querySelector('#slides .slide.vslide .vinfo')?.textContent.includes('소리만')`), '영상 칸에 소리만 표시가 없음');
+    await api('POST', '/api/live', { reset: true });
+    await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });
     await api('POST', '/api/live', { itemId: it.id, index: 0 });

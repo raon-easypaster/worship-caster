@@ -681,7 +681,7 @@
       if (on && real) ytSync(container, snap, xm);
       // 크기·자리: 예배당 화면만 구석에 작게 (방송·프롬프터는 화면 가득 그대로). 겉 크기만 바꿔서 영상은 처음부터 다시 시작하지 않음
       const yin = container.querySelector(':scope > .wc-yt .wc-yt-in');
-      if (yin) yin.style.cssText = on && mode === 'main' ? ytPlaceCss(y) : '';
+      if (yin) yin.style.cssText = (on && mode === 'main' ? ytPlaceCss(y) : '') + (on && y.hide ? (real ? ';opacity:0' : ';opacity:.3') : '');   // 🔈 소리만: 예배당·방송에서는 안 보임 (운영 화면 미리보기는 흐리게)
     }
     if (mode === 'main') {
       // 슬라이드에 넣은 배경(사진·영상): 같은 배경이면 슬라이드를 넘겨도 처음부터 다시 시작하지 않고 계속 이어짐
@@ -845,6 +845,12 @@
   function ytShown(L, mode) {
     const y = L.yt;
     if (!y || y.ended || !(/^[\w-]{11}$/.test(y.id || '') || (y.file && mediaUrl(y.file) && isVideo(y.file)))) return false;
+    // 🔈 소리만: 소리가 나오는 창에만 (보이지 않게) 띄움 · 프롬프터에는 안 띄움
+    if (y.hide) {
+      if (mode === 'main') return (y.sound === 'tv' || y.sound === 'both') && !L.black;
+      if (mode === 'overlay') return (y.sound === 'obs' || y.sound === 'both') && !L.overlayOff;
+      return false;
+    }
     if (mode === 'main') return !!y.tv && !L.black;
     if (mode === 'overlay') return !!y.obs && !L.overlayOff;
     if (mode === 'stage') return !!y.stage;

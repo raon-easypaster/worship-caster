@@ -326,7 +326,7 @@ function videoCard(d, it) {
   const v = it.video || {};
   d.classList.add('vslide');
   d.querySelector('.wc-screen').innerHTML = videoThumbHTML(v.src) +
-    `<div class="vinfo"><b>🎬 ${esc(it.title)}</b><span>${v.src ? (/^\/media\//.test(v.src) ? '📁 내 영상' : '유튜브') + ' · ' + (PLACE_NAME[v.place] || '화면 가득') + (v.place && v.place !== 'full' ? ` ${v.psz || 35}%` : '') : '⚠ 영상을 고르세요 (✎ 편집)'}</span></div>`;
+    `<div class="vinfo"><b>🎬 ${esc(it.title)}</b><span>${v.src ? (/^\/media\//.test(v.src) ? '📁 내 영상' : '유튜브') + ' · ' + (v.hide ? '🔈 소리만' : (PLACE_NAME[v.place] || '화면 가득') + (v.place && v.place !== 'full' ? ` ${v.psz || 35}%` : '')) : '⚠ 영상을 고르세요 (✎ 편집)'}</span></div>`;
   if (IS_EDITOR) return d;
   const p = document.createElement('button');
   p.type = 'button'; p.className = 'vplay'; p.dataset.item = it.id;
@@ -472,6 +472,7 @@ async function openVideoItem(id) {
         <label class="small row" style="margin:0;gap:4px"><input type="checkbox" id="vTv" ${v.tv ? 'checked' : ''}> 📺 예배당</label>
         <label class="small row" style="margin:0;gap:4px"><input type="checkbox" id="vObs" ${v.obs ? 'checked' : ''}> 🎥 유튜브 방송</label>
         <label class="small row" style="margin:0;gap:4px"><input type="checkbox" id="vStage" ${v.stage ? 'checked' : ''}> 🎤 프롬프터</label></div>
+      <label></label><label class="small row" style="margin:0;gap:4px" title="영상은 보이지 않고 소리만 나옵니다. 화면에는 지금 슬라이드가 그대로 (찬양 반주·배경 음악으로)"><input type="checkbox" id="vHide" ${v.hide ? 'checked' : ''}> 🔈 소리만 (화면에는 안 보임)</label>
     </div>
     <p class="muted small">유튜브 방송(🎥)에 남의 영상을 내보내면 저작권 문제로 방송이 막힐 수 있습니다. 교회가 만든 영상·허락받은 영상을 쓰세요.</p>
     <div class="dlg-foot"><button class="btn" data-x>취소</button><button class="btn primary" id="vSave">${src ? '저장' : '예배 순서에 넣기'}</button></div>`);
@@ -528,13 +529,13 @@ async function openVideoItem(id) {
     if (!s0) return toast($b('#vKind').value === 'file' ? '내 영상을 고르세요 (없으면 ＋ 올리기)' : '유튜브 주소를 붙여 넣으세요');
     if ($b('#vKind').value === 'yt' && !ytIdOf(s0)) return toast('유튜브 주소를 알아보지 못했습니다');
     const name = $b('#vTitle').value.trim() || ($b('#vKind').value === 'file' ? fileSel.selectedOptions[0]?.textContent.replace(/\.\w+$/, '') : '') || '영상';
-    const video = { src: s0, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: $b('#vSound').value, tv: $b('#vTv').checked, obs: $b('#vObs').checked, stage: $b('#vStage').checked };
+    const video = { src: s0, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: $b('#vSound').value, tv: $b('#vTv').checked, obs: $b('#vObs').checked, stage: $b('#vStage').checked, hide: $b('#vHide').checked };
     try {
       const saved = src ? await api('PUT', '/api/items/' + id, { title: name, video })
         : await api('POST', '/api/items', { type: 'video', title: name, theme: '', slides: [{ text: '' }], video, place: true, after: afterId() });
       loadMediaBin().catch(() => {});   // 영상 자료가 쓰는 파일은 미디어 배경 칸에서 빠짐
       // 지금 나가는 영상 자료를 고쳤으면 크기·자리·소리·보이는 곳을 바로 맞춤 (영상이 바뀌었으면 다시 누르면 새 영상)
-      if (src && snap?.live?.yt?.item === id) goLive({ yt: { place: video.place, psz: video.psz, px: video.px, py: video.py, sound: video.sound, tv: video.tv, obs: video.obs, stage: video.stage } }).catch(() => {});
+      if (src && snap?.live?.yt?.item === id) goLive({ yt: { place: video.place, psz: video.psz, px: video.px, py: video.py, sound: video.sound, tv: video.tv, obs: video.obs, stage: video.stage, hide: video.hide } }).catch(() => {});
       selId = saved.id; closeDlg(); toast(src ? '저장했습니다' : '예배 순서에 영상을 넣었습니다 — 예배 때 칸을 누르면 멈춘 채로 나옵니다');
     } catch (err) { toast(err.message || '저장하지 못했습니다'); }
   };
@@ -3206,7 +3207,7 @@ function renderTools() {
     $('#ytTitle').textContent = (y.file ? '📁 ' : '') + (y.title || ('YouTube ' + y.id));
     $('#ytPlay').textContent = y.playing ? '⏸ 일시정지' : '▶ 재생';
     $('#ytPlay').classList.toggle('primary', !y.playing);
-    $('#ytTv').checked = !!y.tv; $('#ytObs').checked = !!y.obs; $('#ytStage').checked = !!y.stage; $('#ytSound').value = y.sound || 'tv';
+    $('#ytTv').checked = !!y.tv; $('#ytObs').checked = !!y.obs; $('#ytStage').checked = !!y.stage; $('#ytHide').checked = !!y.hide; $('#ytSound').value = y.sound || 'tv';
     if ($('#ytPlace')) { $('#ytPlace').value = y.place || 'full'; if (!$('#ytSize')._drag) $('#ytSize').value = y.psz || 35; $('#ytSize').closest('label').classList.toggle('hidden', !y.place || y.place === 'full' || y.place === 'free'); }
     if (y.title && !y.file) ytRemember(y.id, y.title);
   }
@@ -3349,7 +3350,7 @@ function initTools() {
   const seek = $('#ytSeek');
   seek.oninput = () => { seek._drag = true; };
   seek.onchange = () => { seek._drag = false; goLive({ yt: { seek: +seek.value } }); };
-  for (const k of ['tv', 'obs', 'stage']) $('#yt' + k[0].toUpperCase() + k.slice(1)).onchange = e => goLive({ yt: { [k]: e.target.checked } });
+  for (const k of ['tv', 'obs', 'stage', 'hide']) $('#yt' + k[0].toUpperCase() + k.slice(1)).onchange = e => goLive({ yt: { [k]: e.target.checked } });   // hide: 🔈 소리만
   $('#ytSound').onchange = e => goLive({ yt: { sound: e.target.value } });
   // 크기·자리 (예배당 화면): 화면 가득 / 구석에 작게 — 고른 것은 다음 영상에도 그대로
   $('#ytPlace').onchange = e => e.target.value === 'free' ? openYtDrag() : goLive({ yt: { place: e.target.value } });

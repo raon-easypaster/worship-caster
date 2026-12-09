@@ -206,6 +206,7 @@ function videoFields(v) {
     psz: pszOf(v.psz, v.place), px: posOf(v.px), py: posOf(v.py),
     sound: ['tv', 'obs', 'both', 'none'].includes(v.sound) ? v.sound : 'tv',
     tv: v.tv !== false, obs: !!v.obs, stage: v.stage !== false,
+    hide: !!v.hide,   // 🔈 소리만: 화면에는 안 보이고 소리만 (사용자 의견)
   };
 }
 // 🎵 반주: 미디어에 올린 소리 파일 · 반복 · 소리 크기(10~100) · 나오는 곳(예배당·방송·둘 다)
@@ -1458,7 +1459,7 @@ app.post('/api/quit', needLocal, (req, res) => {
 });
 
 // ── 유튜브 영상: 예배당 화면·방송(OBS)·프롬프터에서 같은 영상을 같은 자리로 ──
-// live.yt = { id, title, pos(초), at(그 pos를 잰 시각), playing, dur, ended, tv, obs, stage, sound: tv|obs|both|none, place: full|tr|tl|br|bl|free, psz: 20~60 (free 10~100), px·py: free 일 때 왼쪽 위 모서리 % }
+// live.yt = { id, title, pos(초), at(그 pos를 잰 시각), playing, dur, ended, tv, obs, stage, hide(소리만), sound: tv|obs|both|none, place: full|tr|tl|br|bl|free, psz: 20~60 (free 10~100), px·py: free 일 때 왼쪽 위 모서리 % }
 // 내 영상(🖼 미디어에 올린 영상 파일)도 같은 조작판으로: file = '/media/…', id = file (인터넷 없이)
 function parseYt(v) {
   v = String(v || '').trim().slice(0, 500);
@@ -1517,7 +1518,7 @@ function ytCommand(c) {
     if (c.playing && !y.playing) { if (y.ended) y.pos = 0; y.at = Date.now(); y.ended = false; delete y.error; }   // ▶ 다시: 한 번 더 시도
     y.playing = !!c.playing;
   }
-  for (const k of ['tv', 'obs', 'stage']) if (c[k] !== undefined) y[k] = !!c[k];
+  for (const k of ['tv', 'obs', 'stage', 'hide']) if (c[k] !== undefined) y[k] = !!c[k];   // hide: 🔈 소리만 (화면에는 안 보임)
   if (['tv', 'obs', 'both', 'none'].includes(c.sound)) y.sound = c.sound;
   // 크기·자리 (예배당 화면만, 사용자 의견: PPT처럼 줄여서 오른쪽 위에): full 화면 가득 · tr/tl/br/bl 구석에 작게 · psz 화면 너비의 %
   if (YT_PLACES.includes(c.place)) y.place = c.place;
@@ -1572,7 +1573,7 @@ function videoItemSync() {
     const v = videoFields(it.video);
     if (!v.src) { live.yt = null; return; }
     ytCommand({ ...(VIDEO_FILE_RE.test(v.src) ? { file: v.src } : { open: v.src }), playing: false });
-    if (live.yt) Object.assign(live.yt, { item: it.id, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: v.sound, tv: v.tv, obs: v.obs, stage: v.stage });
+    if (live.yt) Object.assign(live.yt, { item: it.id, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: v.sound, tv: v.tv, obs: v.obs, stage: v.stage, hide: v.hide });
   } else if (live.yt?.item) live.yt = null;
 }
 app.post('/api/live', needControl, (req, res) => {
