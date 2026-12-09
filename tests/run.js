@@ -1501,6 +1501,20 @@ async function main() {
     ok(await seen(`snap.live.itemId === ${JSON.stringify(song.id)} && snap.live.index === 0`), '빠른 수정 단추를 누르니 송출이 바뀜');
     await c.eval(`(closeDlg(), 1)`); noErr();
   });
+  await check('빠른 수정 창: 글자를 끌어 고르다 창 밖에서 손을 떼도 창이 닫히지 않음 (사용자 의견) · 바깥을 눌렀다 떼면 그대로 닫힘', async () => {
+    await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), select(${JSON.stringify(song.id)}), 1)`); await sleep(500);
+    await c.eval(`(document.querySelector('#slides .slide .qedit').click(), 1)`); await sleep(500);
+    ok(await seen(`!!document.querySelector('#dlg')?.open && !!document.querySelector('#dlg textarea')`), '빠른 수정 창이 안 열림');
+    // 글자 칸에서 누르기 시작 → 창 밖(어두운 곳)에서 손을 뗌: 브라우저는 바깥(#dlg)에 click 을 보냄
+    await c.eval(`(() => { const d = document.querySelector('#dlg'), ta = d.querySelector('textarea');
+      ta.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })); d.dispatchEvent(new MouseEvent('click', { bubbles: true })); return 1; })()`); await sleep(300);
+    ok(await c.eval(`document.querySelector('#dlg').open`), '글자를 끌어 고르다 밖에서 손을 떼니 창이 닫힘');
+    // 바깥에서 누르고 바깥에서 떼면 예전처럼 닫힘
+    await c.eval(`(() => { const d = document.querySelector('#dlg');
+      d.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })); d.dispatchEvent(new MouseEvent('click', { bubbles: true })); return 1; })()`); await sleep(300);
+    ok(!(await c.eval(`document.querySelector('#dlg').open`)), '바깥을 눌러도 창이 안 닫힘');
+    noErr();
+  });
   await check('슬라이드마다 글자 색: 빠른 수정에서 고르면 그 슬라이드만 예배당 화면 글자 색이 바뀜 · 다른 슬라이드는 그대로 · [기본]으로 되돌림 · ✎ 편집에도 칸', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '색 점검', slides: [{ text: '흰 글자' }, { text: '빨간 글자' }], place: true });
     await c.go(BASE + '/control', 2000);
@@ -3313,6 +3327,46 @@ async function main() {
     ok((await api('GET', '/api/state')).live.live.bgm === null, '파일을 지웠는데 반주가 남음');
     await api('POST', '/api/live', { reset: true });
     for (const it of [a, t1, t2]) await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
+  await check('🎵 반주·🎬 영상 자료에서 ＋ 빈 슬라이드 (사용자 의견: 반주 칸이 복제됨): 칸이 늘지 않고 그 자료 바로 뒤에 빈 화면 자료 · 예전에 늘어난 반주·영상도 칸 하나', async () => {
+    const au = await api('POST', '/api/items', { type: 'audio', title: '빈칸 반주', slides: [{ text: '' }, { text: '' }], place: true });   // 예전 버그로 칸이 둘
+    const vi = await api('POST', '/api/items', { type: 'video', title: '빈칸 영상', slides: [{ text: '' }, { text: '' }], place: true, after: au.id });
+    await c.go(BASE + '/control', 2000);
+    await c.eval(`(select(${JSON.stringify(au.id)}), 1)`); await sleep(500);
+    ok(await seen(`document.querySelectorAll('#slides .slide.aslide').length === 1`), '반주 칸이 하나가 아님: ' + await c.eval(`document.querySelectorAll('#slides .slide').length`));
+    await c.eval(`(select(${JSON.stringify(vi.id)}), 1)`); await sleep(500);
+    ok(await seen(`document.querySelectorAll('#slides .slide.vslide').length === 1`), '영상 칸이 하나가 아님');
+    await c.eval(`(select(${JSON.stringify(au.id)}), 1)`); await sleep(400);
+    await c.eval(`(document.querySelector('#addBlank').click(), 1)`); await sleep(900);
+    const st = await api('GET', '/api/state'), svc = st.services.find(x => x.id === st.currentServiceId);
+    const a2 = st.items.find(x => x.id === au.id), nx = st.items.find(x => x.id === svc.itemIds[svc.itemIds.indexOf(au.id) + 1]);
+    ok(a2.slides.length === 2, '반주 자료에 칸이 또 늘어남: ' + a2.slides.length);
+    ok(nx && nx.type === 'text' && nx.slides.length === 1 && !nx.slides[0].text && nx.id !== vi.id, '반주 바로 뒤에 빈 화면 자료가 안 들어감: ' + JSON.stringify(nx && { type: nx.type, title: nx.title }));
+    ok(await seen(`selId === ${JSON.stringify(nx?.id)}`), '넣은 빈 화면이 골라지지 않음');
+    for (const id of [au.id, vi.id, nx?.id]) if (id) await api('DELETE', '/api/items/' + id);
+    noErr();
+  });
+  await check('🎬 유튜브 소리: 느린 컴퓨터에서 새 영상이 불러오는 중(3초 넘게)이어도 소리를 막은 것으로 알지 않음 (사용자 의견: 영상 두 개에서 한쪽을 멈추고 다른 쪽을 틀면 안 나옴) · 정말 막히면 그대로 알림', async () => {
+    await c.go(BASE + '/control', 2000);
+    const run = mode => c.eval(`(async () => {
+      const keepYT = window.YT, keepRep = window.WC_report, rep = [];
+      class P { constructor(el, o) { this.st = -1; this.m = true; setTimeout(() => o.events.onReady(), 50); }
+        getPlayerState() { return this.st; } getCurrentTime() { return 0; } getDuration() { return 100; }
+        playVideo() { if (this.st === 1 || this.st === 3) return; if (${JSON.stringify(mode)} === 'slow') { this.st = 3; setTimeout(() => (this.st = 1), 4500); } else if (this.m) { this.st = 1; } else this.st = 2; }
+        pauseVideo() { this.st = 2; } seekTo() {} isMuted() { return this.m; } mute() { this.m = true; } unMute() { this.m = false; if (${JSON.stringify(mode)} === 'blocked') this.st = 2; }
+        setVolume() {} unloadModule() {} setOption() {} }
+      window.YT = { Player: P }; window.WC_YT_PLAYER = true; window.WC_report = m => rep.push(m.type);
+      const box = document.createElement('div'); box.className = 'wc-screen'; box.style.cssText = 'width:640px;height:360px;position:fixed;left:0;top:0'; document.body.append(box);
+      WC.render(box, { slide: { text: '' }, style: S.style, item: null, live: { yt: { id: 'aaaaaaaaaaa', pos: 0, at: Date.now(), playing: true, dur: 100, tv: true, sound: 'tv', place: 'full' } } }, 'main', { fade: false });
+      await new Promise(r => setTimeout(r, 7500));
+      const el = box.querySelector('.wc-yt'), out = { rep, muted: el?._player?.isMuted(), st: el?._player?.getPlayerState() };
+      box.remove(); window.YT = keepYT; delete window.WC_YT_PLAYER; window.WC_report = keepRep;
+      return out; })()`);
+    const slow = await run('slow');
+    ok(!slow.rep.includes('audioBlocked') && slow.muted === false && slow.st === 1, '불러오는 중인 영상을 소리 막힘으로 알고 소리를 끔: ' + JSON.stringify(slow));
+    const blk = await run('blocked');
+    ok(blk.rep.includes('audioBlocked') && blk.muted === true, '정말 소리가 막혔는데 알리지 않음: ' + JSON.stringify(blk));
     noErr();
   });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {

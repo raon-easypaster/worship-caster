@@ -972,6 +972,13 @@ function quickEdit(it, s) {
 // ＋ 빈 슬라이드 (운영 화면): 지금 나가는 슬라이드 바로 뒤에, 이 자료가 나가고 있지 않으면 맨 끝에 빈 화면을 넣고 저장
 async function addBlankSlide() {
   const it = item(selId); if (!it) return;
+  // 🎵 반주·🎬 영상 자료: 그 안에 넣으면 반주(영상) 칸이 하나 더 생김 → 바로 뒤에 빈 화면 자료를 따로 넣음 (사용자 의견)
+  if (it.type === 'audio' || it.type === 'video') {
+    const placed = service()?.itemIds.includes(it.id);
+    const b = await api('POST', '/api/items', { type: 'text', title: '빈 화면', slides: [{ text: '' }], place: true, ...(placed ? { after: it.id } : {}) });
+    selId = b.id;
+    return toast(placed ? '이 자료 바로 뒤에 빈 화면을 넣었습니다' : '예배 순서에 빈 화면을 넣었습니다');
+  }
   const L = snap?.live, cur = L && L.itemId === it.id && !L.clear && !L.black ? WC.seq(it)[L.index] : null;
   const at = cur ? it.slides.indexOf(cur) + 1 : it.slides.length;
   const blank = it.type === 'html' ? { text: '', html: '' } : { text: '' };
@@ -1381,7 +1388,11 @@ async function newService() {
 const dlg = $('#dlg');
 function openDlg(html) { $('#dlgBody').innerHTML = html; if (!dlg.open) dlg.showModal(); return $('#dlgBody'); }
 function closeDlg() { dlg.close(); }
-dlg.addEventListener('click', e => { if (e.target === dlg) closeDlg(); });
+// 바깥(어두운 곳)을 누르면 닫힘 — 누르기 시작한 곳도 바깥일 때만. 글자를 끌어 고르다 창 밖에서 손을 떼면
+// 브라우저가 바깥 클릭으로 알려 와 창이 닫히던 것 고침 (사용자 의견: 빠른 수정에서 끌어서 고치면 창이 닫힘)
+let dlgDownOut = false;
+dlg.addEventListener('pointerdown', e => { dlgDownOut = e.target === dlg; });
+dlg.addEventListener('click', e => { if (e.target === dlg && dlgDownOut) closeDlg(); dlgDownOut = false; });
 
 // 자료 편집기
 // 인터넷에서 복사한 가사 정리: 코드(G D/F# Em…)·[후렴]·작사/작곡·주소 줄 지우기

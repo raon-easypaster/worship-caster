@@ -788,6 +788,7 @@
   function seq(it) {
     const sl = it?.slides || [], arr = (it?.arr || []).filter(Boolean);
     const shown = x => x.filter(s => !s?.hidden);
+    if (it?.type === 'audio' || it?.type === 'video') return shown(sl).slice(0, 1);   // 🎵 반주·🎬 영상 자료는 칸 하나 (빈 슬라이드를 넣어 칸이 둘로 늘던 것: 사용자 의견)
     if (!arr.length || !sl.some(s => s.label)) return shown(sl);
     const groups = new Map(); let cur = null;   // Map: 이름이 '__proto__' 같아도 안전
     for (const s of sl) { if (s.label) { cur = String(s.label); if (!groups.has(cur)) groups.set(cur, []); } if (cur) groups.get(cur).push(s); }
@@ -948,9 +949,20 @@
       // 오류 없이 시작조차 안 되는 영상 (끝난 생방송 등): 15초 동안 처음 그대로면 못 튼 것으로
       if (st === -1 && cur === 0) { el._stuck ||= Date.now(); if (Date.now() - el._stuck > 15000) ytFail(el, 'stuck'); } else el._stuck = 0;
       // 브라우저가 소리 재생을 막으면 소리 없이라도 재생하고 운영 화면에 알림
+      // 불러오는 중(3)은 기다림 — 느린 컴퓨터에서 새 영상이 3초 안에 시작하지 않는다고 소리를 막은 것으로 잘못 알고
+      // 소리를 꺼 버리던 것 고침 (사용자 의견: 영상 두 개에서 한쪽을 멈추고 다른 쪽을 틀면 안 나옴)
       if (sound && !el._checked) {
         el._checked = true;
-        setTimeout(() => { if (el.isConnected && p.getPlayerState() !== 1 && !el._blocked) { el._blocked = true; p.mute(); p.playVideo(); window.WC_report?.({ type: 'audioBlocked' }); } }, 3000);
+        const t0 = Date.now();
+        const look = () => {
+          if (!el.isConnected || el._blocked) return;
+          const s = p.getPlayerState(), y2 = el._snap?.live?.yt;
+          if (s === 1 || !y2?.playing) return;   // 잘 나옴 · 그새 멈춤
+          const waited = Date.now() - t0;
+          if ((s === 3 || s === -1) && waited < 12000) return setTimeout(look, 1000);   // 아직 불러오는 중
+          el._blocked = true; p.mute(); p.playVideo(); window.WC_report?.({ type: 'audioBlocked' });
+        };
+        setTimeout(look, 3000);
       }
     } else {
       if (st === 1 || st === 3) p.pauseVideo();
