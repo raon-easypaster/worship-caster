@@ -25,3 +25,7 @@ hymns*.json
 *교독문*.json
 readings*.json
 tests/.upd-*/
+
+# 사진 설명서 PDF 만들 때 생기는 임시 파일
+tools/manual-pdf/chrome/
+tools/manual-pdf/manual.html

@@ -11,3 +11,7 @@
 - 모든 안내·답변은 한국어. 새 메뉴 문구는 `public/i18n.js` 영어 사전에도 넣는다.
 - 성경 본문·찬송가 가사(저작권)는 프로그램에 넣지 않는다. 교회가 가진 파일을 가져와 쓰게 한다.
 - 버전 올리기: package.json, public/app.js 의 "라온예배송출 vX" 표시, docs/사용설명서.md 의 "버전 X", CHANGELOG.md 머리글.
+
+## 사진 설명서 PDF
+- 배포에 붙이는 사진 설명서(WorshipCaster-manual-v<버전>.pdf)는 `bash tools/manual-pdf/make.sh` 로 만든다 (docs/사용설명서.md + tools/manual-pdf/shots/ 화면 사진 → dist/). 배포할 때 이것도 새 판으로 만들어 확인값(SHA256SUMS)에 넣는다.
+- 화면 사진을 새로 찍으면 shots/ 의 같은 이름 파일만 바꾼다. 어느 사진이 어느 제목 앞에 들어가는지는 build-pdf.js 의 INS 목록.
