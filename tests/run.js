@@ -3484,6 +3484,27 @@ async function main() {
     await api('DELETE', '/api/items/' + it.id);
     noErr();
   });
+  await check('⌨ 단축키 안내 창: 머리 [⌨ 단축키] 단추·? 키로 열림 · 넘기기·B·C·L·Esc·O·P·I·[ ]·되돌리기·Delete 가 다 적혀 있음 · 닫기 · 입력칸에서는 ? 가 안 열림', async () => {
+    await openControl();
+    ok(await c.eval(`!!document.querySelector('#keysBtn')`), '머리에 ⌨ 단축키 단추가 없음');
+    await c.eval(`(document.querySelector('#keysBtn').click(), 1)`); await sleep(200);
+    ok(await c.eval(`dlg.open && !!document.querySelector('#dlgBody table.keys')`), '단추를 눌러도 안내 창이 안 열림');
+    const txt = await c.eval(`document.querySelector('#dlgBody').textContent`);
+    for (const w of ['PageDown', 'PageUp', 'Esc', 'Delete', 'Shift+[', '검은 화면', '글자만 지우기', '로고 화면', '방송(유튜브) 자막', '사람 화면', 'TV 그림 끄기', '되돌리기', '다시 하기', '복사·붙여넣기', '빠른 찾기', '무선 프레젠터'])
+      ok(txt.includes(w), '안내 창에 「' + w + '」 이 없음');
+    const keys = await c.eval(`[...document.querySelectorAll('#dlgBody table.keys kbd')].map(k => k.textContent)`);
+    for (const k of ['B', 'C', 'L', 'O', 'P', 'I', '[', ']', '?']) ok(keys.includes(k), '안내 창에 ' + k + ' 키가 없음');
+    await c.eval(`(document.querySelector('#keysClose').click(), 1)`); await sleep(150);
+    ok(!(await c.eval(`dlg.open`)), '닫기를 눌러도 안 닫힘');
+    await c.eval(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', shiftKey: true, bubbles: true })), 1)`); await sleep(200);
+    ok(await c.eval(`dlg.open && !!document.querySelector('#dlgBody table.keys')`), '? 키로 안내 창이 안 열림');
+    await c.eval(`(closeDlg(), 1)`);
+    // 입력칸에 커서가 있으면 ? 는 글자로 들어가야 함
+    await c.eval(`(document.querySelector('#search').focus(), document.querySelector('#search').dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', shiftKey: true, bubbles: true })), 1)`); await sleep(150);
+    ok(!(await c.eval(`dlg.open`)), '찾기 칸에서 ? 를 쳤는데 안내 창이 열림');
+    await c.eval(`(document.querySelector('#search').blur(), 1)`);
+    noErr();
+  });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });
     await api('POST', '/api/live', { itemId: it.id, index: 0 });

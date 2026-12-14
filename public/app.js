@@ -3595,6 +3595,7 @@ function bind() {
 
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openOnScreen(b.dataset.open));
   $('#obsBtn').onclick = openOBS;
+  $('#keysBtn').onclick = openKeys;
   $('#settingsBtn').onclick = openSettings;
   $('#quitBtn').onclick = async () => {
     if (!confirm('라온예배송출 프로그램을 끌까요?\n(예배당 화면·프롬프터 창도 함께 닫히고, OBS 자막도 꺼집니다)')) return;
@@ -3628,6 +3629,7 @@ function bind() {
     if (inactive) return;
     if (dlg.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     const k = e.key;
+    if (k === '?' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openKeys(); return; }   // ⌨ 단축키 안내
     if ((e.metaKey || e.ctrlKey) && /^[a-z]$/i.test(k)) {   // ⌘C · ⌘V: 예배 순서 항목 복사·붙여넣기 (⌘ 를 누른 채로는 B·C·L 같은 한 글자 단축키가 눌리지 않게)
       if (e.code === 'KeyZ' || k === 'z' || k === 'Z') { e.preventDefault(); doUndo(e.shiftKey); return; }   // ⌘Z 되돌리기 · ⌘⇧Z 다시 하기
       if ((e.code === 'KeyY' || k === 'y' || k === 'Y') && e.ctrlKey) { e.preventDefault(); doUndo(true); return; }   // 윈도우 Ctrl+Y 다시 하기
@@ -3651,6 +3653,48 @@ function bind() {
     else if (/^[1-9]$/.test(k) && selId) goLive({ itemId: selId, index: +k - 1 }).catch(() => {});
   });
   // 슬라이드 클릭 시 다른 자료로 넘어가면 그 자료 기준으로 이동
+}
+
+// ⌨ 단축키 안내 창 — 머리의 [⌨ 단축키] 단추 또는 ? 키
+function openKeys() {
+  const M = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const cmd = M ? '⌘' : 'Ctrl+';
+  const K = a => a.map(x => `<kbd>${esc(x)}</kbd>`).join(' ');
+  const sec = (title, rows) => `<h4>${title}</h4><table class="keys">${rows.map(([k, d]) => `<tr><td>${K(k)}</td><td>${d}</td></tr>`).join('')}</table>`;
+  const body = openDlg(`<h3>⌨ 단축키</h3>
+    <div class="keys-wrap">
+    ${sec('슬라이드 넘기기', [
+      [['→', 'Space', '↓', 'PageDown'], '다음 슬라이드'],
+      [['←', '↑', 'PageUp'], '이전 슬라이드'],
+      [['1', '~', '9'], '고른 자료의 1~9번째 슬라이드로 바로'],
+    ])}
+    ${sec('화면 끄기·켜기', [
+      [['B'], '검은 화면 (켜기·끄기)'],
+      [['C'], '글자만 지우기 (배경은 남음)'],
+      [['L'], '로고 화면'],
+      [['Esc'], '모두 끄기'],
+      [['O'], '방송(유튜브) 자막 끄기·켜기'],
+      [['P'], '👤 사람 화면 — 그림·악보가 나갈 때 유튜브에는 카메라만'],
+      [['I'], '🖼 TV 그림 끄기 — 그림·악보를 예배당 TV에 안 띄움'],
+    ])}
+    ${sec('글자 크기', [
+      [['[', ']'], '예배당 글자 작게·크게'],
+      [['Shift+[', 'Shift+]'], '방송 자막 글자 작게·크게'],
+    ])}
+    ${sec('편집', [
+      [[cmd + 'Z'], '되돌리기'],
+      [M ? ['⌘⇧Z'] : ['Ctrl+Y'], '다시 하기'],
+      [['Delete'], '마우스를 올린 슬라이드 지우기 (칸 밖이면 지금 나가는 슬라이드)'],
+      [[cmd + 'C', cmd + 'V'], '예배 순서 항목 복사·붙여넣기'],
+      [[cmd + 'F'], '빠른 찾기'],
+      [['?'], '이 단축키 안내'],
+    ])}
+    </div>
+    <p class="muted small">무선 프레젠터(넘기개)는 PageDown·PageUp 을 보내므로 그대로 됩니다.<br>
+    글자 입력 칸에 커서가 있을 때는 한 글자 단축키가 눌리지 않습니다.<br>
+    📺 예배당 화면·🎤 프롬프터 창에서는 <kbd>F</kbd> 키로 전체 화면을 켭니다.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn primary" id="keysClose">닫기</button></div>`);
+  body.querySelector('#keysClose').onclick = closeDlg;
 }
 
 // ── 시작 ─────────────────────────────────────────

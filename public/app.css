@@ -416,3 +416,11 @@ table.conti input { width: 100%; padding: 4px 6px; }
   background: rgba(0,0,0,.45); color: #fff; font-size: 13px; line-height: 18px; text-align: center; }
 .slide.tagpick.picked .tagchk { background: var(--accent); border-color: var(--accent); }
 #tagBtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* ⌨ 단축키 안내 창 */
+.keys-wrap { columns: 2 300px; column-gap: 24px; }
+.keys-wrap h4 { margin: 10px 0 4px; font-size: 13px; break-after: avoid; }
+table.keys { width: 100%; border-collapse: collapse; font-size: 13px; break-inside: avoid; }
+table.keys td { padding: 3px 4px; vertical-align: top; border-bottom: 1px solid rgba(127,127,127,.15); }
+table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 10px; }
+#dlg kbd { font: 12px ui-monospace, monospace; opacity: 1; display: inline-block; min-width: 1.4em; text-align: center; padding: 1px 6px; border: 1px solid rgba(127,127,127,.45); border-bottom-width: 2px; border-radius: 5px; background: rgba(127,127,127,.1); }
