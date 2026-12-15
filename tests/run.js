@@ -1728,7 +1728,8 @@ async function main() {
     await c.eval(`(S.settings.continuous || document.querySelector('#allView').click(), 1)`); await sleep(700);
     const liOf = id => `[...document.querySelectorAll('#serviceList li')][service().itemIds.filter(x => item(x)).indexOf(${JSON.stringify(id)})]`;
     const gap = id => `(() => { const sc = document.querySelector('#slides').closest('.center-main'), sec = document.querySelector('#slides .allsec[data-sec=${JSON.stringify(id)}]');
-      return { top: Math.round(sec.getBoundingClientRect().top - sc.getBoundingClientRect().top), st: sc.scrollTop, atEnd: sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2 }; })()`;
+      const hb = sc.querySelector(':scope > .row.head')?.getBoundingClientRect().bottom ?? sc.getBoundingClientRect().top;   /* 📌 위 메뉴 줄이 고정되므로 그 바로 아래가 '맨 위' */
+      return { top: Math.round(sec.getBoundingClientRect().top - hb), st: sc.scrollTop, atEnd: sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2 }; })()`;
     await c.eval(`(document.querySelector('#slides').closest('.center-main').scrollTop = 0, 1)`); await sleep(200);
     await c.eval(`(${liOf(big.id)}.click(), 1)`); await sleep(600);
     let g = await c.eval(gap(big.id));
@@ -3482,6 +3483,20 @@ async function main() {
     await pick(''); await sleep(200);
     ok(!(await c.eval(`document.querySelector('#slides').dataset.cols`)) && await c.eval(`localStorage.getItem('wc-cols')`) === '', '자동으로 안 돌아감');
     await api('DELETE', '/api/items/' + it.id);
+    noErr();
+  });
+  await check('📌 슬라이드 위 메뉴 줄 고정 (사용자 의견): 전체 이어 보기에서 아래로 내려도 「전체 이어 보기·칸·빈 슬라이드·곡 구성·✎ 편집」 줄이 맨 위에 보이고 눌림 · 보통 보기도 같음', async () => {
+    const a = await api('POST', '/api/items', { type: 'text', title: '고정 점검 1', slides: Array.from({ length: 12 }, (_, i) => ({ text: '가 ' + (i + 1) })), place: true });
+    const b = await api('POST', '/api/items', { type: 'text', title: '고정 점검 2', slides: Array.from({ length: 12 }, (_, i) => ({ text: '나 ' + (i + 1) })), place: true });
+    await openControl();
+    await c.eval(`(select(${JSON.stringify(a.id)}), 1)`); await sleep(300);
+    const probe = () => c.eval(`(() => { const m = document.querySelector('.center-main'); m.scrollTop = m.scrollHeight; const r = m.getBoundingClientRect(), h = document.querySelector('.center-main > .row.head').getBoundingClientRect(), e = document.querySelector('#editItem').getBoundingClientRect(); const hit = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2); return { scrolled: m.scrollTop > 100, top: Math.abs(h.top - r.top) < 2, hit: hit && (hit.id === 'editItem' || !!hit.closest('#editItem')) }; })()`);
+    await c.eval(`(document.querySelector('#slideCols').value = '1', document.querySelector('#slideCols').dispatchEvent(new Event('change')), 1)`); await sleep(200);
+    let r = await probe(); ok(r.scrolled && r.top && r.hit, '보통 보기에서 내리면 메뉴 줄이 안 보임: ' + JSON.stringify(r));
+    await c.eval(`(S.settings.continuous || document.querySelector('#allView').click(), 1)`); await sleep(700);
+    r = await probe(); ok(r.scrolled && r.top && r.hit, '전체 이어 보기에서 내리면 메뉴 줄이 안 보임: ' + JSON.stringify(r));
+    await c.eval(`(document.querySelector('#allView').click(), document.querySelector('#slideCols').value = '', document.querySelector('#slideCols').dispatchEvent(new Event('change')), 1)`); await sleep(300);
+    await api('DELETE', '/api/items/' + a.id); await api('DELETE', '/api/items/' + b.id);
     noErr();
   });
   await check('⌨ 단축키 안내 창: 머리 [⌨ 단축키] 단추·? 키로 열림 · 넘기기·B·C·L·Esc·O·P·I·[ ]·되돌리기·Delete 가 다 적혀 있음 · 닫기 · 입력칸에서는 ? 가 안 열림', async () => {

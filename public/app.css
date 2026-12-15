@@ -424,3 +424,7 @@ table.keys { width: 100%; border-collapse: collapse; font-size: 13px; break-insi
 table.keys td { padding: 3px 4px; vertical-align: top; border-bottom: 1px solid rgba(127,127,127,.15); }
 table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 10px; }
 #dlg kbd { font: 12px ui-monospace, monospace; opacity: 1; display: inline-block; min-width: 1.4em; text-align: center; padding: 1px 6px; border: 1px solid rgba(127,127,127,.45); border-bottom-width: 2px; border-radius: 5px; background: rgba(127,127,127,.1); }
+
+/* 슬라이드 위 메뉴 줄(전체 이어 보기·칸·빈 슬라이드·곡 구성·편집)은 아래로 내려도 늘 위에 (사용자 의견: 전체 이어 보기 중간에서 편집하려면 위로 올라가야 함) */
+.center-main > .row.head { position: sticky; top: -14px; z-index: 4; background: var(--bg); margin: -14px 0 0; padding: 14px 0 8px; }
+#slides .slide, #slides .allsec { scroll-margin-top: 64px; }   /* 저절로 따라갈 때 고정된 메뉴 줄 밑에 숨지 않게 */
