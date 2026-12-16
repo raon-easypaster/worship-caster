@@ -97,7 +97,7 @@ const THEME_RE = /^[a-z0-9_]{0,30}$/;
 // 교회가 만든 '내 모양' (⚙︎ 설정 → 🎨 모양): 기본 모양 위에 글꼴·색·배경을 바꿔 이름 붙여 저장
 const MY_THEME_RE = /^my_[a-z0-9]{4,20}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
-const THEME_MOTIONS = ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers'];
+const THEME_MOTIONS = ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'curtain', 'mist', 'silk', 'glow', 'clouds', 'advent', 'xmas', 'lent', 'easter', 'pentecost', 'harvest'];
 function cleanTheme(t) {
   t = t && typeof t === 'object' ? t : {};
   const out = { name: String(t.name ?? '').trim().slice(0, 30) || '내 모양' };
@@ -643,12 +643,13 @@ app.post('/api/services', needAuth, (req, res) => {
 // 템플릿 목록 · 내 문구
 app.get('/api/templates', needAuth, (req, res) => res.json({ phrases: templates.PHRASES, services: templates.SERVICE_LIST }));
 app.post('/api/templates/communion', needAuth, (req, res) => { const it = addItem({ ...templates.communionItem(bible, db.settings.bibleNoVer), after: req.body?.after }); changed(); res.json(it); });
-// 이름 자막 목록
+// 이름 자막 목록 — bar: 🎨 자막 바 모양 (없거나 box 면 예전 모양)
+const propBar = p => (STYLE_RULES.bar.includes(p?.bar) && p.bar !== 'box' ? { bar: p.bar } : {});
 app.put('/api/props', needAuth, (req, res) => {
   const t = (v, n) => String(v ?? '').trim().slice(0, n);
   db.props = (Array.isArray(req.body?.props) ? req.body.props : []).slice(0, 50).map(p => ({
     id: /^[a-f0-9]{12}$/.test(p.id) ? p.id : store.uid(), text: t(p.text, 80), sub: t(p.sub, 120),
-    where: ['both', 'tv', 'obs'].includes(p.where) ? p.where : 'both', pos: p.pos === 'top' ? 'top' : 'bottom',
+    where: ['both', 'tv', 'obs'].includes(p.where) ? p.where : 'both', pos: p.pos === 'top' ? 'top' : 'bottom', ...propBar(p),
   })).filter(p => p.text);
   if (live.prop && !db.props.some(p => p.id === live.prop)) live.prop = null;
   changed(); pushLive(); res.json(db.props);
@@ -679,10 +680,11 @@ const STYLE_RULES = {
   size: [1, 30], strokeWidth: [0, 10], lineHeight: [0.8, 3], boxOpacity: [0, 1],
   align: ['left', 'center', 'right'], valign: ['top', 'middle', 'bottom'], position: ['top', 'middle', 'bottom'], aspect: ['16:9', '4:3'],
   bold: 'bool', shadow: 'bool', showTitle: 'bool', font: 'font', motionOn: 'bool', scroll: 'bool',
-  motion: ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'video'], motionVideo: 'media',
+  motion: ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'curtain', 'mist', 'silk', 'glow', 'clouds', 'advent', 'xmas', 'lent', 'easter', 'pentecost', 'harvest', 'video'], motionVideo: 'media',
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',
+  bar: ['box', 'capsule', 'slant', 'badge', 'light', 'line', 'frame', 'classic', 'fade'], accent: 'color',   // 🎨 자막 바 모양 · 강조 색
   textW: [40, 100], textM: [0, 30], textML: [0, 30], textMR: [0, 30], textX: [-30, 30], textY: [-30, 30],   // 글자 영역 — 좌우 여백(%)·가로 위치·세로 위치 미세 조정 (textW 는 예전 이름: 너비 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
 };
 function cleanStyle(src, base) {
@@ -1097,7 +1099,7 @@ function cleanRestore(src) {
     style: withByType(cleanStyle(src.style?.main, store.DEFAULT_STYLE.main), cleanStyle(src.style?.overlay, store.DEFAULT_STYLE.overlay), src.style?.byType),
     phrases: (Array.isArray(src.phrases) ? src.phrases : []).map(x => t(x, 500)).filter(x => x.trim()).slice(0, 200),
     props: arr(src.props, 50).map(p => ({ id: ID.test(p.id) ? p.id : store.uid(), text: t(p.text, 80).trim(), sub: t(p.sub, 120).trim(),
-      where: ['both', 'tv', 'obs'].includes(p.where) ? p.where : 'both', pos: p.pos === 'top' ? 'top' : 'bottom' })).filter(p => p.text),
+      where: ['both', 'tv', 'obs'].includes(p.where) ? p.where : 'both', pos: p.pos === 'top' ? 'top' : 'bottom', ...propBar(p) })).filter(p => p.text),
     settings: {
       ...db.settings,   // PIN·리모컨·창 크기 등 이 컴퓨터 값
       logo: LOGO_RE.test(S0.logo) ? S0.logo : '',

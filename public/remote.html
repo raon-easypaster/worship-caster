@@ -89,7 +89,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let S = null, snap = null, tab = 'slides', media = null;
 // 움직이는 배경 (render.js 의 MOTIONS 와 같은 이름 — '내 동영상'은 운영 화면에서만)
-const MOTIONS = [['galaxy', '은하수'], ['water', '물결'], ['rays', '빛줄기'], ['bokeh', '빛망울'], ['aurora', '오로라'], ['dawn', '새벽 하늘'], ['embers', '촛불빛']];   // media: 배경 칸에 보일 미디어 파일 목록 (배경 칸을 열 때 불러옴)
+const MOTIONS = [['galaxy', '은하수'], ['water', '물결'], ['rays', '빛줄기'], ['bokeh', '빛망울'], ['aurora', '오로라'], ['dawn', '새벽 하늘'], ['embers', '촛불빛'], ['curtain', '빛의 커튼'], ['mist', '안개 능선'], ['silk', '비단 물결'], ['glow', '고요한 빛'], ['clouds', '구름 하늘'], ['advent', '대림절 · 네 촛불'], ['xmas', '성탄 · 눈 내리는 밤'], ['lent', '사순절 · 십자가 빛'], ['easter', '부활절 · 아침 햇살'], ['pentecost', '성령강림 · 바람과 불꽃'], ['harvest', '추수감사 · 황금 들녘']];   // media: 배경 칸에 보일 미디어 파일 목록 (배경 칸을 열 때 불러옴)
 const isVid = u => /\.(mp4|mov|m4v|webm)$/i.test(u);
 const loadMedia = () => api('GET', '/api/media').then(j => { media = j.filter(f => !/\.(mp3|m4a|wav|aac)$/i.test(f.url)); draw(); })   // 🎵 소리 파일은 배경이 아님.catch(() => { media = []; draw(); });
 

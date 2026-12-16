@@ -428,3 +428,23 @@ table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 10px;
 /* 슬라이드 위 메뉴 줄(전체 이어 보기·칸·빈 슬라이드·곡 구성·편집)은 아래로 내려도 늘 위에 (사용자 의견: 전체 이어 보기 중간에서 편집하려면 위로 올라가야 함) */
 .center-main > .row.head { position: sticky; top: -14px; z-index: 4; background: var(--bg); margin: -14px 0 0; padding: 14px 0 8px; }
 #slides .slide, #slides .allsec { scroll-margin-top: 64px; }   /* 저절로 따라갈 때 고정된 메뉴 줄 밑에 숨지 않게 */
+
+/* 🎨 자막 바 모양 고르기 (자막 스타일 창) */
+.bar-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.bar-pick .bp { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; cursor: pointer; font: inherit; }
+.bar-pick .bp.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.bar-pick small { font-size: 11px; line-height: 1.2; }
+.bp-s { position: relative; display: block; width: 100%; height: 30px; border-radius: 4px; background: linear-gradient(135deg, #5a6a7d, #2c3542); overflow: hidden; }
+.bp-s b { position: absolute; left: 10%; right: 10%; bottom: 5px; height: 11px; background: #0b1d3a; border-radius: 3px; }
+.bp-s i { position: absolute; left: 30%; right: 30%; bottom: 9px; height: 3px; background: #fff; border-radius: 2px; }
+.bp-capsule b { border-radius: 9px; box-shadow: inset 0 0 0 1px #ffd76a; }
+.bp-slant b { border-radius: 0; clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%); box-shadow: inset 6px 0 0 #ffd76a; }
+.bp-badge b { border-radius: 0 3px 3px 0; border-left: 3px solid #ffd76a; } .bp-badge b::before { content: ''; position: absolute; left: 3px; top: 2px; width: 7px; height: 7px; border-radius: 50%; background: #ffd76a; }
+.bp-light b { background: #fff; border-top: 2px solid #ffd76a; } .bp-light i { background: #1d2330; }
+.bp-line b { background: transparent; border-radius: 0; border-bottom: 2px solid #ffd76a; }
+.bp-frame b { border: 1px solid #ffd76a; box-shadow: 0 0 0 2px #0b1d3a, 0 0 0 3px #ffd76a; border-radius: 1px; }
+.bp-classic b { border-radius: 0; border-top: 1px solid #ffd76a; border-bottom: 1px solid #ffd76a; } .bp-classic i { height: 2px; }
+.bp-fade b { left: 0; right: 0; bottom: 0; height: 18px; border-radius: 0; background: linear-gradient(to top, #0b1d3a 45%, transparent); }
+.pal-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.pal-pick .pal { display: flex; width: 34px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; }
+.pal-pick .pal i { flex: 2; background: var(--b); } .pal-pick .pal i + i { flex: 1; background: var(--a); }

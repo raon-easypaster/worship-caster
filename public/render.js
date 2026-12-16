@@ -91,7 +91,7 @@
   const MYEONGJO = "'Nanum Myeongjo', serif", BATANG = "'Gowun Batang', serif";
 
   // 움직이는 배경 (동영상 파일 없이 화면에서 바로 그림 → 가볍고 끊김 없이 반복)
-  const MOTIONS = { none: '없음', galaxy: '은하수', water: '물결', rays: '빛줄기', bokeh: '빛망울', aurora: '오로라', dawn: '새벽 하늘', embers: '촛불빛', video: '내 동영상 (미디어에서 고르기)' };
+  const MOTIONS = { none: '없음', galaxy: '은하수', water: '물결', rays: '빛줄기', bokeh: '빛망울', aurora: '오로라', dawn: '새벽 하늘', embers: '촛불빛', curtain: '빛의 커튼', mist: '안개 능선', silk: '비단 물결', glow: '고요한 빛', clouds: '구름 하늘', advent: '대림절 · 네 촛불', xmas: '성탄 · 눈 내리는 밤', lent: '사순절 · 십자가 빛', easter: '부활절 · 아침 햇살', pentecost: '성령강림 · 바람과 불꽃', harvest: '추수감사 · 황금 들녘', video: '내 동영상 (미디어에서 고르기)' };
 
   // 자료 모양(테마): 전체 자막 스타일 위에 덮어씀
   const THEMES = {
@@ -204,6 +204,18 @@
       aurora: () => `${st(70, 13, 0.1, 999, 'still')}<i class="a-b a1"></i><i class="a-b a2"></i><i class="a-b a3"></i>`,
       dawn: () => `<i class="d-sun"></i><i class="d-cl c1"></i><i class="d-cl c2"></i>`,
       embers: () => `<i class="e-glow"></i>${particles(26, 9, ['rgba(255,170,80,.85)', 'rgba(255,120,40,.75)', 'rgba(255,220,150,.8)'], 0.6, 2.4, 9, 18, 'pt ember')}`,
+      // ── 차분한 배경 (사용자 의견: 너무 정신없지 않게) · 절기 배경 — 모두 이 프로그램에서 새로 그린 것 ──
+      curtain: () => `<i class="cu-glow"></i><i class="cu c1"></i><i class="cu c2"></i><i class="cu c3"></i>`,
+      mist: () => `<i class="mi-sun"></i><i class="mi-r r1"></i><i class="mi-fog f1"></i><i class="mi-r r2"></i><i class="mi-fog f2"></i><i class="mi-r r3"></i>`,
+      silk: () => `<i class="sk s1"></i><i class="sk s2"></i><i class="sk s3"></i>`,
+      glow: () => `<i class="gl-c"></i>${particles(10, 17, ['rgba(255,230,180,.45)'], 0.4, 1, 40, 70, 'pt dust')}`,
+      clouds: () => `<i class="cl-sun"></i><i class="d-cl cl c1"></i><i class="d-cl cl c2"></i>`,
+      advent: () => `${st(40, 23, 0.1, 999, 'still')}<i class="ad-c" style="left:30%;animation-duration:4.1s"></i><i class="ad-c" style="left:43.3%;animation-duration:5.3s"></i><i class="ad-c" style="left:56.6%;animation-duration:4.7s"></i><i class="ad-c" style="left:70%;animation-duration:5.9s"></i><i class="ad-floor"></i>`,
+      xmas: () => `<i class="xm-star"></i>${st(50, 31, 0.12, 999, 'still')}<i class="xm-hill"></i>${particles(36, 21, ['rgba(255,255,255,.9)', 'rgba(220,235,255,.8)'], 0.5, 1.5, 16, 32, 'pt snow')}`,
+      lent: () => `<i class="le-v"></i><i class="le-h"></i><i class="le-halo"></i>`,
+      easter: () => `<i class="ea-rays"></i><i class="ea-sun"></i>${particles(12, 33, ['rgba(255,250,230,.6)'], 0.4, 1.1, 24, 44, 'pt dust')}`,
+      pentecost: () => `<i class="sk pe p1"></i><i class="sk pe p2"></i><i class="sk pe p3"></i>${particles(12, 41, ['rgba(255,190,110,.7)', 'rgba(255,140,80,.6)'], 0.5, 1.6, 18, 32, 'pt ember')}`,
+      harvest: () => `<i class="hv-sun"></i><i class="hv-f h1"></i><i class="hv-f h2"></i>${particles(14, 45, ['rgba(255,225,150,.6)'], 0.4, 1.2, 26, 46, 'pt dust')}`,
     };
     return M[key] ? `<div class="wc-motion m-${key}">${M[key]()}</div>` : '';
   }
@@ -472,6 +484,8 @@
     return `<div class="wc-layer"${under ? ' data-tr="1"' : ''}${vis} style="background:${bg}">${L.clear ? '' : slideInner(snap, st, opts.still, false, opts.audio)}</div>`;
   }
 
+  // 🎨 자막 바 모양 — 방송 자막과 🏷 이름 자막이 같이 씀 (box 는 예전 모양)
+  const BARS = ['box', 'capsule', 'slant', 'badge', 'light', 'line', 'frame', 'classic', 'fade'];
   function hexA(hex, a) {
     const n = parseInt((hex || '#000000').slice(1), 16);
     return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
@@ -529,8 +543,12 @@
     const title = st.showTitle && (s.ref || (snap.item?.type === 'song' ? snap.item.title : ''));
     const pos = st.position === 'top' ? 'top:4cqh' : st.position === 'middle' ? 'top:50%;transform:translateY(-50%)' : 'bottom:5cqh';
     const scr = scrollOn(snap, 'overlay');
-    return `<div class="wc-ov${scr ? ' wc-ov-scroll' : ''}" style="${pos};${scr ? '' : `background:${hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
-      ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * 0.55).toFixed(2)}cqh">${esc(title)}</div>` : ''}
+    // 🎨 바 모양 (box = 예전 모양 그대로). 두루마리 자막은 모양을 따르지 않음
+    const bar = !scr && BARS.includes(st.bar) && st.bar !== 'box' ? st.bar : '';
+    const ac = /^#[0-9a-f]{6}$/i.test(st.accent || '') ? st.accent : '#ffd76a';
+    const vars = bar ? `--bx:${hexA(st.box, st.boxOpacity)};--bxs:${st.box};--ac:${ac};` : '';
+    return `<div class="wc-ov${scr ? ' wc-ov-scroll' : ''}${bar ? ' wc-bar wc-bar-' + bar : ''}" data-pos="${st.position === 'top' ? 'top' : st.position === 'middle' ? 'middle' : 'bottom'}" style="${pos};${vars}${scr ? '' : `background:${bar ? 'var(--bx)' : hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
+      ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * 0.55).toFixed(2)}cqh${bar || ac === '#ffd76a' ? '' : `;color:${ac}`}">${esc(title)}</div>` : ''}
       <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;${scr ? '' : `color:${st.color};`}font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>')}</div>
     </div>`;
   }
@@ -825,7 +843,9 @@
       parts.push(`<div class="wc-tm wc-tm-${kind}${t.paused != null ? ' paused' : ''}">${lab ? `<div class="wc-tm-l">${esc(lab)}</div>` : ''}<div class="wc-tm-v"></div></div>`);
     }
     if (p && p.text && !L.black && ((mode === 'main' && p.where !== 'obs') || (mode === 'overlay' && p.where !== 'tv' && !L.overlayOff))) {
-      parts.push(`<div class="wc-prop wc-prop-${p.pos === 'top' ? 'top' : 'bottom'}"><div class="wc-prop-t">${esc(p.text)}</div>${p.sub ? `<div class="wc-prop-s">${esc(p.sub)}</div>` : ''}</div>`);
+      const pb = BARS.includes(p.bar) && p.bar !== 'box' ? p.bar : '', po = snap.style?.overlay || {};   // 🏷 이름 자막 모양 — 색은 🎨 방송 자막 색을 따름
+      const pv = pb ? ` style="--bx:${hexA(/^#[0-9a-f]{6}$/i.test(po.box || '') ? po.box : '#0b1d3a', 0.92)};--bxs:${/^#[0-9a-f]{6}$/i.test(po.box || '') ? po.box : '#0b1d3a'};--ac:${/^#[0-9a-f]{6}$/i.test(po.accent || '') ? po.accent : '#ffd76a'}"` : '';
+      parts.push(`<div class="wc-prop wc-prop-${p.pos === 'top' ? 'top' : 'bottom'}${pb ? ' wc-bar wc-bar-' + pb : ''}"${pv}><div class="wc-prop-t">${esc(p.text)}</div>${p.sub ? `<div class="wc-prop-s">${esc(p.sub)}</div>` : ''}</div>`);
     }
     if (mode === 'stage' && L.msg) parts.push(`<div class="wc-msg">${esc(L.msg)}</div>`);
     return parts.join('');
@@ -987,5 +1007,5 @@
     extras(container, snap, mode);
   }
 
-  window.WC = { boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
+  window.WC = { BARS, boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
 })();

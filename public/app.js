@@ -2122,6 +2122,21 @@ async function openMediaPicker(onPick, onCancel) {
 // 스타일
 // 종류별 탭: 전체 · 찬양 · 말씀 · 문구 · 광고 — 종류 탭에서 바꾼 값만 그 종류에 따로 적용
 const STYLE_TABS = [['', '전체'], ['song', '찬양'], ['bible', '말씀'], ['text', '문구'], ['notice', '광고']];
+// 🎨 자막 바 모양 고르기 — 방송 자막(자막 스타일 창)과 🏷 이름 자막이 같이 씀
+const BAR_NAMES = { box: '기본 상자', capsule: '캡슐', slant: '방송 사선', badge: '✝ 배지', light: '밝은 바탕', line: '아래 선', frame: '테두리', classic: '클래식 명조', fade: '아래 그라데이션' };
+const BAR_PALS = [   // [이름, 바 색, 강조 색, 글자 색]
+  ['남색 · 금색 (처음 색)', '#0b1d3a', '#ffd76a', '#ffffff'], ['자주 · 금색', '#4a1530', '#f2c46d', '#ffffff'], ['초록 · 연두', '#123d2c', '#9ad86b', '#ffffff'],
+  ['검정 · 빨강', '#111111', '#e5484d', '#ffffff'], ['바다 · 하늘', '#0f4c75', '#bfe6ff', '#ffffff'], ['보라 · 분홍', '#2e1f5e', '#f4a7c9', '#ffffff'], ['먹색 · 주황', '#2b2f36', '#ff9f43', '#ffffff'],
+];
+function barPicker(cur, id) {
+  const c = WC.BARS.includes(cur) ? cur : 'box';
+  return `<div class="bar-pick" id="${id}">${WC.BARS.map(v => `<button type="button" class="bp${v === c ? ' on' : ''}" data-bar="${v}" title="${esc(BAR_NAMES[v])}"><span class="bp-s bp-${v}"><b></b><i></i></span><small>${esc(BAR_NAMES[v])}</small></button>`).join('')}</div>`;
+}
+function bindBarPicker(box, on) {
+  box?.querySelectorAll('[data-bar]').forEach(b => (b.onclick = () => {
+    box.querySelectorAll('[data-bar]').forEach(x => x.classList.toggle('on', x === b)); on(b.dataset.bar);
+  }));
+}
 const STYLE_SAMPLE = {
   '': [{ text: '주님의 은혜가 오늘도\n나의 삶을 덮으시네' }, 'song', ''],
   song: [{ text: '주님의 은혜가 오늘도\n나의 삶을 덮으시네' }, 'song', 'song'],
@@ -2178,7 +2193,10 @@ function openStyle(pre, tab) {
         <label>글자 크기</label><input type="range" id="o_size" min="2.5" max="9" step="0.1" value="${esc(V.overlay.size)}">
         <label>글자 색</label><input type="color" id="o_color" value="${esc(V.overlay.color)}">
         <label>굵게</label><input type="checkbox" id="o_bold" ${V.overlay.bold ? 'checked' : ''}>
+        <label>바 모양</label>${barPicker(V.overlay.bar, 'barPick')}
+        <label>색 묶음</label><div class="pal-pick" id="palPick">${BAR_PALS.map(([n, b, a], i) => `<button type="button" class="pal" data-pal="${i}" title="${esc(n)}" style="--b:${b};--a:${a}"><i></i><i></i></button>`).join('')}</div>
         <label>자막 바 색</label><input type="color" id="o_box" value="${esc(V.overlay.box)}">
+        <label>강조 색</label><input type="color" id="o_accent" value="${esc(V.overlay.accent || '#ffd76a')}" title="곡명·구절 글자와 바 모양의 선·블록·배지 색">
         <label>바 불투명도</label><input type="range" id="o_boxOpacity" min="0" max="1" step="0.05" value="${esc(V.overlay.boxOpacity)}">
         <label>위치</label><select id="o_position"><option value="bottom" ${V.overlay.position === 'bottom' ? 'selected' : ''}>아래</option><option value="middle" ${V.overlay.position === 'middle' ? 'selected' : ''}>가운데</option><option value="top" ${V.overlay.position === 'top' ? 'selected' : ''}>위</option></select>
         ${T0 === 'bible' ? `<label>📜 두루마리 자막 바</label><input type="checkbox" id="o_scroll" ${V.overlay.scroll === true ? 'checked' : ''} title="자막 바를 펼친 두루마리 모양으로 (먹색 글자)">` : ''}
@@ -2240,6 +2258,15 @@ function openStyle(pre, tab) {
     else { o.textML = null; o.textMR = null; }   // null = 서버에서도 지움
     showLR(); paint();
   };
+  // 🎨 바 모양 · 색 묶음 (방송 자막. 🏷 이름 자막도 이 색을 따름)
+  const ovG = () => (T0 ? own() : st).overlay;
+  bindBarPicker(body.querySelector('#barPick'), v => { ovG().bar = v; paint(); });
+  body.querySelectorAll('#palPick [data-pal]').forEach(b => (b.onclick = () => {
+    const [, box, accent, color] = BAR_PALS[+b.dataset.pal];
+    Object.assign(ovG(), { box, accent, color });
+    for (const [k, v] of Object.entries({ box, accent, color })) body.querySelector('#o_' + k).value = v;
+    paint();
+  }));
   body.querySelector('#sSave').onclick = async () => { await api('PUT', '/api/style', st); closeDlg(); toast('스타일을 적용했습니다'); };
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
   showLR(); paint();
@@ -3402,7 +3429,7 @@ function openProps() {
   const props = JSON.parse(JSON.stringify(S.props || []));
   const body = openDlg(`
     <div class="dlg-head"><h3>🏷 이름 자막</h3><button class="icon" data-x>✕</button></div>
-    <p class="muted small">설교자·특송·순서 맡은 분 이름을 화면 아래(또는 위) 띠로 띄웁니다. 운영 화면 도구 카드에서 누르면 켜지고, 다시 누르면 꺼집니다. 슬라이드를 넘겨도 계속 보입니다.</p>
+    <p class="muted small">설교자·특송·순서 맡은 분 이름을 화면 아래(또는 위) 띠로 띄웁니다. 운영 화면 도구 카드에서 누르면 켜지고, 다시 누르면 꺼집니다. 슬라이드를 넘겨도 계속 보입니다.<br>🎨 바 모양을 고를 수 있고, 색은 🎨 자막 스타일의 방송 자막 색을 따릅니다.</p>
     <div id="pRows"></div>
     <div class="row"><button class="btn sm" id="pAdd">＋ 이름 자막 추가</button></div>
     <div id="pPv" class="wc-screen pv" style="max-width:480px;margin-top:10px"></div>
@@ -3415,6 +3442,7 @@ function openProps() {
       <input data-k="sub" placeholder="작은 글 (예: 말씀 제목)" value="${esc(p.sub || '')}" style="flex:2;min-width:200px">
       <select data-k="where" style="width:auto"><option value="both" ${p.where === 'both' ? 'selected' : ''}>예배당+유튜브</option><option value="tv" ${p.where === 'tv' ? 'selected' : ''}>예배당만</option><option value="obs" ${p.where === 'obs' ? 'selected' : ''}>유튜브만</option></select>
       <select data-k="pos" style="width:auto"><option value="bottom" ${p.pos !== 'top' ? 'selected' : ''}>아래</option><option value="top" ${p.pos === 'top' ? 'selected' : ''}>위</option></select>
+      <select data-k="bar" style="width:auto" title="🎨 바 모양 — 색은 🎨 자막 스타일의 방송 자막 색(바 색·강조 색)을 따릅니다">${WC.BARS.map(v => `<option value="${v}" ${(p.bar || 'box') === v ? 'selected' : ''}>🎨 ${esc(BAR_NAMES[v])}</option>`).join('')}</select>
       <button class="icon" data-rm title="지우기">🗑</button></div>`).join('') || '<p class="muted">아직 없습니다.</p>';
     rows.querySelectorAll('[data-i]').forEach(r => {
       const p = props[+r.dataset.i];

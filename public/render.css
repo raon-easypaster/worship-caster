@@ -191,3 +191,115 @@
 .wc-ov-scroll::before { left: -1.3cqh; } .wc-ov-scroll::after { right: -1.3cqh; }
 .wc-ov-scroll .wc-ov-text { color: #3a2410; text-shadow: none; }
 .wc-ov-scroll .wc-ov-title { color: #8a2f12; }
+
+/* ── 🎨 자막 바 모양 (방송 자막 .wc-ov · 🏷 이름 자막 .wc-prop 이 같이 씀) ──
+   --bx 바 색(불투명도 포함) · --bxs 바 색(진하게) · --ac 강조 색. 'box'(기본)는 이 규칙을 쓰지 않아 예전 모양 그대로 */
+.wc-bar .wc-ov-title { color: var(--ac); }
+.wc-prop.wc-bar { animation: wc-prop-in .45s ease-out both; }
+/* 캡슐 — 양 끝이 둥근 알약 */
+.wc-ov.wc-bar-capsule { border-radius: 99cqh; padding-left: 5cqw; padding-right: 5cqw; box-shadow: 0 .6cqh 2cqh rgba(0,0,0,.35), inset 0 0 0 .25cqh color-mix(in srgb, var(--ac) 55%, transparent); }
+.wc-prop.wc-bar-capsule { background: var(--bx); border-left: 0; border-radius: 99cqh; padding-left: 3.4cqw; padding-right: 3.4cqw; box-shadow: 0 .6cqh 2cqh rgba(0,0,0,.35), inset 0 0 0 .25cqh color-mix(in srgb, var(--ac) 55%, transparent); }
+/* 방송 사선 — 기울어진 바 + 강조 색 블록 */
+.wc-ov.wc-bar-slant { border-radius: 0; text-align: left; padding-left: 5cqw; clip-path: polygon(2.2cqw 0, 100% 0, calc(100% - 2.2cqw) 100%, 0 100%); box-shadow: inset 1.6cqw 0 0 var(--ac); }
+.wc-ov.wc-bar-slant .wc-ov-title { display: inline-block; background: var(--ac); color: var(--bxs); padding: .2cqh 1.4cqw; transform: skewX(-14deg); margin-bottom: .8cqh; }
+.wc-prop.wc-bar-slant { background: var(--bx); border-left: 0; border-radius: 0; padding-left: 4.4cqw; padding-right: 4cqw; clip-path: polygon(1.8cqw 0, 100% 0, calc(100% - 1.8cqw) 100%, 0 100%); box-shadow: inset 1.4cqw 0 0 var(--ac); }
+.wc-prop.wc-bar-slant .wc-prop-s { display: inline-block; background: var(--ac); color: var(--bxs); opacity: 1; padding: .1cqh 1cqw; font-weight: 700; transform: skewX(-14deg); }
+/* 배지 — 왼쪽 ✝ 둥근 배지 + 색띠 */
+.wc-ov.wc-bar-badge { text-align: left; padding-left: 11cqh; border-left: .9cqh solid var(--ac); border-radius: 0 1.2cqh 1.2cqh 0; }
+.wc-ov.wc-bar-badge::before, .wc-prop.wc-bar-badge::before { content: '✝'; position: absolute; left: 2.4cqh; top: 50%; transform: translateY(-50%); width: 6.4cqh; height: 6.4cqh; border-radius: 50%; background: var(--ac); color: var(--bxs);
+  display: flex; align-items: center; justify-content: center; font: 700 3.8cqh/1 'Noto Sans KR', sans-serif; text-shadow: none; }
+.wc-prop.wc-bar-badge { background: var(--bx); padding-left: 10cqh; }
+/* 밝은 바탕 — 흰 바 + 진한 글자 */
+.wc-ov.wc-bar-light { background: rgba(255,255,255,.95) !important; border-top: .6cqh solid var(--ac); border-radius: .8cqh; box-shadow: 0 .6cqh 2cqh rgba(0,0,0,.3); }
+.wc-ov.wc-bar-light .wc-ov-text { color: #1d2330 !important; text-shadow: none; }
+.wc-ov.wc-bar-light .wc-ov-title { color: var(--bxs); }
+.wc-prop.wc-bar-light { background: rgba(255,255,255,.96); color: #1d2330; border-left-color: var(--bxs); }
+.wc-prop.wc-bar-light .wc-prop-s { color: var(--bxs); opacity: 1; font-weight: 700; }
+/* 아래 선 (미니멀) — 바 없이 글자와 강조 색 선 */
+.wc-ov.wc-bar-line { background: transparent !important; border-radius: 0; border-bottom: .4cqh solid var(--ac); padding-bottom: 1.4cqh; }
+.wc-ov.wc-bar-line .wc-ov-text, .wc-ov.wc-bar-line .wc-ov-title { text-shadow: 0 0 .8cqh rgba(0,0,0,.95), 0 .2cqh .4cqh rgba(0,0,0,.9); }
+.wc-prop.wc-bar-line { background: transparent; box-shadow: none; border-left: .5cqh solid var(--ac); border-radius: 0; text-shadow: 0 0 .8cqh rgba(0,0,0,.95), 0 .2cqh .4cqh rgba(0,0,0,.9); }
+/* 테두리 프레임 — 두 겹 테두리 */
+.wc-ov.wc-bar-frame { border-radius: .4cqh; border: .3cqh solid var(--ac); box-shadow: 0 0 0 .5cqh var(--bx), 0 0 0 .75cqh var(--ac); }
+.wc-prop.wc-bar-frame { background: var(--bx); border: .3cqh solid var(--ac); border-radius: .4cqh; box-shadow: 0 0 0 .45cqh var(--bx), 0 0 0 .7cqh var(--ac); }
+/* 클래식 명조 — 명조 글꼴 + 위아래 가는 금선 */
+.wc-ov.wc-bar-classic, .wc-prop.wc-bar-classic { font-family: 'Nanum Myeongjo', 'Gowun Batang', 'AppleMyungjo', serif !important; }
+.wc-ov.wc-bar-classic { border-radius: 0; border-top: .25cqh solid var(--ac); border-bottom: .25cqh solid var(--ac); }
+.wc-ov.wc-bar-classic .wc-ov-title { letter-spacing: .25em; font-weight: 400; }
+.wc-prop.wc-bar-classic { background: var(--bx); border-left: 0; border-radius: 0; border-top: .25cqh solid var(--ac); border-bottom: .25cqh solid var(--ac); }
+.wc-prop.wc-bar-classic .wc-prop-s { letter-spacing: .12em; color: var(--ac); opacity: 1; }
+/* 아래 그라데이션 — 화면 끝까지 어둡게 깔리고 글자만 */
+.wc-ov.wc-bar-fade { left: 0 !important; right: 0 !important; border-radius: 0; padding: 5cqh 8cqw 4cqh; background: linear-gradient(to top, var(--bx) 45%, transparent) !important; }
+.wc-ov.wc-bar-fade[data-pos="bottom"] { bottom: 0 !important; }
+.wc-ov.wc-bar-fade[data-pos="top"] { top: 0 !important; padding: 4cqh 8cqw 5cqh; background: linear-gradient(to bottom, var(--bx) 45%, transparent) !important; }
+.wc-ov.wc-bar-fade[data-pos="middle"] { background: linear-gradient(to bottom, transparent, var(--bx) 25%, var(--bx) 75%, transparent) !important; }
+.wc-prop.wc-bar-fade { left: 0; max-width: none; right: 30cqw; border-left: 0; border-radius: 0; box-shadow: none; padding-left: 5cqw; background: linear-gradient(90deg, var(--bx) 55%, transparent); }
+
+/* ── 차분한 배경 · 절기 배경 (이 프로그램에서 새로 그림) — 천천히 움직이고 글자가 잘 읽히게 어둡게 ── */
+@keyframes wc-fall { 0% { transform: translate(0, 0); opacity: 0 } 10% { opacity: 1 } 50% { transform: translate(2cqw, 60cqh) } 90% { opacity: 1 } 100% { transform: translate(-1cqw, 125cqh); opacity: 0 } }
+@keyframes wc-flick { 0% { opacity: .78; transform: scale(1) } 40% { opacity: 1; transform: scale(1.04) } 70% { opacity: .86; transform: scale(.98) } 100% { opacity: .95; transform: scale(1.02) } }
+@keyframes wc-float { from { transform: translate(-4%, 0) rotate(var(--r, -10deg)) } to { transform: translate(4%, 3%) rotate(calc(var(--r, -10deg) + 4deg)) } }
+/* 빛의 커튼 */
+.m-curtain { background: linear-gradient(180deg, #061426 0%, #0a2440 55%, #0c3150 100%); }
+.cu-glow { inset: 0; background: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(140,200,255,.28), transparent 70%); animation: wc-pulse 12s ease-in-out infinite alternate; }
+.cu { top: 0; left: 0; width: 200%; height: 100%; animation: wc-drift linear infinite;
+  -webkit-mask-image: linear-gradient(180deg, #000 10%, transparent 85%); mask-image: linear-gradient(180deg, #000 10%, transparent 85%); }
+.cu.c1 { background: repeating-linear-gradient(90deg, transparent 0 7cqw, rgba(150,210,255,.10) 10cqw, transparent 13cqw); animation-duration: 120s; }
+.cu.c2 { background: repeating-linear-gradient(90deg, transparent 0 11cqw, rgba(190,230,255,.08) 13cqw, transparent 16cqw); animation-duration: 80s; animation-direction: reverse; }
+.cu.c3 { background: repeating-linear-gradient(90deg, transparent 0 4cqw, rgba(120,190,255,.06) 5cqw, transparent 7cqw); animation-duration: 160s; }
+/* 안개 능선 */
+.m-mist { background: linear-gradient(180deg, #1d2a44 0%, #3e4c6b 40%, #7c8aa3 75%, #a9b2c2 100%); }
+.mi-sun { left: 58%; top: 22%; width: 30cqh; height: 30cqh; border-radius: 50%; background: radial-gradient(circle, rgba(255,236,210,.45), transparent 68%); }
+.mi-r { left: 0; right: 0; bottom: 0; background-size: 100% 100%; background-repeat: no-repeat; }
+.mi-r.r1 { height: 52%; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'><path d='M0 55 C 120 20 220 45 330 30 S 560 5 680 35 S 880 25 1000 40 V100 H0Z' fill='rgba(70,84,112,0.55)'/></svg>"); }
+.mi-r.r2 { height: 38%; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'><path d='M0 45 C 150 15 260 50 420 30 S 700 55 820 25 S 950 35 1000 30 V100 H0Z' fill='rgba(44,56,82,0.8)'/></svg>"); }
+.mi-r.r3 { height: 24%; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'><path d='M0 40 C 180 10 330 50 500 28 S 820 45 1000 20 V100 H0Z' fill='rgba(22,30,48,0.95)'/></svg>"); }
+.mi-fog { left: 0; width: 200%; height: 30%; background-size: 50% 100%; background-repeat: repeat-x; animation: wc-drift linear infinite;
+  background-image: radial-gradient(ellipse 30% 40% at 25% 60%, rgba(230,235,245,.28), transparent 70%), radial-gradient(ellipse 35% 35% at 75% 50%, rgba(230,235,245,.22), transparent 70%); }
+.mi-fog.f1 { bottom: 30%; animation-duration: 140s; } .mi-fog.f2 { bottom: 12%; animation-duration: 90s; animation-direction: reverse; opacity: .8; }
+/* 비단 물결 (성령강림도 같은 모양, 색만 다름) */
+.m-silk { background: linear-gradient(135deg, #1b1828 0%, #33283f 50%, #221b30 100%); }
+.sk { left: -30%; width: 160%; height: 34%; border-radius: 50%; filter: blur(2.2cqh); animation: wc-float ease-in-out infinite alternate; }
+.sk.s1 { top: 18%; --r: -12deg; background: linear-gradient(90deg, transparent 10%, rgba(255,220,190,.20) 50%, transparent 90%); animation-duration: 26s; }
+.sk.s2 { top: 42%; --r: -6deg; background: linear-gradient(90deg, transparent 5%, rgba(210,180,255,.16) 45%, transparent 85%); animation-duration: 34s; animation-direction: alternate-reverse; }
+.sk.s3 { top: 62%; --r: -14deg; background: linear-gradient(90deg, transparent 15%, rgba(255,240,220,.12) 60%, transparent 95%); animation-duration: 41s; }
+/* 고요한 빛 */
+.m-glow { background: radial-gradient(ellipse at 50% 55%, #1b2a4a 0%, #0b1426 55%, #05080f 100%); }
+.gl-c { inset: 0; background: radial-gradient(ellipse 45% 38% at 50% 50%, rgba(255,215,150,.16), transparent 70%); animation: wc-pulse 10s ease-in-out infinite alternate; }
+/* 구름 하늘 */
+.m-clouds { background: linear-gradient(180deg, #2f4a6e 0%, #5d7ea6 50%, #a89a98 100%); }
+.cl-sun { left: 50%; top: 8%; width: 60cqh; height: 60cqh; margin-left: -30cqh; border-radius: 50%; background: radial-gradient(circle, rgba(255,240,215,.35), transparent 65%); animation: wc-pulse 14s ease-in-out infinite alternate; }
+.d-cl.cl.c1 { animation-duration: 200s; } .d-cl.cl.c2 { animation-duration: 130s; top: 20%; opacity: .8; }
+/* 대림절 · 네 촛불 */
+.m-advent { background: radial-gradient(ellipse 90% 70% at 50% 110%, #40205a 0%, #1d0f2d 55%, #0b0612 100%); }
+.ad-c { bottom: 8%; width: 24cqh; height: 32cqh; margin-left: -12cqh; border-radius: 50%; background: radial-gradient(ellipse 30% 38% at 50% 55%, rgba(255,220,150,.75), rgba(255,170,80,.25) 45%, transparent 72%);
+  transform-origin: 50% 80%; animation: wc-flick ease-in-out infinite alternate; }
+.ad-floor { left: 0; right: 0; bottom: 0; height: 22%; background: radial-gradient(ellipse 45% 60% at 50% 30%, rgba(255,180,100,.14), transparent 70%); }
+/* 성탄 · 눈 내리는 밤 */
+.m-xmas { background: linear-gradient(180deg, #040b1c 0%, #0b1c3a 60%, #142b50 100%); }
+.xm-star { left: 50%; top: 6%; width: 36cqh; height: 36cqh; margin-left: -18cqh; border-radius: 50%; background: radial-gradient(circle, rgba(255,245,215,.5) 0%, rgba(255,230,170,.12) 25%, transparent 60%); animation: wc-pulse 7s ease-in-out infinite alternate; }
+.xm-hill { left: 0; right: 0; bottom: 0; height: 18%; background-size: 100% 100%; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'><path d='M0 50 C 200 20 380 55 560 35 S 860 30 1000 45 V100 H0Z' fill='rgba(200,215,240,0.22)'/></svg>"); }
+.pt.snow { bottom: auto; top: -4cqh; animation-name: wc-fall; }
+/* 사순절 · 십자가 빛 */
+.m-lent { background: radial-gradient(ellipse at 50% 42%, #2a1638 0%, #12091b 55%, #050307 100%); }
+.le-v, .le-h { background: rgba(255,232,205,.14); box-shadow: 0 0 5cqh 1cqh rgba(210,170,255,.16); border-radius: .4cqh; animation: wc-pulse 12s ease-in-out infinite alternate; }
+.le-v { left: 50%; top: 12%; width: 1.4cqh; height: 66%; margin-left: -.7cqh; }
+.le-h { left: 50%; top: 30%; width: 34cqh; height: 1.4cqh; margin-left: -17cqh; }
+.le-halo { inset: 0; background: radial-gradient(ellipse 30% 40% at 50% 38%, rgba(190,150,240,.10), transparent 70%); }
+/* 부활절 · 아침 햇살 */
+.m-easter { background: linear-gradient(180deg, #1f3d63 0%, #4d77a3 45%, #c9a77a 85%, #e9c98f 100%); }
+.ea-sun { left: 50%; bottom: -30cqh; width: 80cqh; height: 80cqh; margin-left: -40cqh; border-radius: 50%; background: radial-gradient(circle, rgba(255,248,225,.85), rgba(255,220,160,.25) 40%, transparent 70%); animation: wc-pulse 9s ease-in-out infinite alternate; }
+.ea-rays { left: -50%; top: 0; width: 200%; height: 200%; transform-origin: 50% 50%;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,250,230,.08) 0deg 4deg, transparent 4deg 13deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0%, transparent 45%); mask-image: radial-gradient(circle at 50% 50%, #000 0%, transparent 45%); animation: wc-sway 40s ease-in-out infinite alternate; }
+/* 성령강림 · 바람과 불꽃 */
+.m-pentecost { background: radial-gradient(ellipse 80% 60% at 50% 100%, #6b1a10 0%, #2c0a0a 55%, #0d0405 100%); }
+.sk.pe.p1 { top: 22%; --r: -14deg; background: linear-gradient(90deg, transparent 10%, rgba(255,140,70,.22) 50%, transparent 90%); animation-duration: 22s; }
+.sk.pe.p2 { top: 44%; --r: -8deg; background: linear-gradient(90deg, transparent 5%, rgba(255,90,60,.18) 45%, transparent 85%); animation-duration: 29s; animation-direction: alternate-reverse; }
+.sk.pe.p3 { top: 64%; --r: -16deg; background: linear-gradient(90deg, transparent 15%, rgba(255,200,120,.14) 60%, transparent 95%); animation-duration: 36s; }
+/* 추수감사 · 황금 들녘 */
+.m-harvest { background: linear-gradient(180deg, #24170b 0%, #4c2d10 50%, #7d4a17 100%); }
+.hv-sun { left: 50%; bottom: 14%; width: 70cqh; height: 70cqh; margin-left: -35cqh; border-radius: 50%; background: radial-gradient(circle, rgba(255,214,140,.38), transparent 62%); animation: wc-pulse 11s ease-in-out infinite alternate; }
+.hv-f { left: 0; right: 0; bottom: 0; background-size: 100% 100%; }
+.hv-f.h1 { height: 34%; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'><path d='M0 40 C 220 15 420 45 620 25 S 900 30 1000 35 V100 H0Z' fill='rgba(150,95,30,0.55)'/></svg>"); }
+.hv-f.h2 { height: 20%; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'><path d='M0 35 C 260 10 520 50 760 25 S 940 30 1000 30 V100 H0Z' fill='rgba(70,40,12,0.9)'/></svg>"); }

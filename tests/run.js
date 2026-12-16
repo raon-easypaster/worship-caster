@@ -3499,6 +3499,78 @@ async function main() {
     await api('DELETE', '/api/items/' + a.id); await api('DELETE', '/api/items/' + b.id);
     noErr();
   });
+  await check('🎨 자막 바 모양 (사용자 의견: 이간사 자막바처럼 고르기): 9가지 · 저장·이상한 값 거름 · 고르지 않으면 예전 모양 그대로 · 긴 글도 화면 안 · 밝은 바탕은 진한 글자 · 🏷 이름 자막도 · 자막 스타일 창에서 고르기·색 묶음', async () => {
+    const st0 = await api('GET', '/api/state'), before = st0.style, oldProps = st0.props || [];
+    ok((before.overlay.bar || 'box') === 'box', '처음 바 모양이 기본이 아님: ' + before.overlay.bar);
+    // 서버: 저장·거름
+    let st = await api('PUT', '/api/style', { overlay: { bar: 'slant', accent: '#123456' } });
+    ok(st.overlay.bar === 'slant' && st.overlay.accent === '#123456', '바 모양·강조 색이 저장 안 됨');
+    st = await api('PUT', '/api/style', { overlay: { bar: '<script>', accent: 'red;x' } });
+    ok(st.overlay.bar === 'slant' && st.overlay.accent === '#123456', '이상한 값이 들어감: ' + st.overlay.bar + ' ' + st.overlay.accent);
+    st = await api('PUT', '/api/style', { overlay: { bar: 'box', accent: '#ffd76a' }, byType: { bible: { overlay: { bar: 'classic' } } } });
+    ok(st.byType?.bible?.overlay?.bar === 'classic', '종류별(말씀) 바 모양이 저장 안 됨');
+    const props = await api('PUT', '/api/props', { props: [{ text: '설교 · 바 점검', sub: '제목', bar: 'badge' }, { text: '이상한 모양', bar: 'evil' }] });
+    ok(props[0].bar === 'badge' && !('bar' in props[1]), '이름 자막 바 모양 저장·거름이 틀림: ' + JSON.stringify(props));
+    await openControl();
+    // 화면: 모양마다 그려짐 · 긴 글도 화면 안
+    const r = await c.eval(`(() => {
+      const out = {}, long = Array.from({ length: 4 }, () => '아주 긴 자막 글이 들어와도 바 안에서 줄을 바꾸어 화면 밖으로 나가지 않아야 합니다').join('\\n');
+      for (const b of WC.BARS) {
+        const d = document.createElement('div'); d.className = 'wc-screen'; d.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px'; document.body.append(d);
+        WC.render(d, { slide: { text: long, ref: '시편 46:1' }, style: { ...S.style, byType: {}, overlay: { ...S.style.overlay, bar: b } }, live: { black: false, clear: false }, item: { type: 'bible', title: 'x' } }, 'overlay', { fade: false });
+        const ov = d.querySelector('.wc-ov'), R = d.getBoundingClientRect(), o = ov.getBoundingClientRect(), tx = ov.querySelector('.wc-ov-text').getBoundingClientRect();
+        out[b] = { cls: ov.className, bg: ov.style.background, inside: tx.top >= R.top - 1 && tx.bottom <= R.bottom + 1 && tx.left >= R.left - 1 && tx.right <= R.right + 1,
+          color: getComputedStyle(ov.querySelector('.wc-ov-text')).color };
+        d.remove();
+      }
+      const d = document.createElement('div'); d.className = 'wc-screen'; d.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px'; document.body.append(d);
+      WC.render(d, { slide: { text: '' }, style: S.style, live: {}, prop: { text: '설교 · 홍길동', sub: '제목', pos: 'bottom', where: 'both', bar: 'slant' }, item: null }, 'main', { fade: false });
+      out.prop = d.querySelector('.wc-prop')?.className || ''; d.remove();
+      return out; })()`);
+    ok(!/wc-bar/.test(r.box.cls) && /rgba\(11, 29, 58, 0\.72\)/.test(r.box.bg), '기본 모양이 예전과 다름: ' + JSON.stringify(r.box));
+    for (const b of ['capsule', 'slant', 'badge', 'light', 'line', 'frame', 'classic', 'fade']) ok(r[b].cls.includes('wc-bar-' + b), b + ' 모양이 안 그려짐: ' + r[b].cls);
+    for (const [b, v] of Object.entries(r)) if (b !== 'prop') ok(v.inside, b + ' 모양에서 긴 글이 화면 밖으로 나감');
+    ok(r.light.color === 'rgb(29, 35, 48)', '밝은 바탕인데 글자가 진하지 않음: ' + r.light.color);
+    ok(r.prop.includes('wc-bar-slant'), '이름 자막에 바 모양이 안 들어감: ' + r.prop);
+    // 자막 스타일 창: 그림 단추로 고르기 · 색 묶음
+    await c.eval(`(document.querySelector('#dlg')?.open && closeDlg(), document.querySelector('#styleBtn').click(), 1)`); await sleep(400);
+    ok(await c.eval(`document.querySelectorAll('#barPick [data-bar]').length === 9 && document.querySelector('#barPick .on')?.dataset.bar === 'box'`), '자막 스타일 창에 바 모양 9가지가 없거나 기본이 안 골라짐');
+    await c.eval(`(document.querySelector('#barPick [data-bar="capsule"]').click(), document.querySelector('#palPick [data-pal="1"]').click(), 1)`); await sleep(200);
+    ok(await c.eval(`!!document.querySelector('#sPvOv .wc-bar-capsule') && document.querySelector('#o_box').value === '#4a1530' && document.querySelector('#o_accent').value === '#f2c46d'`), '모양·색 묶음을 눌러도 미리보기·색이 안 바뀜');
+    await c.eval(`(document.querySelector('#sSave').click(), 1)`); await sleep(400);
+    st = await api('GET', '/api/state').then(x => x.style);
+    ok(st.overlay.bar === 'capsule' && st.overlay.box === '#4a1530', '적용을 눌렀는데 저장 안 됨: ' + st.overlay.bar);
+    // 🏷 이름 자막 창에 모양 고르기
+    await c.eval(`(openProps(), 1)`); await sleep(300);
+    ok(await c.eval(`document.querySelector('#pRows [data-k="bar"]')?.value === 'badge'`), '이름 자막 창에 바 모양 고르기가 없음');
+    await c.eval(`(closeDlg(), 1)`);
+    await api('PUT', '/api/style', { overlay: { bar: 'box', box: before.overlay.box, accent: '#ffd76a', color: before.overlay.color }, byType: before.byType || {} });
+    await api('PUT', '/api/props', { props: oldProps });
+    noErr();
+  });
+  await check('🌌 차분한 배경 5가지·절기 배경 6가지 (사용자 의견): 저장되고 · 화면에 그려지고 · 모양(테마)·리모컨 목록에도 · 처음 배경은 그대로', async () => {
+    const NEW = ['curtain', 'mist', 'silk', 'glow', 'clouds', 'advent', 'xmas', 'lent', 'easter', 'pentecost', 'harvest'];
+    const st0 = await api('GET', '/api/state').then(x => x.style);
+    for (const m of NEW) { const st = await api('PUT', '/api/style', { main: { motion: m } }); ok(st.main.motion === m, m + ' 배경이 저장 안 됨: ' + st.main.motion); }
+    await api('PUT', '/api/style', { main: { motion: st0.main.motion } });
+    await openControl();
+    const r = await c.eval(`(() => { const out = {};
+      for (const m of ${JSON.stringify(NEW)}) {
+        const d = document.createElement('div'); d.className = 'wc-screen'; d.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px'; document.body.append(d);
+        WC.render(d, { slide: { text: '배경 점검' }, style: { ...S.style, main: { ...S.style.main, motion: m, motionOn: true } }, live: { black: false, clear: false }, item: { type: 'song', title: 'x' } }, 'main', { fade: false });
+        const el = d.querySelector('.wc-motion.m-' + m); out[m] = { on: !!el, parts: el ? el.children.length : 0, name: WC.MOTIONS[m] || '', bg: el ? getComputedStyle(el).backgroundImage !== 'none' : false };
+        d.remove();
+      }
+      return out; })()`);
+    for (const m of NEW) ok(r[m].on && r[m].parts >= 1 && r[m].bg && r[m].name, m + ' 배경이 안 그려짐: ' + JSON.stringify(r[m]));
+    const rem = await fetch(BASE + '/remote').then(x => x.text());
+    for (const m of NEW) ok(rem.includes(`['${m}', `), '리모컨 배경 목록에 ' + m + ' 이 없음');
+    await api('PUT', '/api/themes/my_bgtest01', { name: '절기 점검', motion: 'advent' });
+    const th = await api('GET', '/api/state').then(x => x.settings.themes?.my_bgtest01);
+    ok(th?.motion === 'advent', '모양(테마)에 절기 배경이 저장 안 됨: ' + JSON.stringify(th));
+    await api('DELETE', '/api/themes/my_bgtest01').catch(() => {});
+    noErr();
+  });
   await check('⌨ 단축키 안내 창: 머리 [⌨ 단축키] 단추·? 키로 열림 · 넘기기·B·C·L·Esc·O·P·I·[ ]·되돌리기·Delete 가 다 적혀 있음 · 닫기 · 입력칸에서는 ? 가 안 열림', async () => {
     await openControl();
     ok(await c.eval(`!!document.querySelector('#keysBtn')`), '머리에 ⌨ 단축키 단추가 없음');
