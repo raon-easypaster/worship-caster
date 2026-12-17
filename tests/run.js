@@ -3656,6 +3656,15 @@ async function main() {
     } finally { await c.viewport(); await api('POST', '/api/live', { reset: true }); await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
     noErr();
   });
+  await check('📖 설명서 휴대폰 리모컨: 목록은 첫 줄만 보인다고 안내 (화면과 같게 · 사용자 의견: 설명서에는 목록에서 전체 가사를 본다고 되어 있었음)', async () => {
+    const md = fs.readFileSync(path.join(__dirname, '..', 'docs', '사용설명서.md'), 'utf8');
+    const sec = md.slice(md.indexOf('### 휴대폰·태블릿 리모컨'), md.indexOf('**안 열리거나 안 넘어갈 때**'));
+    ok(sec.length > 100, '설명서에 휴대폰 리모컨 장이 없음');
+    ok(!/전체는 슬라이드 목록에서/.test(sec), '설명서가 아직 "가사 전체는 슬라이드 목록에서 본다"고 안내함');
+    ok(/첫 줄만/.test(sec), '설명서에 휴대폰 목록은 첫 줄만 보인다는 안내가 없음');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'remote.html'), 'utf8');
+    ok(/\.list \.t2 \{ display: none; \}/.test(html), '휴대폰 목록 표시 방식이 바뀜 — 설명서도 함께 고칠 것');
+  });
   await check('리모컨 [배경] 칸: 미디어 그림·영상이 보이고 누르면 예배당 배경 · 방송에도 켜고 끄기 · 배경 끄기 (영상에 화면 속 화면 없음)', async () => {
     await api('POST', '/api/live', { mediaBg: null, mediaObs: false });
     await c.go(BASE + '/remote', 1500);
