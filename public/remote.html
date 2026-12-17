@@ -135,7 +135,7 @@ const txt = s => s ? (s.text || (s.bg || s.img || s.elements?.length ? '[그림]
 function draw() {
   if (!S || !snap) return;
   if (!S.canControl) {
-    $('#app').innerHTML = `<p class="msg">휴대폰 리모컨이 꺼져 있습니다.<br>운영 컴퓨터의 <b>⚙︎ 설정 → 📱 휴대폰 리모컨</b>을 켠 뒤 새로고침하세요.</p>`;
+    $('#app').innerHTML = `<p class="msg">휴대폰 리모컨이 꺼져 있습니다.<br>운영 컴퓨터의 <b>⚙︎ 설정 → 📱 휴대폰·태블릿 리모컨</b>을 켠 뒤 새로고침하세요.</p>`;
     return;
   }
   const L = snap.live, svc = S.services.find(s => s.id === S.currentServiceId);

@@ -3592,6 +3592,23 @@ async function main() {
     await c.eval(`(document.querySelector('#search').blur(), 1)`);
     noErr();
   });
+  await check('📱 휴대폰·태블릿 리모컨 설정에 QR 코드 (사용자 의견: 태블릿 카메라로 비추면 바로 열림) · 리모컨 주소를 담음 · 이상한 주소는 거절', async () => {
+    await openControl();
+    await c.eval(`(closeDlg(), openSettings(), 1)`);
+    ok(await seen(`!!document.querySelector('#stRemote')`, 5000), '설정 창이 안 열림');
+    const q = JSON.parse(await until(() => c.eval(`(() => { const im = [...document.querySelectorAll('.rm-qr img')]; return im.length && im.every(i => i.complete && i.naturalWidth > 0) ? JSON.stringify(im.map(i => i.dataset.qr)) : ''; })()`), 6000) || '[]');
+    const st = await api('GET', '/api/state');
+    const want = [st.lan[0], st.host].filter(Boolean).map(h => `http://${h}:${st.port}/remote`);
+    ok(want.length && JSON.stringify(q) === JSON.stringify(want), 'QR이 리모컨 주소와 다르거나 그림이 안 나옴: ' + JSON.stringify({ q, want }));
+    ok(await c.eval(`document.body.innerText.includes('휴대폰·태블릿에서 자막 넘기기 허용')`), '메뉴 이름이 휴대폰·태블릿으로 안 바뀜');
+    // QR 그림 = 그 주소를 담은 QR (같은 부품으로 다시 만들어 견줌)
+    const r = await fetch(BASE + '/api/qr.svg?u=' + encodeURIComponent(want[0]));
+    const svg = await r.text();
+    const qr = require('qrcode-generator')(0, 'M'); qr.addData(want[0]); qr.make();
+    ok(r.ok && /image\/svg\+xml/.test(r.headers.get('content-type') || '') && svg === qr.createSvgTag({ cellSize: 8, margin: 32 }), 'QR 그림이 리모컨 주소를 담지 않음');
+    for (const bad of ['', 'javascript:alert(1)', 'http://a b', 'http://' + 'x'.repeat(400)]) ok((await fetch(BASE + '/api/qr.svg?u=' + encodeURIComponent(bad))).status === 400, '이상한 주소도 QR로 만듦: ' + bad.slice(0, 30));
+    await c.eval(`(closeDlg(), 1)`); noErr();
+  });
   await check('리모컨 태블릿 화면: 왼쪽 조작·오른쪽 슬라이드 칸(두 줄) · 누르면 송출 · 숨긴 슬라이드는 리모컨에서도 건너뜀 · 휴대폰은 한 줄 그대로', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 점검', slides: [{ text: '가 첫 줄\n가 둘째 줄' }, { text: '나 숨김', hidden: true }, { text: '다 첫 줄\n다 둘째 줄' }], place: true });
     await api('POST', '/api/live', { itemId: it.id, index: 0 });

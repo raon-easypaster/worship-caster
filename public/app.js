@@ -2613,18 +2613,19 @@ function openSettings() {
             <label>유튜브에도</label><input type="checkbox" id="lgMOv" ${ls.markOverlay ? 'checked' : ''}>
           </div><div id="lgPv2" class="wc-screen pv"></div></div>
         </div><div class="row" style="margin-top:8px"><button class="btn primary" id="lgSave">로고 설정 저장</button></div>` : '<p class="muted small">교회 로고 그림을 고르면 위치·크기를 정할 수 있습니다. 로고만 깔끔하게 보이려면 배경이 투명한 png를 쓰세요 (jpg는 네모난 바탕이 함께 보입니다).</p>'}</div>
-    <h4 style="margin:18px 0 8px">📱 휴대폰 리모컨</h4>
-    <div class="row wrap"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stRemote" ${S.settings.remote ? 'checked' : ''}> 휴대폰에서 자막 넘기기 허용</label></div>
+    <h4 style="margin:18px 0 8px">📱 휴대폰·태블릿 리모컨</h4>
+    <div class="row wrap"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stRemote" ${S.settings.remote ? 'checked' : ''}> 휴대폰·태블릿에서 자막 넘기기 허용</label></div>
     <div class="notebox small" style="margin-top:6px"><b>세팅 방법</b>
       <ol style="margin:6px 0 4px;padding-left:20px">
-        <li>위 "휴대폰에서 자막 넘기기 허용"을 체크합니다.</li>
-        <li>휴대폰을 이 컴퓨터와 같은 와이파이에 연결합니다. (휴대폰 데이터로는 안 됩니다)</li>
-        <li>휴대폰 브라우저(사파리·크롬) 주소창에 아래 주소를 넣습니다.</li>
+        <li>위 "휴대폰·태블릿에서 자막 넘기기 허용"을 체크합니다.</li>
+        <li>휴대폰·태블릿을 이 컴퓨터와 같은 와이파이에 연결합니다. (휴대폰 데이터로는 안 됩니다)</li>
+        <li>카메라로 아래 QR을 비추거나, 브라우저(사파리·크롬) 주소창에 아래 주소를 넣습니다.</li>
         <li>PIN을 넣고 들어갑니다. <span class="muted">PIN:</span> <b>${esc(S.settings.pin || '')}</b></li>
         <li>사파리 공유 단추(크롬은 ⋮) → "홈 화면에 추가"를 하면 다음부터 앱처럼 바로 열립니다.</li>
       </ol>
-      ${S.lan[0] ? `<div class="muted" style="margin-top:6px">모든 휴대폰</div><div class="copy row"><input readonly value="http://${esc(S.lan[0])}:${S.port}/remote"><button class="btn sm" data-copy="http://${esc(S.lan[0])}:${S.port}/remote">복사</button></div>` : ''}
-      ${S.host ? `<div class="muted" style="margin-top:6px">아이폰 — 공유기가 다시 켜져도 그대로</div><div class="copy row"><input readonly value="http://${esc(S.host)}:${S.port}/remote"><button class="btn sm" data-copy="http://${esc(S.host)}:${S.port}/remote">복사</button></div>` : ''}
+      ${S.lan[0] ? `<div class="muted" style="margin-top:6px">모든 휴대폰·태블릿</div><div class="copy row"><input readonly value="http://${esc(S.lan[0])}:${S.port}/remote"><button class="btn sm" data-copy="http://${esc(S.lan[0])}:${S.port}/remote">복사</button></div>` : ''}
+      ${S.host ? `<div class="muted" style="margin-top:6px">아이폰·아이패드 — 공유기가 다시 켜져도 그대로</div><div class="copy row"><input readonly value="http://${esc(S.host)}:${S.port}/remote"><button class="btn sm" data-copy="http://${esc(S.host)}:${S.port}/remote">복사</button></div>` : ''}
+      <div class="row wrap rm-qrs" style="margin-top:8px;gap:16px;align-items:flex-start">${[[S.lan[0], '모든 휴대폰·태블릿'], [S.host, '아이폰·아이패드']].filter(([h]) => h).map(([h, t]) => { const u = `http://${h}:${S.port}/remote`; return `<figure class="rm-qr" style="margin:0;text-align:center"><img src="/api/qr.svg?u=${encodeURIComponent(u)}" alt="${esc(u)}" data-qr="${esc(u)}" width="150" height="150" style="background:#fff;border-radius:8px;display:block"><figcaption class="muted small" style="margin-top:4px">${t}<br>카메라로 비추세요</figcaption></figure>`; }).join('')}</div>
       <div class="muted" style="margin-top:6px">안 열리면: 같은 와이파이인지, 허용이 켜져 있는지 보세요. 공유기가 다시 켜지면 숫자 주소가 바뀌니 여기서 새 주소를 확인하세요.</div>
     </div>
     <h4 style="margin:18px 0 8px">🎨 모양 (테마)</h4>

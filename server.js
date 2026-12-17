@@ -429,6 +429,15 @@ app.get('/slides/:id([a-f0-9]{12}).html', (req, res) => {
   res.send(html);
 });
 app.get('/remote', (req, res) => res.sendFile(path.join(__dirname, 'public', 'remote.html')));
+// 📱 리모컨 주소 QR 그림 (인터넷 없이 이 프로그램에서 만듦) — 운영 컴퓨터 설정 화면에서만
+app.get('/api/qr.svg', (req, res) => {
+  if (!isLocal(req)) return res.status(403).end();
+  const u = String(req.query.u || '');
+  if (!/^https?:\/\/[\x21-\x7e]{1,300}$/.test(u)) return res.status(400).end();
+  const qr = require('qrcode-generator')(0, 'M');
+  qr.addData(u); qr.make();
+  res.type('image/svg+xml').set('Cache-Control', 'no-cache').send(qr.createSvgTag({ cellSize: 8, margin: 32 }));
+});
 app.get('/help', (req, res) => res.sendFile(path.join(__dirname, 'public', 'help.html'), NO_STORE));   // 🖼 연결이 안 될 때 (그림 안내)
 // 화면 페이지·코드는 캐시에 남기지 않음: OBS 브라우저 소스가 옛 화면을 붙잡아 멈춰 보이지 않게 (no-store)
 const NO_STORE = { cacheControl: false, headers: { 'Cache-Control': 'no-store' } };
