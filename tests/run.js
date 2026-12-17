@@ -3611,6 +3611,34 @@ async function main() {
     } finally { await c.viewport(); await api('POST', '/api/live', { reset: true }); }
     noErr();
   });
+  await check('📱 휴대폰 리모컨: 지금 슬라이드·◀ 이전/다음 ▶ 두 줄이 화면 아래에 고정 (사용자 의견: 내용에 따라 단추가 움직여 누르기 불편) · 긴 가사·아래로 내려도 단추 자리 그대로 · 마지막 칸이 가려지지 않음 · 태블릿은 그대로', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '리모컨 고정 점검', slides: [{ text: '짧은 줄' }, { text: '아주 긴 가사 첫 줄입니다 길게 길게 길게 길게\n둘째 줄\n셋째 줄\n넷째 줄' }, ...Array.from({ length: 14 }, (_, i) => ({ text: '가사 ' + (i + 3) }))], place: true });
+    await api('POST', '/api/live', { itemId: it.id, index: 0 });
+    try {
+      await c.viewport(375, 812, true);
+      await c.go(BASE + '/remote', 1500);
+      const pos = `(() => { const b = document.querySelector('.dock [data-a=next]').getBoundingClientRect(); return Math.round(b.top) + '/' + Math.round(b.bottom); })()`;
+      ok(await seen(`!!document.querySelector('.dock [data-a=next]') && getComputedStyle(document.querySelector('.dock')).position === 'fixed'`), '휴대폰에서 아래 고정 바가 없음');
+      const a = await c.eval(pos);
+      ok(+a.split('/')[1] <= 812 && +a.split('/')[1] > 700, '다음 단추가 화면 아래에 있지 않음: ' + a);
+      await c.eval(`(document.querySelector('.dock [data-a=next]').click(), 1)`); await sleep(900);
+      ok((await api('GET', '/api/state')).live.live.index === 1, '고정 바의 다음 ▶ 을 눌러도 안 넘어감');
+      ok(await seen(`document.querySelector('.dock .now-t').textContent.includes('2 / 16')`), '바의 지금 슬라이드가 안 바뀜');
+      const b = await c.eval(pos);
+      await c.eval(`(scrollTo(0, document.body.scrollHeight), 1)`); await sleep(400);
+      const r = await c.eval(`(() => { const last = [...document.querySelectorAll('.list button')].pop().getBoundingClientRect(), d = document.querySelector('.dock').getBoundingClientRect(); return { last: Math.round(last.bottom), dock: Math.round(d.top), sy: scrollY }; })()`);
+      const cc = await c.eval(pos);
+      ok(a === b && b === cc, '긴 가사·스크롤에 따라 단추 자리가 움직임: ' + [a, b, cc].join(' → '));
+      ok(r.sy > 100 && r.last <= r.dock, '맨 아래 칸이 고정 바에 가려짐: ' + JSON.stringify(r));
+      await c.eval(`(document.querySelector('.dock [data-a=prev]').click(), 1)`); await sleep(900);
+      ok((await api('GET', '/api/state')).live.live.index === 0, '고정 바의 ◀ 이전 을 눌러도 안 돌아감');
+      await c.viewport(1024, 768);
+      await c.go(BASE + '/remote', 1500);
+      const t = await c.eval(`({ pos: getComputedStyle(document.querySelector('.dock')).position, pad: document.body.style.paddingBottom })`);
+      ok(t.pos !== 'fixed' && !t.pad, '태블릿에서도 아래에 고정됨: ' + JSON.stringify(t));
+    } finally { await c.viewport(); await api('POST', '/api/live', { reset: true }); await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
+    noErr();
+  });
   await check('리모컨 [배경] 칸: 미디어 그림·영상이 보이고 누르면 예배당 배경 · 방송에도 켜고 끄기 · 배경 끄기 (영상에 화면 속 화면 없음)', async () => {
     await api('POST', '/api/live', { mediaBg: null, mediaObs: false });
     await c.go(BASE + '/remote', 1500);

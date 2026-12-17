@@ -53,6 +53,16 @@
   .list.media .th { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; display: block; pointer-events: none; }
   .list.media .nm { font-size: 12px; color: var(--muted); padding: 4px 8px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .list.media button.live .nm { color: var(--text); }
+  /* 휴대폰(가로 760px 미만): 지금 슬라이드 · ◀ 이전 / 다음 ▶ 두 줄을 화면 아래에 고정 — 글 길이·스크롤에 따라 단추가 움직이지 않게 (사용자 의견) */
+  @media (max-width: 759px) {
+    .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--bg); border-top: 1px solid var(--line);
+      padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px); box-shadow: 0 -8px 24px rgba(0,0,0,.45); }
+    .dock .card { margin-bottom: 8px; padding: 8px 12px; }
+    .dock .now { font-size: 18px; line-height: 1.35; min-height: 0; height: 2.7em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 2px; }
+    .dock .next { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; padding-top: 4px; font-size: 13px; }
+    .dock .big { margin-bottom: 0; }
+    .dock .big button { padding: 18px 8px; }
+  }
   /* 태블릿·넓은 화면(가로 760px 이상): 왼쪽 조작 · 오른쪽 목록, 슬라이드는 두 줄짜리 칸으로 여러 줄 */
   @media (min-width: 760px) {
     body { padding-left: 16px; padding-right: 16px; }
@@ -135,9 +145,9 @@ function draw() {
   const slides = it ? seq(it) : [];
   $('#app').className = 'split';   // 넓은 화면에서 왼쪽 조작(.ctl) · 오른쪽 목록(.pick)
   $('#app').innerHTML = `<div class="ctl">
-    <div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
+    <div class="dock"><div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
       <div class="now">${esc(txt(snap.slide))}</div><div class="next">다음: ${esc(txt(snap.next) || '— 끝 —')}</div></div>
-    <div class="big"><button data-a="prev">◀ 이전</button><button class="nx" data-a="next">다음 ▶</button></div>
+    <div class="big"><button data-a="prev">◀ 이전</button><button class="nx" data-a="next">다음 ▶</button></div></div>
     ${L.bgm ? `<div class="ytbar bgmbar"><span class="yt-t">🎵 ${esc(L.bgm.title || '반주')}${L.bgm.fade ? ' — 줄이는 중…' : ''}</span><button data-g="play" class="${L.bgm.playing && !L.bgm.fade ? 'on' : 'go'}">${L.bgm.playing && !L.bgm.fade ? '⏸ 잠깐 멈춤' : '▶ 계속'}</button><button data-g="fade">⏹ 천천히 멈추기</button></div>` : ''}
     ${L.yt ? `<div class="ytbar"><span class="yt-t">🎬 ${esc(L.yt.title || '영상')}</span><button data-y="play" class="${L.yt.playing ? 'on' : 'go'}">${L.yt.playing ? '⏸ 일시정지' : '▶ 재생'}</button><button data-y="stop">⏹ 영상 끄기</button></div>` : ''}
     ${(() => { const ms = []; slides.forEach((s, i) => { if (s.label) ms.push([String(s.label), i]); }); if (!ms.length) return '';
@@ -162,6 +172,9 @@ function draw() {
     <div class="list ${tab === 'slides' ? 'slides' : 'items'}">${tab === 'slides'
       ? slides.map((s, i) => { const ls = txt(s).split('\n'); return `<button data-i="${i}" class="${i === L.index ? 'live' : ''}"><span class="t1"><small>${i + 1}${s.label ? ' ' + esc(s.label) : ''}</small>${esc(ls[0])}</span><span class="t2">${esc(ls.slice(1).join(' '))}</span></button>`; }).join('') || '<p class="msg">예배 순서에서 자료를 고르세요</p>'
       : items.map(x => `<button data-item="${x.id}" class="${x.id === L.itemId || x.id === L.bgm?.item ? 'live' : ''}">${x.type === 'audio' ? '🎵 ' : ''}${esc(x.title)}</button>`).join('') || '<p class="msg">예배 순서가 비어 있습니다</p>'}</div></div>`}`;
+  // 휴대폰: 아래 고정 바에 가려지지 않게 그 높이만큼 아래를 비움
+  { const d = $('#app .dock'), fixed = d && getComputedStyle(d).position === 'fixed';
+    document.body.style.paddingBottom = fixed ? `${d.offsetHeight + 12}px` : ''; }
   $('#app').querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
     const a = b.dataset.a;
     if (a === 'prev') go({ step: -1 }); if (a === 'next') go({ step: 1 });
@@ -202,6 +215,8 @@ function connect() {
   ws.onclose = () => { $('#off').style.display = 'block'; setTimeout(connect, 1500); };
 }
 
+function padDock() { const d = $('#app .dock'), fixed = d && getComputedStyle(d).position === 'fixed'; document.body.style.paddingBottom = fixed ? `${d.offsetHeight + 12}px` : ''; }
+addEventListener('resize', padDock);
 async function start() {
   const me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
   I18N.setLang(me.lang);
