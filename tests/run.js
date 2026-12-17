@@ -3656,6 +3656,14 @@ async function main() {
     } finally { await c.viewport(); await api('POST', '/api/live', { reset: true }); await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
     noErr();
   });
+  await check('📖 사진 설명서 PDF: 사진을 넣을 기준 제목이 설명서에 모두 있음 (제목을 바꾸면 PDF가 안 만들어지던 문제)', async () => {
+    const md = fs.readFileSync(path.join(__dirname, '..', 'docs', '사용설명서.md'), 'utf8');
+    const js = fs.readFileSync(path.join(__dirname, '..', 'tools', 'manual-pdf', 'build-pdf.js'), 'utf8');
+    const keys = [...js.matchAll(/^\s*\['([^']+)',\s*'(?:before|after)'/gm)].map(m => m[1]);
+    ok(keys.length > 10, 'build-pdf.js 의 기준 줄을 못 읽음: ' + keys.length);
+    const miss = keys.filter(k => !md.includes(k));
+    ok(!miss.length, '설명서에 없는 기준 줄 (PDF가 안 만들어짐): ' + miss.join(' / '));
+  });
   await check('📖 설명서 휴대폰 리모컨: 목록은 첫 줄만 보인다고 안내 (화면과 같게 · 사용자 의견: 설명서에는 목록에서 전체 가사를 본다고 되어 있었음)', async () => {
     const md = fs.readFileSync(path.join(__dirname, '..', 'docs', '사용설명서.md'), 'utf8');
     const sec = md.slice(md.indexOf('### 휴대폰·태블릿 리모컨'), md.indexOf('**안 열리거나 안 넘어갈 때**'));
