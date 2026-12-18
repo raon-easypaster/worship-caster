@@ -3266,6 +3266,17 @@ function renderTools() {
     if ($('#ytPlace')) { $('#ytPlace').value = y.place || 'full'; if (!$('#ytSize')._drag) $('#ytSize').value = y.psz || 35; $('#ytSize').closest('label').classList.toggle('hidden', !y.place || y.place === 'full' || y.place === 'free'); }
     if (y.title && !y.file) ytRemember(y.id, y.title);
   }
+  // ▶ 영상 조작 막대 (미리보기 아래)
+  const vb = $('#vbar');
+  if (vb) {
+    vb.classList.toggle('hidden', !y);
+    if (y) {
+      $('#vbTitle').textContent = (y.error ? '⚠ ' : y.file ? '📁 ' : '▶ ') + (y.title || (y.file ? '내 영상' : 'YouTube ' + y.id));
+      $('#vbPlay').textContent = y.error ? '▶ 다시' : y.playing ? '⏸ 일시정지' : '▶ 재생';
+      $('#vbPlay').classList.toggle('primary', !y.playing);
+      vb.classList.toggle('err', !!y.error);
+    }
+  }
   if (y?.item && y.item !== renderTools._vItem && $('#ytBox')) $('#ytBox').open = true;   // 🎬 영상 자료가 나가면 조작판을 펼쳐 ▶ 재생이 보이게
   renderTools._vItem = y?.item || '';
   markVideoPlay();
@@ -3302,12 +3313,15 @@ const ytNow = () => {
 };
 // 예배당 화면이 영상을 못 틀면 한 번 알림 (같은 영상·같은 오류는 다시 알리지 않음)
 const YT_WHY = { '2': '유튜브 주소가 잘못되었습니다', '5': '이 화면에서 재생할 수 없는 영상입니다', '100': '없거나 비공개인 영상입니다', '101': '유튜브 밖에서는 재생할 수 없는 영상입니다 (퍼가기 막힘·끝난 생방송 등)', '150': '유튜브 밖에서는 재생할 수 없는 영상입니다 (퍼가기 막힘·끝난 생방송 등)', stuck: '영상이 시작되지 않습니다 (끝난 생방송·연령 제한 영상 등)', file: '영상 파일을 열 수 없습니다 (mp4 파일을 권합니다)' };
+// 퍼가기 막힘(101·150)·화면 확인 실패(152·153)인데 다른 곳 재생이 허용된 영상(서버가 확인) → 영상 탓이 아님 (사용자 의견: 내가 올린 영상도 안 뜸)
+const YT_NET = '이 영상은 다른 곳 재생이 허용되어 있는데 이 컴퓨터에서 막혔습니다 · 교회 인터넷의 유해 사이트 차단(유튜브 제한 모드)·보안 프로그램·브라우저 설정을 확인하세요 (휴대폰 핫스팟으로 바꿔 보면 알 수 있습니다)';
+const ytWhy = y => (['101', '150', '152', '153'].includes(String(y.error)) && y.embedOk) ? YT_NET : (YT_WHY[y.error] || '알 수 없는 오류');
 let ytErrSeen = '';
 function ytErrToast(y) {
-  const k = y.error ? y.id + '|' + y.error : '';
+  const k = y.error ? y.id + '|' + y.error + '|' + (y.embedOk ? 1 : 0) : '';
   if (k === ytErrSeen) return;
   ytErrSeen = k; if (!k) return;
-  toast(`⚠ 예배당 화면에서 영상을 틀지 못했습니다 · ${YT_WHY[y.error] || '알 수 없는 오류'} · 화면에서는 영상을 내렸습니다`);
+  toast(`⚠ 예배당 화면에서 영상을 틀지 못했습니다 · ${ytWhy(y)} · 화면에서는 영상을 내렸습니다`);
   clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000);
 }
 function tickTools() {
@@ -3319,6 +3333,12 @@ function tickTools() {
     seek.disabled = !y.dur; seek.max = y.dur || 100;
     if (!seek._drag) seek.value = Math.round(t);
     document.querySelectorAll('#slides .vseek:not(.hidden)').forEach(sk => { if (!sk._drag) sk.value = Math.round(t); });   // 영상 칸의 위치 막대도
+    const vs = $('#vbSeek');
+    if (vs) {
+      $('#vbTime').textContent = y.error ? '틀 수 없음' : y.ended ? '끝남 · ' + WC.fmt(y.dur || 0) : $('#ytTime').textContent;
+      vs.disabled = !y.dur || !!y.error; vs.max = y.dur || 100;
+      if (!vs._drag) vs.value = Math.round(t);
+    }
     $('#ytState').textContent = y.error ? '⚠ 틀 수 없는 영상' : y.ended ? '끝남' : y.playing ? '재생 중' : '일시정지';
     ytErrToast(y);
   } else $('#ytState').textContent = '';
@@ -3403,6 +3423,17 @@ function initTools() {
   $('#ytFwd').onclick = () => goLive({ yt: { step: 10 } });
   $('#ytRestart').onclick = () => goLive({ yt: { seek: 0 } });
   $('#ytStop').onclick = () => goLive({ yt: null });
+  // ▶ 영상 조작 막대 (미리보기 아래) — 도구의 영상 조작판과 같은 명령
+  if ($('#vbar')) {
+    $('#vbPlay').onclick = () => goLive({ yt: { playing: !snap?.live?.yt?.playing || !!snap?.live?.yt?.error } });
+    $('#vbBack').onclick = () => goLive({ yt: { step: -10 } });
+    $('#vbFwd').onclick = () => goLive({ yt: { step: 10 } });
+    $('#vbRestart').onclick = () => goLive({ yt: { seek: 0 } });
+    $('#vbStop').onclick = () => goLive({ yt: null });
+    const vs = $('#vbSeek');
+    vs.oninput = () => { vs._drag = true; $('#vbTime').textContent = WC.fmt(+vs.value) + (snap?.live?.yt?.dur ? ' / ' + WC.fmt(snap.live.yt.dur) : ''); };
+    vs.onchange = () => { vs._drag = false; goLive({ yt: { seek: +vs.value } }).catch(() => {}); };
+  }
   const seek = $('#ytSeek');
   seek.oninput = () => { seek._drag = true; };
   seek.onchange = () => { seek._drag = false; goLive({ yt: { seek: +seek.value } }); };

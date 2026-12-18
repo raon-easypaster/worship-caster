@@ -127,6 +127,18 @@
       <div class="pv-label"><span class="rp-tag">📺 예배당 화면</span> <span id="liveInfo" class="muted"></span>
         <span class="sz" title="예배당 글자 크기 ( [ / ] 키 )"><button class="sz-b" data-size="main:-1">A−</button><b id="szMain"></b><button class="sz-b" data-size="main:1">A+</button></span></div>
       <div id="pvMain" class="wc-screen pv"></div>
+      <!-- ▶ 영상 조작 막대: 영상(유튜브·내 영상·영상 자료)이 나가는 동안만 미리보기 바로 아래에 (사용자 의견) -->
+      <div id="vbar" class="vbar hidden" title="지금 나가는 영상 조작">
+        <div class="vbar-t"><span id="vbTitle"></span><span id="vbTime" class="muted"></span></div>
+        <input type="range" id="vbSeek" min="0" max="100" step="1" value="0" title="끌어서 원하는 곳으로">
+        <div class="vbar-b">
+          <button class="btn sm" id="vbRestart" title="처음부터">⏮</button>
+          <button class="btn sm" id="vbBack" title="10초 뒤로">⏪ 10초</button>
+          <button class="btn primary" id="vbPlay">▶ 재생</button>
+          <button class="btn sm" id="vbFwd" title="10초 앞으로">10초 ⏩</button>
+          <button class="btn sm" id="vbStop" title="영상 끄기 (화면에서 빼기)">⏹ 끄기</button>
+        </div>
+      </div>
     </section>
     <section class="rp rp-obs">
       <div class="pv-label"><span class="rp-tag">🎥 방송 자막 (OBS)</span> <span id="ovState" class="ov-off hidden">꺼짐 — 예배당 화면에만 나가는 중</span>

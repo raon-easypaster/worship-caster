@@ -531,7 +531,9 @@ app.put('/api/items/:id', needAuth, (req, res) => {
     // 앞 슬라이드를 숨기거나 넣어도 지금 나가는 슬라이드가 그대로 나가게 (없어졌으면 그 자리)
     const ns = store.seq(it), hits = liveId ? ns.map((s, i) => (s.id === liveId ? i : -1)).filter(i => i >= 0) : [];
     const j = hits.length ? hits[Math.min(occ, hits.length - 1)] : -1;
-    live.index = j >= 0 ? j : Math.min(live.index, Math.max(0, ns.length - 1)); pushLive();
+    live.index = j >= 0 ? j : Math.min(live.index, Math.max(0, ns.length - 1));
+    if (it.type === 'video') videoItemSync();   // 송출 중인 영상 자료의 주소를 바꾸면 화면도 새 영상으로
+    pushLive();
   }
   changed(); res.json(it);
 });
@@ -1501,11 +1503,17 @@ function parseYt(v) {
   return id && /^[\w-]{11}$/.test(id) ? { id, start: Math.min(start, 86400) } : null;
 }
 const ytPos = y => Math.max(0, y.pos + (y.playing ? (Date.now() - y.at) / 1000 : 0));
+// 유튜브 영상 제목 + 다른 곳 재생(퍼가기)이 허용된 영상인지 (oEmbed: 허용 200 · 막힘 401/403)
+//   embedOk: true(허용) · false(막힘) · 없음(모름 — 인터넷이 안 됨 등)
+//   → 예배당 화면이 '퍼가기 막힘'(101·150)을 알렸는데 허용된 영상이면, 영상 탓이 아니라 이 컴퓨터·교회 인터넷의 유튜브 제한(유해 차단·제한 모드) 탓
+const YT_OEMBED = process.env.WC_YT_OEMBED || 'https://www.youtube.com/oembed';   // 점검에서만 가짜 주소로 바꿈
 async function ytTitle(id) {
   try {
-    const j = JSON.parse(await getText('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), 5000));
-    if (live.yt?.id === id && j?.title) { live.yt.title = String(j.title).slice(0, 120); pushLive(); }
-  } catch {}
+    const j = JSON.parse(await getText(YT_OEMBED + '?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), 5000));
+    if (live.yt?.id === id) { if (j?.title) live.yt.title = String(j.title).slice(0, 120); live.yt.embedOk = true; pushLive(); }
+  } catch (e) {
+    if (live.yt?.id === id && (e.status === 401 || e.status === 403)) { live.yt.embedOk = false; pushLive(); }
+  }
 }
 function ytCommand(c) {
   if (c === null || c === false) { live.yt = null; return; }
@@ -1591,11 +1599,12 @@ function bgmCommand(c) {
 function videoItemSync() {
   const it = db.items.find(i => i.id === live.itemId);
   if (it?.type === 'video') {
-    if (live.yt?.item === it.id) return;
     const v = videoFields(it.video);
+    // 같은 영상 자료라도 주소를 바꿨으면 새 영상으로 (예전: 송출 중에 주소를 바꾸면 화면에 앞 영상이 남아 '안 틀어짐' — 사용자 의견)
+    if (live.yt?.item === it.id && (live.yt.itemSrc ?? v.src) === v.src) return;
     if (!v.src) { live.yt = null; return; }
     ytCommand({ ...(VIDEO_FILE_RE.test(v.src) ? { file: v.src } : { open: v.src }), playing: false });
-    if (live.yt) Object.assign(live.yt, { item: it.id, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: v.sound, tv: v.tv, obs: v.obs, stage: v.stage, hide: v.hide });
+    if (live.yt) Object.assign(live.yt, { item: it.id, itemSrc: v.src, place: v.place, psz: v.psz, px: v.px, py: v.py, sound: v.sound, tv: v.tv, obs: v.obs, stage: v.stage, hide: v.hide });
     if (live.yt && v.start > 0) Object.assign(live.yt, { pos: v.start, at: Date.now() });   // ⏱ 정해 둔 시작 위치에서 멈춘 채로
   } else if (live.yt?.item) live.yt = null;
 }
@@ -1707,7 +1716,9 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'ytInfo' && live.yt && m.id === live.yt.id && +m.dur > 0 && !live.yt.dur) { live.yt.dur = Math.round(+m.dur); pushLive(); return; }
     // 예배당 화면이 영상을 못 틀었음 (막힌 영상·끝난 생방송·열 수 없는 파일): 멈추고 표시 → 운영 화면에 알림, 화면에서는 내림
     if (m.type === 'ytError' && live.yt && m.id === live.yt.id && !live.yt.error) {
-      Object.assign(live.yt, { error: String(m.code || '?').replace(/[^\w]/g, '').slice(0, 12) || '?', playing: false, pos: ytPos(live.yt), at: Date.now() }); pushLive(); return;
+      Object.assign(live.yt, { error: String(m.code || '?').replace(/[^\w]/g, '').slice(0, 12) || '?', playing: false, pos: ytPos(live.yt), at: Date.now() }); pushLive();
+      if (['101', '150', '152', '153'].includes(live.yt.error) && live.yt.embedOk === undefined && !live.yt.file) ytTitle(live.yt.id);   // 아직 모르면 허용 여부를 한 번 더 확인
+      return;
     }
     // 🎵 반주: 화면이 알려 주는 길이·끝남 (반복이 아니면 끝나면 내림)
     if (m.type === 'bgmInfo' && live.bgm && m.file === live.bgm.file && +m.dur > 0 && !live.bgm.dur) { live.bgm.dur = Math.round(+m.dur); pushLive(); return; }

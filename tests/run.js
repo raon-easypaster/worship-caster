@@ -2847,6 +2847,81 @@ async function main() {
     await api('POST', '/api/live', { yt: null });
     await api('DELETE', '/api/media/' + encodeURIComponent(up[0].name));
   });
+  await check('🎬 영상 자료: 송출 중에 유튜브 주소를 바꾸면 화면도 새 영상으로 (사용자 의견: 슬라이드로 넣은 영상만 안 틀어짐 — 앞 영상이 남아 있었음) · 같은 주소면 그대로', async () => {
+    const it = await api('POST', '/api/items', { type: 'video', title: '주소 바꾸기 점검', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', place: 'full' }, place: true });
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      let y = (await api('GET', '/api/state')).live.live.yt;
+      ok(y?.id === 'aaaaaaaaaaa' && y.item === it.id, '영상 자료가 안 나감: ' + JSON.stringify(y));
+      await api('POST', '/api/live', { yt: { playing: true } });
+      // 같은 주소로 다시 고침(제목만) → 틀던 영상 그대로 (멈추거나 처음으로 가지 않음)
+      await api('PUT', '/api/items/' + it.id, { title: '주소 바꾸기 점검 2' });
+      y = (await api('GET', '/api/state')).live.live.yt;
+      ok(y.id === 'aaaaaaaaaaa' && y.playing, '주소를 안 바꿨는데 영상이 바뀌거나 멈춤: ' + JSON.stringify(y));
+      // 주소를 바꾸면 → 바로 새 영상 (멈춘 채)
+      await api('PUT', '/api/items/' + it.id, { video: { src: 'https://youtu.be/bbbbbbbbbbb', place: 'full' } });
+      y = (await api('GET', '/api/state')).live.live.yt;
+      ok(y.id === 'bbbbbbbbbbb' && !y.playing && y.item === it.id, '주소를 바꿔도 화면에 앞 영상이 남음: ' + JSON.stringify(y));
+      // 다른 자료에 갔다가 다시 눌러도 새 주소
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      ok((await api('GET', '/api/state')).live.live.yt.id === 'bbbbbbbbbbb', '다시 눌렀을 때 앞 영상이 나옴');
+    } finally { await api('POST', '/api/live', { yt: null, reset: true }); await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
+  });
+  await check('▶ 유튜브 퍼가기 막힘(150)인데 허용된 영상이면 「이 컴퓨터·교회 인터넷이 막음」으로 안내 (사용자 의견: 내가 올린 영상도 안 뜸) · 막힌 영상은 예전 안내 그대로', async () => {
+    // 가짜 유튜브 oEmbed: 허용 영상 200 · 막힌 영상 401 (진짜 유튜브에 묻지 않음)
+    const http = require('http');
+    const OK = 'okVideo0001', NO = 'noVideo0001';
+    const mock = http.createServer((q, r) => { const u = decodeURIComponent(q.url); if (u.includes(OK)) { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ title: '허용 영상' })); } else { r.writeHead(401); r.end('Unauthorized'); } });
+    await new Promise(r => mock.listen(0, r));
+    const P = await pickPort(), D = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-ytembed-')), B = `http://localhost:${P}`;
+    const s2 = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(P), WC_DATA_DIR: D, NO_OPEN: '1', WC_YT_OEMBED: `http://127.0.0.1:${mock.address().port}/oembed` }, stdio: 'ignore' });
+    try {
+      ok(await until(async () => (await fetch(B + '/api/me').catch(() => null))?.ok, 15000), '시험 서버가 안 켜짐');
+      const live = body => fetch(B + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json', Origin: B }, body: JSON.stringify(body) });
+      const yt = async () => (await (await fetch(B + '/api/state')).json()).live.live.yt;
+      const WS = require('ws');
+      const fail = (id, code) => new Promise((res, rej) => { const w = new WS(`ws://localhost:${P}/ws`, { headers: { origin: B } }); w.on('open', () => { w.send(JSON.stringify({ type: 'ytError', id, code })); setTimeout(() => { w.close(); res(); }, 300); }); w.on('error', rej); });
+      for (const [id, want] of [[OK, true], [NO, false]]) {
+        await live({ yt: { open: 'https://www.youtube.com/watch?v=' + id, playing: true } });
+        ok(await until(async () => (await yt())?.embedOk === want, 5000), `퍼가기 허용 여부를 모름 (${id}): ` + JSON.stringify(await yt()));
+        await fail(id, 150);
+        const y = await yt();
+        ok(y.error === '150' && !y.playing && y.embedOk === want, '퍼가기 막힘 표시가 이상함: ' + JSON.stringify(y));
+      }
+    } finally { s2.kill('SIGKILL'); mock.close(); fs.rmSync(D, { recursive: true, force: true }); }
+    // 운영 화면 안내 문구: 허용된 영상이면 컴퓨터·인터넷 안내, 아니면 예전 '퍼가기 막힘'
+    await openControl();
+    const w = await c.eval(`JSON.stringify([ytWhy({ error: '150', embedOk: true }), ytWhy({ error: '150', embedOk: false }), ytWhy({ error: '101' }), ytWhy({ error: '153', embedOk: true }), ytWhy({ error: '100', embedOk: true })])`);
+    const [a, b, n, r153, gone] = JSON.parse(w);
+    ok(a.includes('이 컴퓨터에서 막혔습니다') && a.includes('제한 모드') && a.includes('핫스팟'), '허용된 영상인데 컴퓨터·인터넷 안내가 아님: ' + a);
+    ok(b.includes('퍼가기 막힘') && n.includes('퍼가기 막힘'), '막힌 영상 안내가 바뀜: ' + b + ' / ' + n);
+    ok(r153.includes('이 컴퓨터에서 막혔습니다') && gone.includes('비공개'), '153·100 안내가 이상함: ' + r153 + ' / ' + gone);
+    noErr();
+  });
+  await check('▶ 영상 조작 막대: 영상이 나가면 예배당 미리보기 아래에 막대(제목·위치·⏮·10초·재생/일시정지·끄기) — 영상 자료(슬라이드)로 틀어도 · 끄면 사라짐 (사용자 의견)', async () => {
+    await openControl();
+    ok(await seen(`document.querySelector('#vbar').classList.contains('hidden')`), '영상이 없는데 막대가 보임');
+    const it = await api('POST', '/api/items', { type: 'video', title: '막대 점검 영상', slides: [{ text: '' }], video: { src: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', place: 'full' }, place: true });
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      ok(await seen(`!document.querySelector('#vbar').classList.contains('hidden') && document.querySelector('#vbPlay').textContent.includes('재생')`), '영상 자료를 띄웠는데 막대가 안 보이거나 ▶ 재생이 아님');
+      ok(await c.eval(`!!document.querySelector('.rp-tv #pvMain + #vbar')`), '막대가 예배당 미리보기 바로 아래가 아님');
+      await c.eval(`(document.querySelector('#vbPlay').click(), 1)`); await sleep(600);
+      let y = (await api('GET', '/api/state')).live.live.yt; ok(y.playing, '막대의 ▶ 재생이 안 됨');
+      ok(await seen(`document.querySelector('#vbPlay').textContent.includes('일시정지')`), '재생 중인데 ⏸ 일시정지로 안 바뀜');
+      await api('POST', '/api/live', { yt: { dur: 300 } }).catch(() => {});
+      await c.eval(`(document.querySelector('#vbFwd').click(), 1)`); await sleep(500);
+      y = (await api('GET', '/api/state')).live.live.yt; ok(y.pos >= 9, '10초 ⏩ 안 됨: ' + JSON.stringify(y));
+      await c.eval(`(document.querySelector('#vbRestart').click(), 1)`); await sleep(500);
+      y = (await api('GET', '/api/state')).live.live.yt; ok(y.pos < 3, '⏮ 처음부터 안 됨: ' + JSON.stringify(y));
+      await c.eval(`(document.querySelector('#vbPlay').click(), 1)`); await sleep(600);
+      ok(!(await api('GET', '/api/state')).live.live.yt.playing, '막대의 ⏸ 일시정지가 안 됨');
+      await c.eval(`(document.querySelector('#vbStop').click(), 1)`); await sleep(600);
+      ok(!(await api('GET', '/api/state')).live.live.yt, '⏹ 끄기 안 됨');
+      ok(await seen(`document.querySelector('#vbar').classList.contains('hidden')`), '껐는데 막대가 남음');
+    } finally { await api('POST', '/api/live', { yt: null, reset: true }); await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
+    noErr();
+  });
   await check('PDF·악보 나누기: 세로 악보는 위·아래로 나누고, 가로 사진·그림(가로가 더 긴 것)은 나누지 않음 · 사진(세로 포스터 포함)은 언제나 한 장 그대로 · 고른 나누기 방식을 기억', async () => {
     await openControl();
     const r = await c.eval(`(() => { const mk = (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; };
