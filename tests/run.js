@@ -3656,6 +3656,34 @@ async function main() {
     } finally { await c.viewport(); await api('POST', '/api/live', { reset: true }); await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
     noErr();
   });
+  await check('🪟 윈도우: 검은 명령 창 없이 켜기 (사용자 의견) · 본체 글은 자료 폴더 WorshipCaster.log · 예전 실행 파일로 켜도 창 없이 다시 켬 · 다른 명령도 창이 번쩍이지 않음', async () => {
+    // win-start.start: 가짜 본체(server.js)를 따로·창 없이 켜고, 본체가 낸 글이 기록 파일에 남는지 (실제 본체·5300번은 켜지 않음)
+    const T = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-winstart-'));
+    try {
+      const app = path.join(T, 'app'), data = path.join(T, 'data');
+      fs.mkdirSync(app);
+      fs.writeFileSync(path.join(app, 'server.js'), "console.log('본체 켜짐 ' + process.env.WC_DATA_DIR); console.error('오류 줄'); require('fs').writeFileSync('started.txt', String(process.pid));");
+      const ws = require(path.join(ROOT, 'lib', 'win-start.js'));
+      const child = ws.start({ cwd: app, env: { ...process.env, WC_DATA_DIR: data } });
+      ok(child && child.pid, '본체를 켜지 못함');
+      ok(await until(() => fs.existsSync(path.join(app, 'started.txt')), 5000), '본체가 안 켜짐');
+      const log = path.join(data, 'WorshipCaster.log');
+      ok(await until(() => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('오류 줄'), 5000), '본체 글이 기록 파일에 안 남음');
+      ok(fs.readFileSync(log, 'utf8').includes('본체 켜짐 ' + data), '기록 파일 내용이 이상함: ' + fs.readFileSync(log, 'utf8').slice(0, 200));
+      // 1MB 넘으면 .old 로 돌림
+      fs.writeFileSync(log, 'x'.repeat(1024 * 1024 + 10));
+      ok(ws.logFile(data) === log && fs.existsSync(log + '.old') && !fs.existsSync(log), '큰 기록 파일을 .old 로 돌리지 않음');
+    } finally { fs.rmSync(T, { recursive: true, force: true }); }
+    const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    // 예전 '실행.cmd'(검은 창에서 node server.js)로 켠 업데이트 사용자도 창 없이 다시 켬 · 끝없이 다시 켜지 않게 표시
+    ok(/process\.platform === 'win32' && process\.stdout\.isTTY && process\.env\.WC_KEEP_CONSOLE !== '1' && !process\.env\.WC_HIDDEN_RELAUNCH/.test(srv) && srv.includes("WC_HIDDEN_RELAUNCH: '1'"), '검은 창에서 켜졌을 때 창 없이 다시 켜는 부분이 없음');
+    ok(srv.indexOf("require('./lib/win-start').start({ cwd, env })") < srv.indexOf("const express = require('express')"), '창 없이 다시 켜기는 본체를 다 읽기 전에 해야 함');
+    // 업데이트 뒤 다시 켤 때도 창 없이
+    ok(srv.includes("require('./lib/win-start').start({ cwd: dir, env })") && !srv.includes('close this window to quit'), '업데이트 뒤 다시 켤 때 검은 창을 띄움');
+    // 윈도우에서 부르는 명령(엣지 열기·창 올리기·창 닫기)은 모두 창 없이
+    const winCalls = srv.split('\n').filter(l => /exec\(/.test(l) && /(cmd\.exe|powershell)/.test(l));
+    ok(winCalls.length >= 4 && winCalls.every(l => (l.match(/exec\(/g) || []).length === (l.match(/windowsHide: true/g) || []).length), '창이 번쩍이는 윈도우 명령이 있음: ' + winCalls.filter(l => !l.includes('windowsHide')).join(' | ').slice(0, 300));
+  });
   await check('📖 사진 설명서 PDF: 사진을 넣을 기준 제목이 설명서에 모두 있음 (제목을 바꾸면 PDF가 안 만들어지던 문제)', async () => {
     const md = fs.readFileSync(path.join(__dirname, '..', 'docs', '사용설명서.md'), 'utf8');
     const js = fs.readFileSync(path.join(__dirname, '..', 'tools', 'manual-pdf', 'build-pdf.js'), 'utf8');
@@ -3824,7 +3852,10 @@ async function main() {
         ok(t.includes('-ExecutionPolicy Bypass') && t.includes('-File "%~dp0icon\\make-shortcuts.ps1"'), `${n} .cmd 가 바로가기 스크립트를 부르지 않음`);
       }
       const L = run.split('\r\n');
-      const iStart = L.findIndex(l => /^start .*node\.exe" server\.js$/.test(l)), iIcon = L.findIndex(l => l.includes('make-shortcuts.ps1'));
+      const iStart = L.findIndex(l => l === '"%~dp0node\\node.exe" "%~dp0app\\lib\\win-start.js"'), iIcon = L.findIndex(l => l.includes('make-shortcuts.ps1'));
+      ok(iStart >= 0, '실행 .cmd 가 검은 창 없이 켜는 win-start.js 를 부르지 않음 (사용자 의견: 검은 창이 떠 있어 불편)');
+      ok(/^if errorlevel 1 start .*node\.exe" server\.js$/.test(L[iStart + 1] || ''), '창 없이 켜기가 실패했을 때 예전 방식으로 켜는 줄이 없음: ' + L[iStart + 1]);
+      ok(!/^\s*pause\b/im.test(run) && !run.includes('Press any key'), '실행 .cmd 에 pause 가 있음 (아무 키나 누르라는 창이 남음)');
       ok(iStart >= 0 && iIcon > iStart, '프로그램을 켠 뒤에 아이콘을 만들어야 함 (아이콘 실패가 켜기를 막지 않게)');
       ok(/^if exist "%~dp0icon\\make-shortcuts\.ps1" .*-WindowStyle Hidden .*>nul 2>&1$/.test(L[iIcon]), '실행 .cmd 의 아이콘 만들기가 조용히·있을 때만 돌지 않음: ' + L[iIcon]);
       ok(/-Desktop\r?$/m.test(again) && /timeout \/t \d+/.test(again), '바탕화면 아이콘 만들기 .cmd 가 -Desktop 으로 부르지 않음');

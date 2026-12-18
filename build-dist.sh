@@ -117,7 +117,9 @@ printf '%s\r\n' '@echo off' \
   'set "WC_DATA_DIR=%APPDATA%\WorshipCaster"' \
   'if not exist "%WC_DATA_DIR%" mkdir "%WC_DATA_DIR%"' \
   'cd /d "%~dp0app"' \
-  'start "WorshipCaster (close this window to quit)" /min "%~dp0node\node.exe" server.js' \
+  'rem Start the program with no black window (log: %APPDATA%\WorshipCaster\WorshipCaster.log). Quit: [Quit] button on the control screen' \
+  '"%~dp0node\node.exe" "%~dp0app\lib\win-start.js"' \
+  'if errorlevel 1 start "WorshipCaster (close this window to quit)" /min "%~dp0node\node.exe" server.js' \
   'rem Start menu / desktop icon (shortcut) - never blocks starting' \
   'if exist "%~dp0icon\make-shortcuts.ps1" "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0icon\make-shortcuts.ps1" >nul 2>&1' \
   > "$WIN/라온예배송출 실행.cmd"
@@ -144,7 +146,8 @@ text = f"""{about}
    - "Windows의 PC 보호" 창이 뜨면 [추가 정보] → [실행]을 누르세요. (무료 프로그램이라 나오는 안내입니다)
    - 방화벽 질문이 나오면 [액세스 허용]을 누르세요. (OBS 자막·웹 편집기에 필요)
 3. 엣지 창으로 운영 화면이 열립니다.
-4. 작업 표시줄의 'WorshipCaster' 창은 프로그램 본체입니다. 닫으면 꺼집니다. (운영 화면 오른쪽 위 [⏻ 종료]도 됩니다)
+4. 검은 명령 창 없이 켜집니다. 끌 때는 운영 화면 오른쪽 위 [⏻ 종료]를 누르세요.
+   (문제가 생기면 %APPDATA%\\WorshipCaster\\WorshipCaster.log 파일을 보내 주세요)
 
 자료 저장 위치: %APPDATA%\\WorshipCaster
 백업: 운영 화면 ⚙︎ 설정 → 💾 백업·복원 → 자료 전체 백업 받기

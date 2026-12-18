@@ -12,6 +12,17 @@ if (!process.env.WC_BUNDLE_DIR) {
     catch (e) { console.error('받아 둔 새 버전을 켜지 못해 앱에 든 버전으로 켭니다:', e); updater.markBad(next, e); }
   }
 }
+// 윈도우: 검은 명령 창에서 켜졌으면(예전 '라온예배송출 실행.cmd'로 켠 업데이트 사용자 등) 창 없이 다시 켜고 이 창은 닫음
+//   (사용자 의견: 검은 창이 떠 있어 불편) · 창을 그대로 두려면 WC_KEEP_CONSOLE=1
+if (process.platform === 'win32' && process.stdout.isTTY && process.env.WC_KEEP_CONSOLE !== '1' && !process.env.WC_HIDDEN_RELAUNCH) {
+  try {
+    const env = { ...process.env, WC_HIDDEN_RELAUNCH: '1' };
+    const cwd = env.WC_BUNDLE_DIR || __dirname;
+    delete env.WC_BUNDLE_DIR;                     // 새로 켜진 쪽이 받아 둔 버전을 다시 고르게
+    require('./lib/win-start').start({ cwd, env });
+    process.exit(0);
+  } catch (e) { console.error('창 없이 다시 켜지 못해 이 창으로 계속합니다:', e.message); }
+}
 const express = require('express');
 const http = require('http');
 const os = require('os');
@@ -879,9 +890,8 @@ function restartSelf() {
   };
   try {
     if (process.platform === 'win32') {
-      // 윈도우: 처음처럼 'WorshipCaster' 창을 새로 띄움 (닫으면 꺼지는 창)
-      spawn('cmd.exe', ['/c', 'start', '"WorshipCaster (close this window to quit)"', '/min', `"${process.execPath}"`, 'server.js'],
-        { cwd: dir, env, detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+      // 윈도우: 처음처럼 검은 창 없이 새 본체를 켬 (글은 자료 폴더의 WorshipCaster.log)
+      require('./lib/win-start').start({ cwd: dir, env });
       setTimeout(bye, 300);
     } else {
       const child = spawn(process.execPath, ['server.js'], { cwd: dir, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
@@ -1295,7 +1305,7 @@ function closeDisplayWindow(then) {
   if (kind === 'chrome') exec(`pkill -f -- ${JSON.stringify('--user-data-dir=' + DISPLAY_PROFILE)}`, () => then && setTimeout(then, 600));
   else if (kind === 'edge') {
     const ps = `Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*display-window*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
-    exec(`powershell -NoProfile -Command "${ps}"`, () => then && setTimeout(then, 600));
+    exec(`powershell -NoProfile -Command "${ps}"`, { windowsHide: true }, () => then && setTimeout(then, 600));
   } else if (then) then();
 }
 app.post('/api/display/open', needLocal, (req, res) => {
@@ -1310,7 +1320,7 @@ app.post('/api/display/open', needLocal, (req, res) => {
   const { execFile, exec } = require('child_process');
   closeDisplayWindow(() => {
     if (kind === 'chrome') execFile('open', ['-na', 'Google Chrome', '--args', ...args], err => err && console.log('예배당 화면 창을 열지 못했습니다:', err.message));
-    else exec(`start "" msedge ${args.map(a => `"${a}"`).join(' ')}`, { shell: 'cmd.exe' }, err => err && console.log('예배당 화면 창을 열지 못했습니다:', err.message));
+    else exec(`start "" msedge ${args.map(a => `"${a}"`).join(' ')}`, { shell: 'cmd.exe', windowsHide: true }, err => err && console.log('예배당 화면 창을 열지 못했습니다:', err.message));
   });
   res.json({ ok: true, browser: kind });
 });
@@ -1748,7 +1758,7 @@ function showUI(raised = false) {
       }
     });
   }
-  else if (process.platform === 'win32') exec(`powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).AppActivate('라온예배송출')"`);
+  else if (process.platform === 'win32') exec(`powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).AppActivate('라온예배송출')"`, { windowsHide: true });
   return 'focused';
 }
 
@@ -1769,7 +1779,7 @@ function openUI() {
       ? `open -na "Google Chrome" --args --app=${url} ${winArgs()}`
       : `open ${url}`);
   } else if (process.platform === 'win32') {
-    exec(`start "" msedge --app=${url} ${winArgs()}`, { shell: 'cmd.exe' }, err => { if (err) exec(`start "" ${url}`, { shell: 'cmd.exe' }); });
+    exec(`start "" msedge --app=${url} ${winArgs()}`, { shell: 'cmd.exe', windowsHide: true }, err => { if (err) exec(`start "" ${url}`, { shell: 'cmd.exe', windowsHide: true }); });
   } else exec(`xdg-open ${url}`);
 }
 
