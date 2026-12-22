@@ -38,6 +38,7 @@ const readings = require('./lib/readings');
 const { importPptx } = require('./lib/pptx');
 const { pptToPdf } = require('./lib/ppt-convert');
 const templates = require('./lib/templates');
+const winStart = require('./lib/win-start');   // 다시 켤 때 씀 — 그때 가서 읽지 않고 미리 읽어 둠 (그 사이 폴더가 없어져도 다시 켜지게)
 
 const PORT = +process.env.PORT || 5300;
 const MEDIA_DIR = path.join(store.DATA_DIR, 'media');
@@ -893,7 +894,7 @@ function restartSelf() {
   try {
     if (process.platform === 'win32') {
       // 윈도우: 처음처럼 검은 창 없이 새 본체를 켬 (글은 자료 폴더의 WorshipCaster.log)
-      require('./lib/win-start').start({ cwd: dir, env });
+      winStart.start({ cwd: dir, env });
       setTimeout(bye, 300);
     } else {
       const child = spawn(process.execPath, ['server.js'], { cwd: dir, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
@@ -1795,10 +1796,23 @@ function openUI() {
 }
 
 // 이미 켜져 있으면(포트 사용 중) 창만 열고 끝냄 → 아이콘을 여러 번 눌러도 안전
-let portTries = 0;
+let portTries = 0, tookOver = false;
+// 켜져 있는 본체가 고장 났는지: 조작 화면 파일을 못 읽음 (v0.26.1·v0.27.0 이 업데이트하다 제 폴더를 지운 경우)
+async function runningIsBroken() {
+  try { const r = await fetch(`http://localhost:${PORT}/control`, { signal: AbortSignal.timeout(5000) }); return r.status >= 400 && /ENOENT[^]*app\.html/.test(await r.text()); } catch { return false; }
+}
 server.on('error', e => {
   // 업데이트 뒤 다시 켜는 중: 앞의 본체가 자리를 비울 때까지 잠깐 기다림
   if (e.code === 'EADDRINUSE' && process.env.WC_RESTARTED === '1' && portTries++ < 150) return setTimeout(() => server.listen(PORT), 200);
+  if (e.code === 'EADDRINUSE' && !tookOver) {
+    tookOver = true;
+    return runningIsBroken().then(async bad => {
+      if (!bad) return server.emit('error', e);
+      console.log('켜져 있던 라온예배송출이 고장 나 있어 끄고 새로 켭니다.');
+      await fetch(`http://localhost:${PORT}/api/quit`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
+      process.env.WC_RESTARTED = '1'; portTries = 0; server.listen(PORT);   // 자리가 빌 때까지 위에서 기다림
+    });
+  }
   if (e.code === 'EADDRINUSE') {
     // 이미 실행 중 → 실행 중인 프로그램에게 "창 보여 줘"라고만 전하고 끝냄 (새 창을 마구 열지 않음)
     console.log('이미 실행 중입니다. 열려 있는 운영 화면을 앞으로 가져옵니다.');
@@ -1813,7 +1827,9 @@ server.on('error', e => {
 });
 
 if (process.env.WC_RESTARTED === '1' && process.send) { try { process.send('ready'); } catch {} }   // 자료를 다 읽었음 → 앞의 본체가 꺼져도 됨
-server.listen(PORT, () => {
+server.listen(PORT);
+server.once('listening', () => {
+  updater.cleanup(__dirname);
   const lan = lanAddresses();
   console.log('\n  ✝  라온예배송출 (Raon Worship Caster) 실행 중 — 만든 사람: 쉬운목사 이광복\n');
   console.log(`  자료 저장 위치 ${store.DATA_DIR}`);
@@ -1827,5 +1843,5 @@ server.listen(PORT, () => {
     console.log(`  웹 편집기     http://${ip}:${PORT}/editor    (PIN: ${db.settings.pin})`);
   }
   console.log('');
-  if (process.env.NO_OPEN !== '1' && process.env.WC_RESTARTED !== '1') openUI();   // 업데이트 뒤엔 열려 있던 창이 스스로 새로고침
+  if (process.env.NO_OPEN !== '1' && (tookOver || process.env.WC_RESTARTED !== '1')) openUI();   // 업데이트 뒤엔 열려 있던 창이 스스로 새로고침
 });

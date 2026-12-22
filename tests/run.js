@@ -3754,7 +3754,7 @@ async function main() {
     ok(/process\.platform === 'win32' && process\.stdout\.isTTY && process\.env\.WC_KEEP_CONSOLE !== '1' && !process\.env\.WC_HIDDEN_RELAUNCH/.test(srv) && srv.includes("WC_HIDDEN_RELAUNCH: '1'"), '검은 창에서 켜졌을 때 창 없이 다시 켜는 부분이 없음');
     ok(srv.indexOf("require('./lib/win-start').start({ cwd, env })") < srv.indexOf("const express = require('express')"), '창 없이 다시 켜기는 본체를 다 읽기 전에 해야 함');
     // 업데이트 뒤 다시 켤 때도 창 없이
-    ok(srv.includes("require('./lib/win-start').start({ cwd: dir, env })") && !srv.includes('close this window to quit'), '업데이트 뒤 다시 켤 때 검은 창을 띄움');
+    ok(srv.includes("winStart.start({ cwd: dir, env })") && !srv.includes('close this window to quit'), '업데이트 뒤 다시 켤 때 검은 창을 띄움');
     // 윈도우에서 부르는 명령(엣지 열기·창 올리기·창 닫기)은 모두 창 없이
     const winCalls = srv.split('\n').filter(l => /exec\(/.test(l) && /(cmd\.exe|powershell)/.test(l));
     ok(winCalls.length >= 4 && winCalls.every(l => (l.match(/exec\(/g) || []).length === (l.match(/windowsHide: true/g) || []).length), '창이 번쩍이는 윈도우 명령이 있음: ' + winCalls.filter(l => !l.includes('windowsHide')).join(' | ').slice(0, 300));
@@ -3903,6 +3903,54 @@ async function main() {
       } finally { s2.kill(); s3?.kill(); mock.close(); try { await fetch(B2 + '/api/quit', { method: 'POST', headers: { Origin: B2 } }); } catch {} }
       await sleep(500);
     } finally { fs.rmSync(D2, { recursive: true, force: true }); }
+  });
+  await check('🔔 윈도우 업데이트를 두 번 이어서 해도 새 버전으로 켜짐 (사용자 의견: 업데이트 뒤 ENOENT … app.html 만 나오고 안 켜짐) · 이미 그렇게 고장 난 본체가 켜져 있으면 다시 켤 때 끄고 새로 켬 · 멀쩡하면 그대로 둠 · 예전 폴더는 켜진 뒤 정리', async () => {
+    const updater = require('../lib/updater'), crypto = require('crypto'), http = require('http');
+    const D2 = fs.mkdtempSync(path.join(ROOT, 'tests', '.upw-')), DATA2 = path.join(D2, 'data'), key = crypto.generateKeyPairSync('ed25519');
+    const win = path.join(D2, 'win.js'); fs.writeFileSync(win, "Object.defineProperty(process, 'platform', { value: 'win32' });");   // 윈도우처럼 (다시 켜는 방식이 다름)
+    // 옛 버전을 실제 배포판으로 시험할 때: WC_TEST_OLD_SRC=<v0.27.0 을 푼 폴더>
+    const mk = (v, root = ROOT) => {
+      const S = path.join(D2, 's' + v);
+      for (const f of ['server.js', 'package.json', 'lib', 'public']) fs.cpSync(path.join(root, f), path.join(S, f), { recursive: true, filter: x => !x.includes(path.join('public', 'samples')) });
+      const p = JSON.parse(fs.readFileSync(path.join(S, 'package.json'))); p.version = v; fs.writeFileSync(path.join(S, 'package.json'), JSON.stringify(p));
+      return updater.pack(S);
+    };
+    let ver = '98.0.0'; const old = process.env.WC_TEST_OLD_SRC;
+    const pk = { '98.0.0': mk('98.0.0', old), '99.0.0': mk('99.0.0') };
+    const sums = () => updater.sha256(pk[ver]) + '  WorshipCaster-update.wcu\n';
+    const mock = http.createServer((q, r) => {
+      const M = `http://localhost:${mock.address().port}`;
+      r.end(q.url === '/release' ? JSON.stringify({ tag_name: 'v' + ver, html_url: 'https://github.com/x', body: 'x', assets: [['WorshipCaster-update.wcu', '/pkg'], ['SHA256SUMS.txt', '/sums'], ['SHA256SUMS.txt.sig', '/sig']].map(([name, u]) => ({ name, browser_download_url: M + u })) })
+        : q.url === '/pkg' ? pk[ver] : q.url === '/sums' ? sums() : crypto.sign(null, Buffer.from(sums()), key.privateKey).toString('base64'));
+    });
+    await new Promise(r => mock.listen(0, r));
+    const P = await pickPort(), B = `http://localhost:${P}`, H = { Origin: B, 'Content-Type': 'application/json' };
+    const env = { ...process.env, PORT: String(P), WC_DATA_DIR: DATA2, NO_OPEN: '1', WC_UPDATE_API: `http://localhost:${mock.address().port}/release`, WC_UPDATE_PUBKEY: updater.publicKeyText(key.publicKey), NODE_OPTIONS: `--require "${win}"` };
+    const run = () => spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: 'ignore' });
+    const cur = async () => { try { return (await (await fetch(B + '/api/update', { headers: H })).json()).current; } catch { return ''; } };
+    const boot = async () => { try { return (await (await fetch(B + '/api/boot')).json()).boot; } catch { return ''; } };
+    const page = async () => (await fetch(B + '/control')).status;
+    const install = async () => (await fetch(B + '/api/update/install', { method: 'POST', headers: H, body: '{}' })).json();
+    const dir = v => path.join(DATA2, 'app-update', v);
+    try {
+      run(); ok(await until(cur, 20000), '시험 서버가 안 켜짐');
+      let r = await install(); ok(r.ok, '첫 업데이트 실패: ' + JSON.stringify(r));
+      ver = '99.0.0';   // 98.0.0 이 켜져 새 버전을 물어보기 전에 바꿔 둠 (한 번 물어본 답은 6시간 기억함)
+      ok(await until(async () => await cur() === '98.0.0', 20000), '첫 업데이트 뒤 98.0.0 이 아님: ' + await cur());
+      await until(async () => (await (await fetch(B + '/api/update', { headers: H })).json()).canInstall, 8000);
+      r = await install(); ok(r.ok, '두 번째 업데이트 실패: ' + JSON.stringify(r));
+      if (old) { await sleep(4000); ok(await page() >= 400, '옛 배포판인데 고장이 안 남'); run(); }   // 고장 난 옛 배포판 → 아이콘을 다시 누름
+      ok(await until(async () => await cur() === '99.0.0', 20000), '두 번째 업데이트 뒤 새 버전으로 안 켜짐: ' + await cur());
+      ok(await page() === 200, '업데이트 뒤 조작 화면이 안 열림');
+      ok(await until(() => !fs.existsSync(dir('98.0.0')), 5000) && fs.existsSync(dir('99.0.0')), '예전 버전 폴더 정리가 이상함');
+      // 멀쩡히 켜져 있을 때 한 번 더 켜면: 돌던 것을 끄지 않음
+      const b0 = await boot(), again = run(); await new Promise(f => again.on('exit', f));
+      ok(await boot() === b0, '멀쩡한 본체를 꺼 버림');
+      // 이미 고장 난 상태(돌고 있는 폴더의 화면 파일이 없어짐) → 다시 켜면 끄고 새로 켬
+      fs.rmSync(dir('99.0.0'), { recursive: true, force: true });
+      ok(await page() >= 400, '고장 난 상태를 못 만듦');
+      run(); ok(await until(async () => { const b = await boot(); return b && b !== b0 && await page() === 200; }, 20000), '고장 난 본체가 켜져 있으면 다시 켜도 안 살아남');
+    } finally { await fetch(B + '/api/quit', { method: 'POST', headers: H }).catch(() => {}); await sleep(800); mock.close(); fs.rmSync(D2, { recursive: true, force: true }); }
   });
   await check('윈도우 아이콘: 배포 폴더에 .ico(16·32·48·256)·바로가기 스크립트가 들어가고, 실행 파일이 시작 메뉴·바탕화면 아이콘을 만듦 (스크립트는 실행하지 않고 내용만 확인)', async () => {
     // 아이콘 파일: 맥 아이콘과 같은 그림을 담은 .ico, 크기 네 가지
