@@ -2898,6 +2898,22 @@ async function main() {
     ok(r153.includes('이 컴퓨터에서 막혔습니다') && gone.includes('비공개'), '153·100 안내가 이상함: ' + r153 + ' / ' + gone);
     noErr();
   });
+  await check('⌨ [ 키를 길게 눌러도 글자가 한 단계만 작아짐 (사용자 의견: 모르는 새 가장 작은 크기로 내려가 있었음) · 뗐다 누르면 또 한 단계 · Shift+[ 방송 글자도 · ] 는 지금처럼 이어서 커짐', async () => {
+    await openControl();
+    const size = async () => { await sleep(700); const s = (await api('GET', '/api/state')).live.style; return [s.main.size, s.overlay.size]; };
+    const before = await size();
+    const press = (code, shift, n) => c.eval(`(document.activeElement?.blur?.(), [...Array(${n})].forEach((_, i) => document.body.dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code === 'BracketLeft' ? '[' : ']'}', shiftKey: ${shift}, repeat: i > 0, bubbles: true, cancelable: true }))), 1)`);
+    try {
+      await api('PUT', '/api/style', { main: { size: 8.6 }, overlay: { size: 6 } });
+      ok(await seen(`snap.style.main.size === 8.6 && snap.style.overlay.size === 6`), '시험 크기를 못 맞춤');
+      await press('BracketLeft', false, 20); let s = await size();
+      ok(s[0] === 8.2 && s[1] === 6, '[ 를 길게 눌렀는데 한 단계가 아님: ' + s);
+      await press('BracketLeft', false, 1); s = await size(); ok(s[0] === 7.8, '뗐다 다시 눌러도 안 줄어듦: ' + s);
+      await press('BracketLeft', true, 20); s = await size(); ok(s[1] === 5.7 && s[0] === 7.8, 'Shift+[ 를 길게 눌렀는데 한 단계가 아님: ' + s);
+      await press('BracketRight', false, 3); s = await size(); ok(s[0] === 9, '] 를 길게 누르면 이어서 커지던 것이 안 됨: ' + s);
+    } finally { await api('PUT', '/api/style', { main: { size: before[0] }, overlay: { size: before[1] } }); }
+    noErr();
+  });
   await check('▶ 영상 조작 막대: 영상이 나가면 예배당 미리보기 아래에 막대(제목·위치·⏮·10초·재생/일시정지·끄기) — 영상 자료(슬라이드)로 틀어도 · 끄면 사라짐 (사용자 의견)', async () => {
     await openControl();
     ok(await seen(`document.querySelector('#vbar').classList.contains('hidden')`), '영상이 없는데 막대가 보임');

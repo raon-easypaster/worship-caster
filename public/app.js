@@ -2680,7 +2680,7 @@ function openSettings() {
     </div>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
       <a class="btn sm" href="https://raon-easypaster.github.io/worship-caster/" target="_blank" rel="noopener">받는 곳 열기</a></div>
-    <p class="muted small" style="margin-top:8px">라온예배송출 v0.27.1 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
+    <p class="muted small" style="margin-top:8px">라온예배송출 v0.27.2 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
     <div class="dlg-foot"><button class="btn" data-x>닫기</button></div>`);
   const folders = [...(S.settings.bibleFolders || [])];
   const saveFolders = async list => { const r = await api('PUT', '/api/bible/folders', { folders: list }); toast(`번역본 ${r.versions.length}개를 읽었습니다`); await reload(); openSettings(); };
@@ -3707,7 +3707,11 @@ function bind() {
     else if (k === 'o' || k === 'O') $('#overlayOff').click();
     else if (k === 'p' || k === 'P') $('#pip').click();
     else if (k === 'i' || k === 'I') $('#tvNoImg').click();
-    else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); bumpSize(e.shiftKey ? 'overlay' : 'main', e.code === 'BracketRight' ? 1 : -1); }
+    else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+      e.preventDefault();
+      if (e.repeat && e.code === 'BracketLeft') return;   // [ 를 길게 눌러도 한 단계만 줄임 (사용자 의견: 모르는 새 글자가 가장 작게 내려가 있었음)
+      bumpSize(e.shiftKey ? 'overlay' : 'main', e.code === 'BracketRight' ? 1 : -1);
+    }
     else if (k === 'Escape') $('#reset').click();
     else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (!tagMode) deleteSlideByKey(); }   // ⌦ 슬라이드 지우기 (맥 delete 키는 Backspace)
     else if (/^[1-9]$/.test(k) && selId) goLive({ itemId: selId, index: +k - 1 }).catch(() => {});
