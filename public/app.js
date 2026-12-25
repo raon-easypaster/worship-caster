@@ -1227,10 +1227,18 @@ function songsFromJson(data) {
     return { title: String(s.title || s.name || '').trim(), lyrics: lyrics.trim(), key: typeof s.key === 'string' ? s.key : '' };
   });
 }
+// 글 파일 읽기: UTF-8 · 옛 메모장의 EUC-KR(ANSI) · 메모장의 '유니코드'(UTF-16)
+async function readTextFile(f) {
+  const b = new Uint8Array(await f.arrayBuffer());
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  const t = new TextDecoder('utf-8').decode(b);
+  return t.includes('\ufffd') ? new TextDecoder('euc-kr').decode(b) : t;
+}
 async function importSongs(files) {
   const songs = [];
   for (const f of files) {
-    const t = await f.text();
+    const t = await readTextFile(f);
     if (/\.json$/i.test(f.name) || /^\s*[[{]/.test(t)) {
       try { songs.push(...songsFromJson(JSON.parse(t))); } catch { toast(`${f.name}: 곡 파일 모양이 아닙니다`); }
     } else songs.push({ title: f.name.replace(/\.[^.]+$/, ''), lyrics: t.trim() });
@@ -1505,7 +1513,7 @@ function openItemEditor(id, focusIndex, preset) {
       <div class="row wrap" style="margin:4px 0 0"><span class="muted small">못 찾으면</span><button class="btn sm" id="eFindB" title="벅스 검색 화면을 브라우저로 엽니다">벅스</button><button class="btn sm" id="eFindM" title="멜론 검색 화면을 브라우저로 엽니다">멜론</button><button class="btn sm" id="eFindG">구글</button><button class="btn sm" id="eFindN">네이버</button>
         <button class="btn sm" id="eClip" title="인터넷에서 복사한 가사를 붙여넣고, 코드·[후렴] 표시·작사/작곡 줄을 지웁니다">📋 복사한 가사 붙여넣고 정리</button></div></div>
       <label class="no-html">가사·글 붙여넣기</label>
-      <div class="no-html"><textarea id="ePaste" rows="5" placeholder="가사를 붙여넣으세요. 빈 줄에서는 반드시 나뉩니다.&#10;묶음 첫 줄에 #1절 · #후렴 · #브리지 처럼 쓰면 곡 구성 이름이 붙습니다."></textarea>
+      <div class="no-html"><textarea id="ePaste" rows="5" placeholder="가사를 붙여넣으세요. 빈 줄이나 // 에서는 반드시 나뉩니다.&#10;묶음 첫 줄에 #1절 · #후렴 · #브리지 처럼 쓰면 곡 구성 이름이 붙습니다."></textarea>
         <div class="row" style="margin-top:6px"><select id="eLines" style="width:auto">${[1, 2, 3, 4, 5, 6].map(n => `<option ${n === 2 ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <span class="muted">줄씩</span><button class="btn sm" id="eSplit">나누어 슬라이드 만들기 (덮어쓰기)</button><button class="btn sm" id="eAppend">뒤에 추가</button></div></div>
       <label>모든 슬라이드 배경</label><div class="row"><button class="btn sm" id="eBgAll">배경 선택</button><button class="btn sm" id="eBgNone">배경 없애기</button></div>
@@ -1682,11 +1690,13 @@ function openItemEditor(id, focusIndex, preset) {
     const box = document.createElement('div');
     box.innerHTML = `<textarea rows="16" style="font-size:15px;line-height:1.6">${esc(text)}</textarea>
       <div class="row" style="margin-top:6px"><button class="btn primary sm" data-ok>슬라이드로 다시 나누기</button><button class="btn sm" data-cancel>그만두기</button>
-      <span class="muted small">빈 줄 = 슬라이드 나눔 · #후렴 = 이름</span></div>`;
+      <span class="muted small">빈 줄 또는 // = 슬라이드 나눔 · #후렴 = 이름</span></div>`;
     list.replaceChildren(box);
     box.querySelector('[data-cancel]').onclick = draw;
     box.querySelector('[data-ok]').onclick = () => {
-      const blocks = box.querySelector('textarea').value.replace(/\r/g, '').split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+      const blocks = box.querySelector('textarea').value.replace(/\r/g, '')
+        .replace(/([a-z]{2,}:)?[\/／]{2,}/gi, (m, url) => url ? m : '\n\n')   // 나눔 표시 '//' (lib/store.js 의 breakMarks 와 같은 규칙)
+        .split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
       it.slides = blocks.map((b, i) => {
         let lines = b.split('\n'), label;
         if (/^#\s*\S/.test(lines[0])) { label = lines[0].replace(/^#\s*/, '').slice(0, 20); lines = lines.slice(1); }

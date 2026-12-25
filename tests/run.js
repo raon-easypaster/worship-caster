@@ -1282,6 +1282,40 @@ async function main() {
     await c.eval(`(delete window.confirm, delete window.alert, 1)`);
     noErr();
   });
+  await check("📄 가사 파일의 나눔 표시 '//' 는 다음 슬라이드로 (사용자 의견: 줄 끝·가운데·따로 한 줄) · 인터넷 주소는 그대로 · // 없는 가사는 지금처럼 2줄씩", async () => {
+    const sp = async t => (await api('POST', '/api/split', { text: t, lines: 2 })).map(x => (x.label ? '#' + x.label + ':' : '') + x.text);
+    const same = async (t, want, why) => { const g = await sp(t); ok(JSON.stringify(g) === JSON.stringify(want), why + ': ' + JSON.stringify(g)); };
+    await same('가\n나\n다 //\n라', ['가\n나\n다', '라'], '줄 끝의 //');
+    await same('가 // 나//다', ['가', '나', '다'], '줄 가운데의 //');
+    await same('가\r\n//\r\n나\r\n//\r\n', ['가', '나'], '따로 한 줄인 //');
+    await same('#1절\n가//나\n\n#후렴 // 다', ['#1절:가', '나', '#후렴:다'], '곡 구성 이름');
+    await same('https://a.kr\n나\n다', ['https://a.kr\n나', '다'], '인터넷 주소');
+    await same('가\n나\n다\n\n라', ['가\n나', '다', '라'], '// 없는 가사');
+    await openControl();
+    const it = await api('POST', '/api/items', { type: 'song', title: '나눔표시 고치기곡', slides: [{ text: '가 // 나' }, { text: '다' }] });
+    try {
+      ok(await seen(`S.items.some(i => i.id === '${it.id}')`), '새 곡이 화면에 안 옴');
+      await c.eval(`(openItemEditor('${it.id}'), 1)`);
+      ok(await seen(`[...document.querySelectorAll('#dlg button')].some(b => /한 글로 보고 고치기/.test(b.textContent))`), '전체 글로 고치기 단추가 없음');
+      await c.eval(`([...document.querySelectorAll('#dlg button')].find(b => /한 글로 보고 고치기/.test(b.textContent)).click(), 1)`);
+      ok(await seen(`!!document.querySelector('#dlg [data-ok]')`), '전체 글 칸이 안 나옴');
+      await c.eval(`(document.querySelector('#dlg [data-ok]').click(), document.querySelector('#eSave').click(), 1)`); await sleep(800);
+      const g = (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides.map(x => x.text);
+      ok(g.join('|') === '가|나|다', '전체 글로 고치기에서 // 가 안 나뉨: ' + g.join('|'));
+    } finally { await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
+  await check('📄 찬양 [가져오기]: 옛 메모장(EUC-KR)·유니코드(UTF-16) 가사 파일도 한글이 안 깨짐 · UTF-8 은 지금처럼', async () => {
+    await openControl();
+    // '가' '//' '나다' 를 EUC-KR · UTF-16LE · UTF-8 로
+    const F = { '글자방식 옛메모장': [0xb0, 0xa1, 10, 0x2f, 0x2f, 10, 0xb3, 0xaa, 0xb4, 0xd9], '글자방식 유니코드': [0xff, 0xfe, ...Buffer.from('가\n//\n나다', 'utf16le')], '글자방식 보통': [...Buffer.from('가\n//\n나다')] };
+    await c.eval(`(importSongs(${JSON.stringify(Object.entries(F))}.map(([n, b]) => new File([new Uint8Array(b)], n + '.txt'))), 1)`); await sleep(1500);
+    const got = (await api('GET', '/api/state')).items.filter(i => /^글자방식 /.test(i.title));
+    try {
+      for (const n of Object.keys(F)) { const t = got.find(i => i.title === n)?.slides.map(x => x.text).join('|'); ok(t === '가|나다', n + ' 가사가 다름: ' + t); }
+    } finally { for (const i of got) await api('DELETE', '/api/items/' + i.id); }
+    noErr();
+  });
   await check('☑ 찬양 자료실 여러 곡 골라 한 번에 지우기: 검색 → 모두 → 지우기 (검색 안 된 곡과 예배 순서의 다른 자료는 그대로)', async () => {
     const mk = t => api('POST', '/api/items', { type: 'song', title: t, slides: [{ text: t }] });
     const a = await mk('지움점검 하나'), b = await mk('지움점검 둘'), keep = await mk('남김점검 셋');

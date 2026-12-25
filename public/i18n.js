@@ -144,14 +144,14 @@
     '복사한 가사가 없습니다. 가사 칸에 직접 붙여넣은 뒤 다시 누르세요': 'Nothing copied. Paste into the lyrics box, then press again',
     '가사를 찾아 복사(⌘C / Ctrl+C)한 뒤 📋 버튼을 누르세요': 'Find the lyrics, copy them (⌘C / Ctrl+C), then press 📋',
     '가사·글 붙여넣기': 'Paste lyrics / text', '줄씩': 'lines each', '나누어 슬라이드 만들기 (덮어쓰기)': 'Split into slides (replace)', '뒤에 추가': 'Append',
-    '가사를 붙여넣으세요. 빈 줄에서는 반드시 나뉩니다.&#10;묶음 첫 줄에 #1절 · #후렴 · #브리지 처럼 쓰면 곡 구성 이름이 붙습니다.':
-      'Paste lyrics. A blank line always starts a new slide.\nStart a group with #Verse1 · #Chorus · #Bridge to name it.',
+    '가사를 붙여넣으세요. 빈 줄이나 // 에서는 반드시 나뉩니다.&#10;묶음 첫 줄에 #1절 · #후렴 · #브리지 처럼 쓰면 곡 구성 이름이 붙습니다.':
+      'Paste lyrics. A blank line or // always starts a new slide.\nStart a group with #Verse1 · #Chorus · #Bridge to name it.',
     '모든 슬라이드 배경': 'Background for all slides', '배경 선택': 'Choose background', '배경 없애기': 'Remove background',
     '곡 구성 (부를 순서)': 'Arrangement (singing order)', '예: 1절 후렴 2절 후렴 브리지 후렴 — 비우면 슬라이드 순서대로': 'e.g. Verse1 Chorus Verse2 Chorus Bridge Chorus — empty = slide order',
     '아래 슬라이드에 이름을 붙이면 여기 단추가 생깁니다.': 'Name the slides below and buttons appear here.',
     "슬라이드마다 '이름'(1절·후렴…)을 붙이면, 그 슬라이드부터 다음 이름 전까지가 한 묶음입니다. 후렴을 여러 번 불러도 복사할 필요가 없습니다.":
       'Give slides a name (Verse 1, Chorus…). Each name starts a group that runs until the next name, so a repeated chorus needs no copies.',
-    '📝 모든 슬라이드를 한 글로 보고 고치기': '📝 Edit all slides as one text', '전체 글로 고치기': 'Edit as one text', '빈 줄 = 슬라이드 나눔 · #후렴 = 이름': 'Blank line = new slide · #Chorus = name',
+    '📝 모든 슬라이드를 한 글로 보고 고치기': '📝 Edit all slides as one text', '전체 글로 고치기': 'Edit as one text', '빈 줄 또는 // = 슬라이드 나눔 · #후렴 = 이름': 'Blank line or // = new slide · #Chorus = name',
     '슬라이드로 다시 나누기': 'Split into slides again', '＋ 빈 슬라이드': '＋ Blank slide', '이름 (1절·후렴…)': 'Name (Verse 1, Chorus…)',
     '1절': 'Verse 1', '2절': 'Verse 2', '3절': 'Verse 3', '4절': 'Verse 4', '후렴': 'Chorus', '브리지': 'Bridge', '프리코러스': 'Pre-chorus', '엔딩': 'Ending',
     '그림 바꾸기': 'Change picture', '그림 삭제': 'Remove picture', '다음 슬라이드와 합치기': 'Merge with next slide', '커서 위치에서 나누기': 'Split at cursor',
@@ -404,8 +404,8 @@
     '을 켠 뒤 새로고침하세요.': 'on the operator computer, then reload.', '예배 순서': 'Service',
     '구절': 'Reference', '예배당 화면 (HDMI)': 'Main screen (HDMI)', '분류에 맞게 자동': 'Auto by category', '성찬': 'Communion', '배경': 'Background',
     '비우면 파일 이름': 'Empty = file name', '한국어': '한국어',
-    '가사를 붙여넣으세요. 빈 줄에서는 반드시 나뉩니다. 묶음 첫 줄에 #1절 · #후렴 · #브리지 처럼 쓰면 곡 구성 이름이 붙습니다.':
-      'Paste lyrics. A blank line always starts a new slide.\nStart a group with #Verse1 · #Chorus · #Bridge to name it.',
+    '가사를 붙여넣으세요. 빈 줄이나 // 에서는 반드시 나뉩니다. 묶음 첫 줄에 #1절 · #후렴 · #브리지 처럼 쓰면 곡 구성 이름이 붙습니다.':
+      'Paste lyrics. A blank line or // always starts a new slide.\nStart a group with #Verse1 · #Chorus · #Bridge to name it.',
     'PDF는 페이지마다, 사진(jpg·png)은 장마다 슬라이드가 됩니다. 사진은 나누지 않고 한 장 그대로 들어갑니다(화면 비율이 달라도 화면 안에 맞춰 보임). \'가져오는 방식\'은 PDF에만 쓰입니다. 「원본 그대로」는 나누지도 여백을 자르지도 않아 페이지 비율 그대로 나옵니다(문서·주보·워크북·PPT). 세로로 긴 악보는 「악보 — 위·아래 2칸」을 고르면 흰 여백을 자르고 나눠 TV에서 크게 보입니다(고른 것은 다음에도 기억합니다). 악보·그림 슬라이드는 유튜브(OBS)에도 화면 그대로 나갑니다. 예배당에만 보내려면 ✎ 편집 → 유튜브 방송 → \'보내지 않기\'.':
       "Each PDF page or photo (jpg, png) becomes a slide. Photos are never split and go in whole (fitted to the screen even if not 16:9). 'How to import' applies to PDFs only. 'As is' keeps every page exactly as it is, with no splitting or trimming (documents, bulletins, workbooks, PPTs). For tall scores choose 'Score — top / bottom halves' to trim white margins and split so they look bigger on the TV (your choice is remembered). Score and picture slides also go to YouTube (OBS) as they are; to keep one on the main screen only, use ✎ Edit → YouTube stream → \"Don't send\".",
     // ── 찬송가 ──
