@@ -2884,7 +2884,7 @@ function mbToggle(url, shift) {
 function initMbBand() {
   const grid = $('#mbGrid');
   grid.addEventListener('mousedown', e => {
-    if (e.button !== 0 || e.target.closest('button')) return;
+    if (e.button !== 0 || e.target.closest('button') || mbFilter === 'motion') return;
     const onItem = e.target.closest('.mb-item');
     if (onItem && !mbPick) return;   // 고르기가 꺼져 있으면 사진을 끌어 슬라이드로 놓는 기능 그대로
     e.preventDefault();
@@ -2916,8 +2916,35 @@ async function loadMediaBin() {
   mbFiles = (await api('GET', '/api/media?bg=1')).filter(f => !/\.(mp3|m4a|wav|aac)$/i.test(f.url));
   renderMediaBin();
 }
+// 🌌 움직이는 배경 묶음: 프로그램이 직접 그리는 배경(파일 없음)을 그림으로 보고 눌러 켬 — 🎨 자막 스타일의 「움직이는 배경」과 같은 값
+const MO_ORDER = ['xmas', 'advent', 'lent', 'easter', 'pentecost', 'harvest', 'curtain', 'mist', 'silk', 'glow', 'clouds'];
+const motionList = () => { const all = Object.keys(WC.MOTIONS).filter(k => k !== 'none' && k !== 'video'); return [...MO_ORDER.filter(k => all.includes(k)), ...all.filter(k => !MO_ORDER.includes(k))]; };
+const motionNow = () => { const m = snap?.style?.main; return m && m.motionOn !== false && WC.MOTIONS[m.motion] && m.motion !== 'none' ? m.motion : null; };
+function renderMotionBin(grid) {
+  grid.classList.remove('picking');
+  grid.innerHTML = motionList().map(k => `<div class="mo-item" data-mo="${k}" title="${esc(WC.MOTIONS[k])} — 누르면 글자 뒤에 깔립니다"><div class="mb-th"><div class="wc-screen"></div><span class="mb-tag">LIVE</span></div>
+      <div class="mb-name"><span class="t">${esc(WC.MOTIONS[k])}</span></div></div>`).join('');
+  grid.querySelectorAll('.mo-item').forEach(el => {
+    const k = el.dataset.mo, scr = el.querySelector('.wc-screen');
+    const paint = still => WC.thumb(scr, { text: '' }, { ...snap.style, byType: {}, main: { ...snap.style.main, motion: k, motionOn: true } }, { type: 'text' }, still);
+    paint(true);
+    el.addEventListener('mouseenter', () => paint(false));   // 마우스를 올리면 움직임
+    el.addEventListener('mouseleave', () => paint(true));
+    el.onclick = () => useMotion(k).catch(e => toast(e.message));
+  });
+  markMediaLive();
+}
+async function useMotion(k) {
+  await api('PUT', '/api/style', { main: { motion: k, motionOn: true } });
+  if (snap?.live?.mediaBg) await goLive({ mediaBg: null });   // 미디어 배경이 켜져 있으면 그것이 가리므로 끔
+  // 지금 나가는 자료에 따로 정한 배경이 있으면 그것이 먼저 → 왜 안 바뀌는지 알려 줌
+  const it = snap?.item, own = it && (it.motionVideo || WC.themeOf(snap)?.motion !== undefined || snap.style.byType?.[it.type]?.main?.motion !== undefined);
+  toast(own ? '움직이는 배경을 켰습니다 — 지금 자료는 따로 정한 배경(모양·종류별 스타일)이 먼저 나옵니다' : '움직이는 배경을 켰습니다');
+}
 function renderMediaBin() {
   const grid = $('#mbGrid'); if (!grid) return;
+  $('#mbPick').classList.toggle('hidden', mbFilter === 'motion');
+  if (mbFilter === 'motion') return renderMotionBin(grid);
   const list = mbFiles.filter(f => mbFilter === 'all' || (mbFilter === 'video') === isVid(f.url));
   grid.innerHTML = list.map(f => `<div class="mb-item" data-url="${esc(f.url)}" draggable="${mbPick ? 'false' : 'true'}" title="${esc(f.name)} — 누르면 예배당 화면 배경으로${isVid(f.url) ? ' · 위쪽 슬라이드 칸으로 끌어다 놓으면 이 찬양의 배경 영상으로 저장' : ''}">
       <div class="mb-th">${isVid(f.url) ? `<video disablepictureinpicture src="${esc(f.url)}#t=0.5" muted loop playsinline preload="none"></video><span class="mb-dur">영상</span>` : `<img src="${esc(f.url)}" loading="lazy">`}
@@ -3000,10 +3027,11 @@ function markMediaLive() {
   const top = snap.live.mediaTop || null;
   document.querySelectorAll('#mbGrid .mb-item').forEach(el => { el.classList.toggle('live', el.dataset.url === cur); el.classList.toggle('top', el.dataset.url === top); });
   if ($('#mbTopOff')) { $('#mbTopOff').disabled = !top; $('#mbTopOff').classList.toggle('on', !!top); }
-  const lab = $('#mbLive');
-  lab.classList.toggle('on', !!cur);
-  lab.textContent = cur ? '● 배경: ' + decodeURIComponent(cur.split('/').pop()) : '배경 없음';
-  $('#mbOff').disabled = !cur;
+  const lab = $('#mbLive'), mo = cur ? null : motionNow();
+  document.querySelectorAll('#mbGrid .mo-item').forEach(el => el.classList.toggle('live', el.dataset.mo === mo));
+  lab.classList.toggle('on', !!(cur || mo));
+  lab.textContent = cur ? '● 배경: ' + decodeURIComponent(cur.split('/').pop()) : mo ? '● 움직이는 배경: ' + WC.MOTIONS[mo] : '배경 없음';
+  $('#mbOff').disabled = !cur && !mo;
   const obs = !!snap.live.mediaObs;
   $('#mbObs').classList.toggle('on', obs);
   $('#mbObs').textContent = obs ? '🎥 방송에도 나가는 중' : '🎥 방송에도';
@@ -3081,13 +3109,16 @@ async function openCam() {
   };
   fill();
 }
+function setMbFilter(f) {
+  mbFilter = f; if (f === 'motion') mbSetPick(false);
+  $('#mbFilter').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
+  renderMediaBin();
+}
 function initMediaBin() {
   if (IS_EDITOR) return;
   $('#mbFilter').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    mbFilter = b.dataset.f;
-    $('#mbFilter').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-    renderMediaBin();
+    setMbFilter(b.dataset.f);
   };
   const size = $('#mbSize'), bin = $('.mbin');
   try { size.value = localStorage.getItem('wc-mb-size') || size.value; if (localStorage.getItem('wc-mb-fold') === '1') bin.classList.add('fold'); } catch {}
@@ -3097,14 +3128,14 @@ function initMediaBin() {
   $('#mbUp').onchange = async e => {
     const fd = new FormData(); [...e.target.files].forEach(f => fd.append('files', f));
     e.target.value = '';
-    toast('올리는 중…'); await api('POST', '/api/media', fd); await loadMediaBin(); toast('올렸습니다');
+    toast('올리는 중…'); await api('POST', '/api/media', fd); if (mbFilter === 'motion') setMbFilter('all'); await loadMediaBin(); toast('올렸습니다');
   };
   $('#mbPick').onclick = () => mbSetPick(!mbPick);
   $('#mbDone').onclick = () => mbSetPick(false);
   $('#mbAll').onchange = e => { mbVisible().forEach(u => (e.target.checked ? mbSel.add(u) : mbSel.delete(u))); mbMark(); };
   $('#mbDel').onclick = () => deleteMediaMany([...mbSel]).catch(e => toast(e.message));
   initMbBand();
-  $('#mbOff').onclick = () => goLive({ mediaBg: null });
+  $('#mbOff').onclick = () => (snap?.live?.mediaBg || !motionNow() ? goLive({ mediaBg: null }) : api('PUT', '/api/style', { main: { motionOn: false } }));
   $('#mbTopOff').onclick = () => goLive({ mediaTop: null });
   $('#mbObs').onclick = () => goLive({ mediaObs: !snap?.live?.mediaObs }).catch(() => {});
   $('#camBtn').onclick = () => openCam();

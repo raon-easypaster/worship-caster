@@ -1316,6 +1316,27 @@ async function main() {
     } finally { for (const i of got) await api('DELETE', '/api/items/' + i.id); }
     noErr();
   });
+  await check('🌌 미디어 배경 칸의 [움직이는 배경] 묶음: 그림으로 모두 보임 · 누르면 켜짐(미디어 배경은 꺼짐) · 배경 끄기 · 전체 탭은 지금처럼 (목사님 의견: 추가된 배경을 못 찾음)', async () => {
+    const st0 = (await api('GET', '/api/state')).live.style.main;
+    await openControl();
+    const tab = f => c.eval(`(document.querySelector('#mbFilter [data-f="${f}"]').click(), 1)`);
+    try {
+      await api('PUT', '/api/style', { main: { motion: 'none', motionOn: false } });
+      const files = await c.eval(`document.querySelectorAll('#mbGrid .mb-item').length`);
+      await tab('motion');
+      const r = await c.eval(`({ n: document.querySelectorAll('#mbGrid .mo-item').length, all: Object.keys(WC.MOTIONS).filter(k => k !== 'none' && k !== 'video').length, drawn: [...document.querySelectorAll('#mbGrid .mo-item')].every(e => e.querySelector('.wc-motion') && e.querySelector('.wc-screen').clientHeight > 20), files: document.querySelectorAll('#mbGrid .mb-item').length, first: document.querySelector('#mbGrid .mo-item').dataset.mo })`);
+      ok(r.n === r.all && r.n >= 18 && r.drawn && !r.files && r.first === 'xmas', '묶음이 다름: ' + JSON.stringify(r));
+      const img = (await api('GET', '/api/media?bg=1')).find(f => /\.(png|jpe?g|mp4)$/i.test(f.url));
+      if (img) { await api('POST', '/api/live', { mediaBg: img.url }); ok(await seen(`snap.live.mediaBg === ${JSON.stringify(img.url)}`), '시험 배경이 안 켜짐'); }
+      await c.eval(`(document.querySelector('#mbGrid [data-mo="xmas"]').click(), 1)`);
+      ok(await seen(`snap.style.main.motion === 'xmas' && snap.style.main.motionOn === true && !snap.live.mediaBg && document.querySelector('#mbGrid [data-mo="xmas"]').classList.contains('live') && document.querySelectorAll('#mbGrid .mo-item.live').length === 1 && /움직이는 배경: 성탄/.test(document.querySelector('#mbLive').textContent)`), '눌러도 성탄 배경이 안 켜짐');
+      await c.eval(`(document.querySelector('#mbOff').click(), 1)`);
+      ok(await seen(`snap.style.main.motionOn === false && !document.querySelector('#mbGrid .mo-item.live') && document.querySelector('#mbLive').textContent === '배경 없음' && document.querySelector('#mbOff').disabled`), '배경 끄기로 안 꺼짐');
+      await tab('all');
+      ok(await seen(`document.querySelectorAll('#mbGrid .mb-item').length === ${files} && !document.querySelector('#mbGrid .mo-item') && !document.querySelector('#mbPick').classList.contains('hidden')`), '전체 탭이 지금과 달라짐');
+    } finally { await api('POST', '/api/live', { mediaBg: null }); await api('PUT', '/api/style', { main: { motion: st0.motion || 'none', motionOn: st0.motionOn !== false } }); }
+    noErr();
+  });
   await check('☑ 찬양 자료실 여러 곡 골라 한 번에 지우기: 검색 → 모두 → 지우기 (검색 안 된 곡과 예배 순서의 다른 자료는 그대로)', async () => {
     const mk = t => api('POST', '/api/items', { type: 'song', title: t, slides: [{ text: t }] });
     const a = await mk('지움점검 하나'), b = await mk('지움점검 둘'), keep = await mk('남김점검 셋');
