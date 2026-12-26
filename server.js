@@ -1624,7 +1624,9 @@ app.post('/api/live', needControl, (req, res) => {
     if (!want.hold) held = null;
     else if (!held) { const { hold, ...now } = snapshot(); held = JSON.parse(JSON.stringify(now)); }
   }
-  if (held && (Object.keys(want).some(k => !HOLD_ALLOW.includes(k)) || want.yt?.open !== undefined || want.yt?.file !== undefined))
+  // 🎵 반주 자료 누르기는 소리만 나가므로 고정 중에도 됨 (itemId 만 보낸 경우)
+  const onlyBgm = Object.keys(want).every(k => k === 'itemId' || k === 'index') && db.items.some(i => i.id === want.itemId && i.type === 'audio');
+  if (held && !onlyBgm && (Object.keys(want).some(k => !HOLD_ALLOW.includes(k)) || want.yt?.open !== undefined || want.yt?.file !== undefined))
     return res.status(409).json({ error: '📌 화면 고정 중입니다 — 고정을 풀고 누르세요' });
   const b = req.body || {};
   // 🎵 반주 자료를 누르면: 화면(지금 자료·슬라이드)은 그대로 두고 반주만 틂

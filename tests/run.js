@@ -1355,6 +1355,17 @@ async function main() {
         ok(r instanceof Error || r.error, '고정 중에 통과함: ' + JSON.stringify(b));
       }
       await c.eval(`(document.querySelector('#reset').click(), goLive({ itemId: ${JSON.stringify(it.id)}, index: 1 }).catch(() => {}), 1)`);
+      await c.eval(`(async () => { await reload(); select(${JSON.stringify(it.id)}); document.activeElement?.blur(); document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true })); return 1; })()`);
+      await sleep(300);
+      ok((await api('GET', '/api/state')).live.live.index === 0, '숫자 키가 통과함');
+      // 고정 중에도 반주는 틀고 끌 수 있음 (화면은 그대로)
+      const au = await api('POST', '/api/items', { type: 'audio', title: '고정반주', slides: [{ text: '' }], audio: { src: '/media/hold_bgm.mp3' } });
+      try {
+        const r = await api('POST', '/api/live', { itemId: au.id });
+        ok(!r.error && r.live.itemId === it.id && r.hold, '고정 중 반주 자료를 누르면 막히거나 화면이 바뀜: ' + JSON.stringify(r.error || r.live.itemId));
+        const g = await api('POST', '/api/live', { bgm: null });
+        ok(!g.error && !g.live.bgm, '고정 중 반주가 안 꺼짐');
+      } finally { await api('DELETE', '/api/items/' + au.id); }
       await api('PUT', '/api/items/' + it.id, { slides: (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides.map((s, i) => (i ? s : { ...s, text: '고치는 중인 글' })) });
       await api('PUT', '/api/style', { main: { size: 9 } });
       await sleep(700);
@@ -1364,6 +1375,13 @@ async function main() {
       const again = await openPage('/output?nohint');
       ok(await shows(again, '기도로 준비합시다') && !(await again.eval(`document.body.innerText.includes('고치는 중인 글')`)), '새로 연 화면이 고정이 아님');
       ok(await seen(`document.querySelector('#pvMain').innerText.includes('기도로 준비합시다')`), '미리보기가 실제 화면과 다름');
+      await api('POST', '/api/live', { hold: false });
+      await api('POST', '/api/live', { timer: { min: 5, tv: 'corner' } }); await api('POST', '/api/live', { hold: true });
+      const clock = () => out.eval(`(document.body.innerText.match(/\\d{1,2}:\\d{2}/) || [''])[0]`);
+      await seenOn(out, `/\\d{1,2}:\\d{2}/.test(document.body.innerText)`);
+      const t1 = await clock(); await sleep(2300); const t2 = await clock();
+      ok(t1 && t2 && t1 !== t2, '고정 중 타이머가 멈춤: ' + t1 + ' / ' + t2);
+      await api('POST', '/api/live', { hold: false }); await api('POST', '/api/live', { timer: null }); await api('POST', '/api/live', { hold: true });
       await c.eval(`(document.querySelector('#holdOff').click(), 1)`);
       ok(await seen(`!snap.hold && document.querySelector('#holdBar').classList.contains('hidden') && snap.live.index === 0`), '풀리지 않음');
       ok(await shows(out, '고치는 중인 글'), '푼 뒤에 고친 글이 안 나옴');
@@ -1385,6 +1403,10 @@ async function main() {
       ok(await c.eval(`WC.bcMode({ live: {}, style: S.style, item: { type: 'text' }, slide: ${JSON.stringify(made[0])} }) === WC.bcMode({ live: {}, style: S.style, item: { type: 'text' }, slide: { text: '' } })`), '방송 모양이 보통 빈 슬라이드와 다름');
       await c.eval(`([...document.querySelectorAll('#dlgBody button')].find(b => b.textContent.trim() === '저장').click(), 1)`);
       ok(await until(async () => { const s = (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides; return s.length === 4 && s.every(x => x.bg === bg); }, 4000), '편집 창 빈 슬라이드에 배경이 없음 (' + n + ')');
+      // 운영 화면의 ＋ 빈 슬라이드
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      await c.eval(`(async () => { await reload(); select(${JSON.stringify(it.id)}); await addBlankSlide(); return 1; })()`);
+      ok(await until(async () => { const s = (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides; return s.length === 5 && s[1].bg === bg && s[1].bgOnly; }, 4000), '운영 화면 빈 슬라이드에 배경이 없음');
     } finally { await c.eval(`(closeDlg(), 1)`); await api('DELETE', '/api/items/' + it.id); }
     noErr();
   });
