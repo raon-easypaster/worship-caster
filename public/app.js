@@ -3685,7 +3685,7 @@ function bind() {
   $('#libSort').onchange = e => { try { localStorage.setItem('wc-libSort', e.target.value); } catch {} renderLib(); };
   $('#serviceSel').onchange = async e => { await api('PUT', '/api/current-service', { id: e.target.value }); };
   $('#svcNew').onclick = newService;
-  if (IS_EDITOR) { $('#svcExport').classList.add('hidden'); $('#svcImportLabel').classList.add('hidden'); }   // 운영 컴퓨터에서만
+  if (IS_EDITOR) $('#svcMove').classList.add('hidden');   // 운영 컴퓨터에서만
   $('#svcExport').onclick = () => {
     const s = service(); if (!s) return toast('내보낼 예배 순서가 없습니다');
     location.href = `/api/services/${s.id}/export`;

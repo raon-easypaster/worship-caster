@@ -479,4 +479,4 @@ body:has(#holdBar:not(.hidden))::after { content: ''; position: fixed; inset: 0;
 .so-grid img, .so-grid video { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #000; }
 .so-grid span { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-label.icon { cursor: pointer; }
+.svc-move { margin-top: 6px; } .svc-move .btn { flex: 1; text-align: center; cursor: pointer; white-space: nowrap; font-size: 12px; padding: 4px 4px; }

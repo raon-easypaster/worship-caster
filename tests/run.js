@@ -1403,6 +1403,12 @@ async function main() {
       ok(await seen(`!document.querySelector('#soBar').classList.contains('hidden') && document.querySelector('#stMode').textContent.includes('따로')`), '운영 화면 표시가 없음');
       ok(await liveNow() === before, '예배당·방송 송출 상태가 바뀜: ' + before + ' → ' + await liveNow());
       ok(await tv.eval(`!document.querySelector('.wc-so') && !document.querySelector('.wc-yt') && ${says('전용 첫 장')}`), '예배당 화면이 바뀜');
+      const ov = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-so3-')));
+      try { await ov.go(BASE + '/overlay?nohint', 1200); ok(await ov.eval(`!document.querySelector('.wc-so') && ${says('전용 첫 장')}`), '방송 자막 화면이 바뀜'); } finally { ov.close(); }
+      await c.eval(`(document.querySelector('#soSound').click(), 1)`);
+      let blocked = false;
+      ok(await until(async () => (blocked = !(await state()).live.stageOnly.sound) || st.eval(`!document.querySelector('.wc-so video').muted`), 8000), '소리를 켜도 그대로');
+      if (!blocked) await c.eval(`(document.querySelector('#soSound').click(), 1)`);
       // 가사를 넘겨도 영상은 처음부터 다시 시작하지 않음
       await st.eval(`(document.querySelector('.wc-so video')._mark = 1)`);
       await api('POST', '/api/live', { index: 1 }); await sleep(1400);
@@ -1420,8 +1426,11 @@ async function main() {
       ok(await seenOn(st, `!document.querySelector('.wc-so') && ${says('전용 둘째')} && !document.querySelector('.wc-st-next')`), '끄면 예배당처럼 화면으로 안 돌아옴');
       await api('POST', '/api/live', { hold: false }); await api('PUT', '/api/settings', { stageMain: false });
       // 같은 영상을 예배당에도 틀어 둔 채 프롬프터 쪽만 끝나도 예배당 영상은 그대로
-      await api('POST', '/api/live', { yt: { file: vid, playing: false } });
+      await api('POST', '/api/live', { yt: { file: vid, playing: true } });
+      ok(await seenOn(tv, `(() => { const v = document.querySelector('video.wc-yt, .wc-yt video'); if (v) v._tv = 1; return !!v && !v.paused; })()`, 8000), '예배당 영상이 재생되지 않음');
       await api('POST', '/api/stage', { src: vid, sound: false });
+      await api('POST', '/api/stage', { playing: false }); await api('POST', '/api/stage', { playing: true }); await sleep(1200);
+      ok(await tv.eval(`(() => { const v = document.querySelector('video.wc-yt, .wc-yt video'); return !!v && v._tv === 1 && !v.paused && v.currentTime > 0.5; })()`), '프롬프터를 만지자 예배당 영상이 달라짐');
       ok(await until(async () => (await state()).live.stageOnly?.dur > 0, 8000), '길이를 알려 주지 않음');
       await api('POST', '/api/stage', { seek: 99999 });
       ok(await until(async () => (await state()).live.stageOnly?.ended, 10000), '끝남을 알려 주지 않음');
@@ -1442,13 +1451,24 @@ async function main() {
     const svc = await api('POST', '/api/services', { name: '내보낼 예배', date: '2027-01-03', time: '11:00', template: '' });
     const song = await api('POST', '/api/items', { type: 'song', title: '내보낼 찬양', slides: [{ text: '내보낼 가사', bg: url }] });
     const clip = await api('POST', '/api/items', { type: 'video', title: '유튜브 광고', video: { src: 'https://youtu.be/aqz-KE-bpKQ' }, slides: [{ text: '' }] });
-    await api('PUT', '/api/services/' + svc.id, { itemIds: [song.id, clip.id] });
+    fs.writeFileSync(path.join(M, '모양배경.png'), 'THEME-A'); fs.writeFileSync(path.join(M, 'html_pic.png'), 'HTML-A');
+    const ff = new FormData(); ff.append('file', new Blob(['FONT-A']), '순서 글꼴.woff2'); await api('POST', '/api/fonts', ff);
+    const font = (await api('GET', '/api/state')).settings.fonts.find(x => x.name === '순서 글꼴');
+    await api('PUT', '/api/themes/my_move0001', { name: '옮길 모양', font: `'WCF ${font.id}'`, bgImg: '/media/모양배경.png' });
+    const hf = new FormData(); hf.append('file', new Blob(['<html><img src="/media/html_pic.png"></html>']), 'a.html');
+    const htm = (await api('POST', '/api/html', hf)).url;
+    const page = await api('POST', '/api/items', { type: 'html', title: '내보낼 HTML', slides: [{ text: '', html: htm }] });
+    const pf = new FormData(); pf.append('file', new Blob([Buffer.from('UEsDBBQ')]), '강의.pptx');
+    fs.writeFileSync(path.join(M, 'ppt_move1.png'), 'PPT-A'); fs.writeFileSync(path.join(M, '띄어 쓴 (1).png'), 'SPACE-A');
+    const ppt = await api('POST', '/api/items', { type: 'ppt', title: '내보낼 PPT', slides: [{ text: '', bg: '/media/ppt_move1.png', fit: 'contain' }, { text: '', bg: '/media/띄어 쓴 (1).png' }] });
+    await api('PUT', '/api/items/' + song.id, { theme: 'my_move0001' });
+    await api('PUT', '/api/services/' + svc.id, { itemIds: [song.id, clip.id, page.id, ppt.id] });
     const file = Buffer.from(await (await fetch(`${BASE}/api/services/${svc.id}/export`)).arrayBuffer());
     const JSZip = require(path.join(ROOT, 'node_modules', 'jszip'));
     const z = await JSZip.loadAsync(file);
     ok(!z.file('db.json') && z.file('media/순서_사진.png'), '담긴 것: ' + Object.keys(z.files));
     const json = await z.file('service.json').async('string');
-    ok(!/"pin"|obsPassword/.test(json) && JSON.parse(json).items.length === 2, '설정이 담겼거나 자료가 빠짐');
+    ok(!/"pin"|obsPassword/.test(json) && JSON.parse(json).items.length === 4, '설정이 담겼거나 자료가 빠짐');
     const send = (base, mode) => { const fd = new FormData(); fd.append('mode', mode); fd.append('file', new Blob([file]), 's.zip'); return fetch(base + '/api/services/import', { method: 'POST', headers: { Origin: base }, body: fd }).then(async r => ({ status: r.status, ...(await r.json()) })); };
     // ① 빈 컴퓨터
     const D = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-imp-')), P = await pickPort(), B = `http://localhost:${P}`;
@@ -1457,14 +1477,19 @@ async function main() {
       for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/me'); break; } catch { await sleep(200); } }
       const s0 = await (await fetch(B + '/api/state')).json();
       const chk = await send(B, 'check');
-      ok(chk.status === 200 && chk.name === '내보낼 예배' && chk.count === 2 && !chk.conflicts.length && chk.online.includes('유튜브 광고'), JSON.stringify(chk));
+      ok(chk.status === 200 && chk.name === '내보낼 예배' && chk.count === 4 && !chk.missing.length && !chk.conflicts.length && chk.online.includes('유튜브 광고'), JSON.stringify(chk));
       ok((await (await fetch(B + '/api/state')).json()).services.length === s0.services.length, '살펴보기만 했는데 순서가 늘어남');
       const r = await send(B, 'add');
       const s1 = await (await fetch(B + '/api/state')).json();
       const got = s1.services.find(x => x.id === r.id);
-      ok(got && got.name === '내보낼 예배' && got.date === '2027-01-03' && got.time === '11:00' && got.itemIds.length === 2, '가져온 순서: ' + JSON.stringify(got) + ' 답: ' + JSON.stringify(r));
+      ok(got && got.name === '내보낼 예배' && got.date === '2027-01-03' && got.time === '11:00' && got.itemIds.length === 4, '가져온 순서: ' + JSON.stringify(got) + ' 답: ' + JSON.stringify(r));
       ok(s0.items.every(i => s1.items.some(x => x.id === i.id)) && s1.currentServiceId === s0.currentServiceId, '있던 자료·고른 순서가 바뀜');
       ok(fs.readFileSync(path.join(D, 'media', '순서_사진.png'), 'utf8') === 'PIC-A', '사진이 안 옴');
+      const t = s1.settings.themes?.my_move0001, f = (s1.settings.fonts || []).find(x => x.id === font.id);
+      ok(t && t.name === '옮길 모양' && t.font.includes(font.id) && /모양배경/.test(t.bgImg.normalize('NFC')), '모양: ' + JSON.stringify(t));
+      ok(f && fs.readFileSync(path.join(D, 'fonts', f.file), 'utf8') === 'FONT-A', '글꼴이 안 옴');
+      for (const [n, v] of [['모양배경.png', 'THEME-A'], ['html_pic.png', 'HTML-A'], ['ppt_move1.png', 'PPT-A'], ['띄어 쓴 (1).png', 'SPACE-A']]) ok(fs.readFileSync(path.join(D, 'media', n), 'utf8') === v, n + ' 이 안 옴');
+      ok((await (await fetch(B + htm)).text()).includes('html_pic.png'), 'HTML 자료가 안 옴');
       // ② 다시 가져오면 같은 것은 그대로 씀
       const again = await send(B, 'add');
       ok(again.added === 0 && !again.conflicts.length, '같은 자료가 또 생김: ' + JSON.stringify(again));
@@ -1472,6 +1497,7 @@ async function main() {
     // ③ 내용이 달라진 뒤: 따로 추가 / 덮어쓰기
     await api('PUT', '/api/items/' + song.id, { slides: [{ text: '여기서 고친 가사', bg: url }] });
     fs.writeFileSync(path.join(M, '순서_사진.png'), 'PIC-B');
+    fs.writeFileSync(path.join(M, '모양배경.png'), 'THEME-B'); fs.writeFileSync(path.join(M, 'html_pic.png'), 'HTML-B');
     const chk = await send(BASE, 'check');
     ok(chk.conflicts.includes('내보낼 찬양') && chk.conflicts.includes('순서_사진.png'), JSON.stringify(chk.conflicts));
     const add = await send(BASE, 'add');
@@ -1480,8 +1506,19 @@ async function main() {
     ok(added && added.slides[0].text === '내보낼 가사' && added.slides[0].bg !== url && now.services.find(x => x.id === add.id).itemIds.includes(added.id), '따로 추가: ' + JSON.stringify(added));
     ok(now.items.find(i => i.id === song.id).slides[0].text === '여기서 고친 가사' && fs.readFileSync(path.join(M, '순서_사진.png'), 'utf8') === 'PIC-B', '있던 것이 바뀜');
     ok(fs.readFileSync(path.join(M, decodeURIComponent(added.slides[0].bg.slice(7))), 'utf8') === 'PIC-A', '새 사진 내용');
+    const nt = now.settings.themes[added.theme];
+    ok(added.theme !== 'my_move0001' && nt && fs.readFileSync(path.join(M, nt.bgImg.slice(7)), 'utf8') === 'THEME-A', '따로 추가한 모양이 옛 그림을 가리킴: ' + JSON.stringify(nt));
+    const np = now.services.find(x => x.id === add.id).itemIds.map(id => now.items.find(i => i.id === id)).find(i => i.type === 'html');
+    const inner = (await (await fetch(BASE + np.slides[0].html)).text()).match(/\/media\/([^"]+)/)[1];
+    ok(np.slides[0].html !== htm && fs.readFileSync(path.join(M, inner), 'utf8') === 'HTML-A', '따로 추가한 HTML 이 옛 사진을 가리킴: ' + inner);
+    // 송출 중인 자료를 덮어써도 지금 나가는 장은 그대로 (앞에 끼워 넣은 장이 있어도 같은 장)
+    const cur = (await api('GET', '/api/state')).items.find(i => i.id === song.id).slides[0];
+    await api('PUT', '/api/items/' + song.id, { slides: [{ text: '끼워 넣은 장' }, cur] });
+    await api('POST', '/api/live', { itemId: song.id, index: 1 });
     const over = await send(BASE, 'overwrite');
     now = await api('GET', '/api/state');
+    const lv = (await api('GET', '/api/state')).live.live;
+    ok(lv.itemId === song.id && lv.index === 0, '덮어쓴 뒤 나가는 장이 달라짐 ' + lv.index);
     ok(now.items.find(i => i.id === song.id).slides[0].text === '내보낼 가사' && fs.readFileSync(path.join(M, '순서_사진.png'), 'utf8') === 'PIC-A', '덮어쓰기가 안 됨');
     // ④ 전체 백업 파일은 거절
     const backup = Buffer.from(await (await fetch(BASE + '/api/backup')).arrayBuffer());
@@ -1497,8 +1534,10 @@ async function main() {
     ok(await until(async () => (await api('GET', '/api/state')).services.length === n0 + 1, 8000), '화면에서 가져오기가 안 됨');
     now = await api('GET', '/api/state');
     for (const x of now.services) if (x.name === '내보낼 예배') await api('DELETE', '/api/services/' + x.id);
-    for (const i of (await api('GET', '/api/state')).items) if (/^내보낼 찬양/.test(i.title)) await api('DELETE', '/api/items/' + i.id);
-    for (const f of fs.readdirSync(M)) if (/^순서_사진/.test(f.normalize('NFC'))) fs.rmSync(path.join(M, f));
+    for (const i of (await api('GET', '/api/state')).items) if (/^내보낼 /.test(i.title)) await api('DELETE', '/api/items/' + i.id);
+    for (const k of Object.keys((await api('GET', '/api/state')).settings.themes || {})) await api('DELETE', '/api/themes/' + k, undefined, { allowFail: true });
+    await api('DELETE', '/api/fonts/' + font.id, undefined, { allowFail: true });
+    for (const f of fs.readdirSync(M)) if (/^(순서_사진|모양배경|띄어 쓴|html_pic|ppt_move1)/.test(f.normalize('NFC'))) fs.rmSync(path.join(M, f), { force: true });
     await api('PUT', '/api/current-service', { id: before.currentServiceId });
     noErr();
   });

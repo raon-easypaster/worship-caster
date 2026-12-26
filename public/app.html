@@ -47,8 +47,10 @@
         <button class="icon" id="svcEdit" title="이름·날짜 변경">✎</button>
         <button class="icon" id="svcDel" title="예배 순서 삭제">🗑</button>
         <button class="icon" id="svcConti" title="콘티 — 키·빠르기·메모, 카톡용 복사, 인쇄">📋</button>
-        <button class="icon" id="svcExport" title="이 예배 순서만 파일로 내보내기">📤</button>
-        <label class="icon" id="svcImportLabel" title="예배 순서 파일 가져오기 (지금 자료는 그대로 두고 순서를 더합니다)">📥<input type="file" id="svcImport" accept=".zip" hidden></label>
+      </div>
+      <div class="row svc-move" id="svcMove">
+        <button class="btn small" id="svcExport" title="이 예배 순서만 파일로 내보내기">📤 순서 내보내기</button>
+        <label class="btn small" id="svcImportLabel" title="예배 순서 파일 가져오기 (지금 자료는 그대로 두고 순서를 더합니다)">📥 순서 가져오기<input type="file" id="svcImport" accept=".zip" hidden></label>
       </div>
       <ol id="serviceList" class="list"></ol>
     </section>
