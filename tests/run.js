@@ -1337,6 +1337,33 @@ async function main() {
     } finally { await api('POST', '/api/live', { mediaBg: null }); await api('PUT', '/api/style', { main: { motion: st0.motion || 'none', motionOn: st0.motionOn !== false } }); }
     noErr();
   });
+  await check('🎤 프롬프터: 그림·PPT 장은 그림으로 보임 · [프롬프터도 예배당처럼] 켜면 예배당과 똑같이(고정도 함께, 무대 메시지 유지, 소리 없음), 끄면 원래대로 (사용자 의견)', async () => {
+    const png = '/media/stage_pic.png';
+    const it = await api('POST', '/api/items', { type: 'song', title: '프롬시험', slides: [{ text: '프롬 첫 장' }, { text: '', bg: png, fit: 'contain' }, { text: '프롬 셋째' }] });
+    const st = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-stage-')));
+    const has = x => `document.querySelector('#screen').innerHTML.includes(${JSON.stringify(x)})`;
+    try {
+      await openControl();
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      await st.go(BASE + '/stage?nohint', 1200);
+      ok(await seenOn(st, `!!document.querySelector('.wc-clock') && !!document.querySelector('.wc-st-next.has-pic .wc-st-pic') && ${has('stage_pic.png')}`), '다음 그림이 미리 안 보임');
+      await api('POST', '/api/live', { index: 1 });
+      ok(await seenOn(st, `!!document.querySelector('.wc-st-cur.has-pic .wc-st-pic') && document.querySelector('.wc-st-cur .wc-st-pic').clientHeight > 100 && ${has('stage_pic.png')}`), '지금 그림 장이 그림으로 안 보임');
+      await api('POST', '/api/live', { index: 0, msg: '2분 남았습니다' });
+      await c.eval(`(document.querySelector('#stageMain').click(), 1)`);
+      ok(await seenOn(st, `!document.querySelector('.wc-stage') && !document.querySelector('.wc-clock') && document.body.innerText.includes('프롬 첫 장') && !document.body.innerText.includes('프롬 셋째') && document.body.innerText.includes('2분 남았습니다')`), '예배당처럼 안 나감');
+      await sleep(1500);
+      ok(await st.eval(`!document.querySelector('.wc-stage') && [...document.querySelectorAll('video')].every(v => v.muted)`), '1초마다 다시 그릴 때 달라짐');
+      await api('POST', '/api/live', { hold: true });
+      await api('PUT', '/api/items/' + it.id, { slides: (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides.map((s, i) => (i ? s : { ...s, text: '고친 첫 장' })) });
+      await sleep(600);
+      ok(await st.eval(`document.body.innerText.includes('프롬 첫 장') && !document.body.innerText.includes('고친 첫 장')`), '고정 중에 프롬프터가 바뀜');
+      await c.eval(`(document.querySelector('#stageMain').click(), 1)`);
+      ok(await seenOn(st, `!!document.querySelector('.wc-clock') && !document.querySelector('.wc-mlayer') && !document.querySelector('#screen').dataset.ar && document.querySelectorAll('.wc-stage').length === 1 && document.body.innerText.includes('고친 첫 장')`), '끈 뒤 원래 프롬프터로 안 돌아옴');
+      ok((await api('GET', '/api/state')).live.stageMain === false && !st.errors.length, '설정·오류: ' + st.errors.join(' | '));
+    } finally { st.close(); await api('POST', '/api/live', { hold: false, msg: '' }); await api('PUT', '/api/settings', { stageMain: false }); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
   await check('📌 화면 고정: 눌러도·Esc·숫자 키·고쳐 저장·스타일 바꿈에도 예배당·방송 화면은 그대로 · 화면을 새로 열어도 유지 · 풀면 보던 슬라이드 (사용자 의견: 편집하는 장면이 나감)', async () => {
     const it = await api('POST', '/api/items', { type: 'song', title: '고정시험', slides: [{ text: '기도로 준비합시다' }, { text: '둘째장' }] });
     const size0 = (await api('GET', '/api/state')).style.main.size;

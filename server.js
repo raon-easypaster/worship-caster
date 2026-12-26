@@ -251,7 +251,7 @@ let held = null;
 const HOLD_ALLOW = ['hold', 'msg', 'bgm', 'yt'];   // 고정 중에도 되는 것: 프롬프터 메시지 · 반주 · 지금 영상의 재생/멈춤
 function heldView() {
   const h = held.live.yt, y = live.yt;
-  return { ...held, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm, yt: y ? (h && h.id === y.id ? { ...y } : h) : null } };
+  return { ...held, stageMain: !!db.settings.stageMain, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm, yt: y ? (h && h.id === y.id ? { ...y } : h) : null } };
 }
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
@@ -308,6 +308,7 @@ function snapshot() {
     camLast: db.settings.camLast ? { mode: db.settings.camLast.mode, label: db.settings.camLast.label, bar: !!db.settings.camLast.bar } : null,   // 📹 리모컨 단추: 마지막에 쓴 OBS 화면
     item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, scroll: item.scroll || '', theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
     slide, next,
+    stageMain: !!db.settings.stageMain,   // 🎤 프롬프터도 예배당처럼
     hold: held ? heldView() : null,
   };
 }
@@ -781,6 +782,7 @@ app.put('/api/settings', needLocal, (req, res) => {
   if (req.body.titleLogo != null) db.settings.titleLogo = TITLE_LOGO_RE.test(req.body.titleLogo) ? req.body.titleLogo : '';
   if (req.body.remote !== undefined) db.settings.remote = !!req.body.remote;   // 휴대폰 리모컨 허용
   if (req.body.continuous !== undefined) { db.settings.continuous = !!req.body.continuous; pushLive(); }   // 전체 이어 보기 (자료 끝에서 다음 자료로 이어 넘김)
+  if (req.body.stageMain !== undefined) { db.settings.stageMain = !!req.body.stageMain; pushLive(); }   // 🎤 프롬프터도 예배당 화면과 똑같이
   if (req.body.updateCheck !== undefined) db.settings.updateCheck = !!req.body.updateCheck;   // 새 버전 알림
   if (req.body.bibleNoVer !== undefined) db.settings.bibleNoVer = !!req.body.bibleNoVer;   // 성경 구절 아래에 번역본 이름(개역개정 등) 안 보이기
   if (req.body.lang !== undefined) {   // 메뉴 언어 — 바뀌면 열린 화면·리모컨도 새로고침

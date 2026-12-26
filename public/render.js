@@ -559,10 +559,13 @@
     const status = T(L.black ? '■ 검은 화면' : L.clear ? '◻ 글자 지움' : '● 송출 중') +
       (L.overlayOff || snap.item?.noBroadcast ? ' ' + T('· 방송 자막 꺼짐') : '');
     const txt = x => x?.htmlFile ? (x.text || T('[HTML 화면]')) : x?.html ? T('[HTML 화면]') : (x?.text || (x?.bg || x?.img || x?.elements?.length ? T('[그림]') : ''));
+    // 🖼 그림·악보·PPT 장은 [그림] 글자 대신 실제 모습을 보여 줌 (사용자 의견)
+    const hasPic = x => !!x && !x.html && !x.htmlFile && !!(x.img || (x.elements || []).some(e => e.type === 'image') || (x.bg && !x.bgOnly && !String(x.text || '').trim()));
+    const pic = x => `<div class="wc-st-pic">${mainHTML({ ...snap, slide: x, live: {} }, { still: true })}</div>`;
     return `<div class="wc-layer wc-stage">
       <div class="wc-st-top"><span>${esc(snap.item?.title || T('대기'))}</span><span>${snap.item ? `${L.index + 1} / ${snap.item.count}` : ''}</span><span class="wc-st-status">${status}</span><span class="wc-clock">${now}</span></div>
-      <div class="wc-st-cur" dir="auto" style="line-height:${lhFor(txt(s), 1.35)}">${(s && !s.html && !s.htmlFile && readingBody(snap, s)) || esc(txt(s)).replace(/\n/g, '<br>')}${s?.ref ? `<div class="wc-st-ref">${esc(s.ref)}</div>` : ''}</div>
-      <div class="wc-st-next"><b>${T('다음')}</b> ${esc(n ? txt(n) : T('— 끝 —')).replace(/\n/g, ' / ')}</div>
+      ${hasPic(s) ? `<div class="wc-st-cur has-pic">${pic(s)}</div>` : `<div class="wc-st-cur" dir="auto" style="line-height:${lhFor(txt(s), 1.35)}">${(s && !s.html && !s.htmlFile && readingBody(snap, s)) || esc(txt(s)).replace(/\n/g, '<br>')}${s?.ref ? `<div class="wc-st-ref">${esc(s.ref)}</div>` : ''}</div>`}
+      <div class="wc-st-next${hasPic(n) ? ' has-pic' : ''}"><b>${T('다음')}</b> ${hasPic(n) ? pic(n) : esc(n ? txt(n) : T('— 끝 —')).replace(/\n/g, ' / ')}</div>
     </div>`;
   }
 
@@ -655,6 +658,14 @@
   function render(container, snap, mode, opts = {}) {
     // 📺 방송도 예배당처럼: OBS(방송 자막) 화면도 예배당 화면과 똑같이 그림 (자막 바 대신 화면 가득)
     if (mode === 'overlay' && obsAsMain(snap)) { mode = 'main'; opts = { ...opts, obs: true, audio: false }; }
+    // 🎤 프롬프터도 예배당처럼: 예배당 화면과 똑같이 그림. 무대 메시지는 계속 보이고 영상 소리는 안 냄
+    let mirror = false;
+    if (mode === 'stage') {
+      mirror = !!snap.stageMain;
+      if (container._mirror !== undefined && container._mirror !== mirror) { container.replaceChildren(); container._wcHTML = null; delete container.dataset.ar; }   // 바꿀 때 앞 모습의 층을 모두 치움
+      container._mirror = mirror;
+      if (mirror) { mode = 'main'; snap = { ...snap, _mirror: true }; }
+    }
     const xm = opts.obs ? 'overlay' : mode;   // 이름 자막·타이머·유튜브 영상은 방송 설정 그대로
     snap = withThemeBg(snap);
     ensureMyFonts(snap);
@@ -696,7 +707,7 @@
           : `<div class="wc-yt-in${st}"><div class="wc-yt-p"></div></div>`)
         : y.file ? `<div class="wc-yt-in${st}"><video disablepictureinpicture class="wc-yt-p wc-yt-v" src="${esc(y.file)}#t=${Math.max(0.5, Math.floor(y.pos || 0))}" muted preload="metadata"></video><div class="wc-yt-thumb" style="background:none"><span class="mine">${esc(ytLabel(y, snap))}</span></div></div>`
         : `<div class="wc-yt-in${st}"><div class="wc-yt-thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(y.id)}/hqdefault.jpg')"><span>${esc(ytLabel(y, snap))}</span></div></div>`, true, fade);
-      if (on && real) ytSync(container, snap, xm);
+      if (on && real) ytSync(container, snap, mirror ? 'stage' : xm);   // 프롬프터에서는 소리 없이
       // 크기·자리: 예배당 화면만 구석에 작게 (방송·프롬프터는 화면 가득 그대로). 겉 크기만 바꿔서 영상은 처음부터 다시 시작하지 않음
       const yin = container.querySelector(':scope > .wc-yt .wc-yt-in');
       if (yin) yin.style.cssText = (on && mode === 'main' ? ytPlaceCss(y) : '') + (on && y.hide ? (real ? ';opacity:0' : ';opacity:.3') : '');   // 🔈 소리만: 예배당·방송에서는 안 보임 (운영 화면 미리보기는 흐리게)
@@ -847,7 +858,7 @@
       const pv = pb ? ` style="--bx:${hexA(/^#[0-9a-f]{6}$/i.test(po.box || '') ? po.box : '#0b1d3a', 0.92)};--bxs:${/^#[0-9a-f]{6}$/i.test(po.box || '') ? po.box : '#0b1d3a'};--ac:${/^#[0-9a-f]{6}$/i.test(po.accent || '') ? po.accent : '#ffd76a'}"` : '';
       parts.push(`<div class="wc-prop wc-prop-${p.pos === 'top' ? 'top' : 'bottom'}${pb ? ' wc-bar wc-bar-' + pb : ''}"${pv}><div class="wc-prop-t">${esc(p.text)}</div>${p.sub ? `<div class="wc-prop-s">${esc(p.sub)}</div>` : ''}</div>`);
     }
-    if (mode === 'stage' && L.msg) parts.push(`<div class="wc-msg">${esc(L.msg)}</div>`);
+    if ((mode === 'stage' || snap._mirror) && L.msg) parts.push(`<div class="wc-msg">${esc(L.msg)}</div>`);
     return parts.join('');
   }
   function extras(container, snap, mode) {
@@ -1004,6 +1015,7 @@
     const ytTag = !ytEl?._ready && snap.live?.yt && ytEl?.querySelector('.wc-yt-thumb > span');   // 미리보기 그림의 재생 시간
     if (ytTag) { const s = ytLabel(snap.live.yt, snap); if (ytTag.textContent !== s) ytTag.textContent = s; }
     if (snap.live?.timer?.tv === 'over' && mode !== 'stage') render(container, snap, mode, { fade: true });   // 0이 되는 순간 슬라이드로 돌아옴
+    if (mode === 'stage' && snap.stageMain) return extras(container, { ...snap, _mirror: true }, 'main');
     extras(container, snap, mode);
   }
 

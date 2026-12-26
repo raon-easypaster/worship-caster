@@ -1036,6 +1036,7 @@ function renderLive() {
   for (const k of ['black', 'clear', 'logo', 'overlayOff']) $('#' + k).classList.toggle('on', !!L[k]);
   $('#pip').classList.toggle('on', !!L.camOnly);
   $('#obsMain').classList.toggle('on', !!L.obsMain);
+  $('#stageMain').classList.toggle('on', !!snap.stageMain);
   $('#tvNoImg').classList.toggle('on', !!L.tvNoImg);
   $('#motionOn').classList.toggle('on', snap.style.main.motionOn !== false);
   $('#szMain').textContent = Math.round(+snap.style.main.size / 6.2 * 100) + '%';
@@ -3728,6 +3729,7 @@ function bind() {
   $('#holdBtn').onclick = () => goLive({ hold: !snap.hold });
   $('#holdOff').onclick = () => goLive({ hold: false });
   $('#overlayOff').onclick = () => goLive({ overlayOff: !snap.live.overlayOff });
+  $('#stageMain').onclick = () => { const on = !snap.stageMain; api('PUT', '/api/settings', { stageMain: on }).then(() => toast(on ? '프롬프터에도 예배당 화면과 똑같이 나갑니다' : '프롬프터는 글자·다음 가사·시계로 나옵니다')).catch(() => {}); };
   $('#obsMain').onclick = () => goLive({ obsMain: !snap.live.obsMain }).then(() => toast(snap.live.obsMain ? '유튜브(OBS)에도 예배당 화면과 똑같이 나갑니다' : '유튜브(OBS)는 다시 자막 바로 나갑니다')).catch(() => {});
   // 👤 사람 화면(P): 유튜브에는 그림 대신 사람(카메라) 화면만. 예배당 TV는 그대로
   $('#pip').onclick = () => { const on = !snap.live.camOnly; goLive({ camOnly: on }).catch(() => {}); toast(on ? '유튜브에는 사람(카메라) 화면만 나갑니다 — 그림은 예배당 TV에만' : '유튜브에 그림도 다시 나갑니다'); };
