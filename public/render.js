@@ -379,7 +379,7 @@
     return m;
   }
   // 방송에 '화면 그대로' 보낼 슬라이드: 그림·HTML·PPT (PPT는 글자로 가져온 것도 칸 배치가 있어 자막 바로 만들지 않음)
-  const isVisual = s => !!(s && (s.html || s.htmlFile || s.ppt || mediaUrl(s.img) || (s.elements || []).some(e => e.type === 'image') || (s.bg && !String(s.text || '').trim())));
+  const isVisual = s => !!(s && (s.html || s.htmlFile || s.ppt || mediaUrl(s.img) || (s.elements || []).some(e => e.type === 'image') || (s.bg && !s.bgOnly && !String(s.text || '').trim())));   // bgOnly: 빈 슬라이드가 이어받은 배경 (그림 슬라이드가 아님)
   const isHtmlFile = s => /^\/slides\/[a-f0-9]{12}\.html$/.test(String(s?.htmlFile || ''));
 
   // HTML 파일(여러 장짜리 발표 자료): 1920×1080 으로 그린 뒤 화면 크기에 맞춰 줄임. 몇 번째 장인지는 #wc=번호

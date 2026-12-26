@@ -22,6 +22,8 @@
   .big button { font-size: 22px; font-weight: 800; padding: 26px 8px; }
   .big .nx { background: var(--accent); border-color: var(--accent); }
   .tg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .holdmsg { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; padding: 8px 12px; border-radius: 10px; background: #f5a524; color: #1d1a12; font-weight: 700; }
+  .holdmsg button { white-space: nowrap; background: #1d1a12; color: #fff; border: 0; }
   .tg button.on { background: var(--live); border-color: var(--live); }
   .list button { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 10px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .list button.live { border-color: var(--live); box-shadow: inset 4px 0 0 var(--live); }
@@ -145,7 +147,7 @@ function draw() {
   const slides = it ? seq(it) : [];
   $('#app').className = 'split';   // 넓은 화면에서 왼쪽 조작(.ctl) · 오른쪽 목록(.pick)
   $('#app').innerHTML = `<div class="ctl">
-    <div class="dock"><div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
+    <div class="dock">${snap.hold ? '<div class="holdmsg"><span>📌 화면 고정 중 — 화면은 바뀌지 않습니다</span><button data-hold>고정 풀기</button></div>' : ''}<div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
       <div class="now">${esc(txt(snap.slide))}</div><div class="next">다음: ${esc(txt(snap.next) || '— 끝 —')}</div></div>
     <div class="big"><button data-a="prev">◀ 이전</button><button class="nx" data-a="next">다음 ▶</button></div></div>
     ${L.bgm ? `<div class="ytbar bgmbar"><span class="yt-t">🎵 ${esc(L.bgm.title || '반주')}${L.bgm.fade ? ' — 줄이는 중…' : ''}</span><button data-g="play" class="${L.bgm.playing && !L.bgm.fade ? 'on' : 'go'}">${L.bgm.playing && !L.bgm.fade ? '⏸ 잠깐 멈춤' : '▶ 계속'}</button><button data-g="fade">⏹ 천천히 멈추기</button></div>` : ''}
@@ -159,6 +161,7 @@ function draw() {
       <button data-t="logo" class="${L.logo ? 'on' : ''}">✝ 로고</button>
       <button data-t="overlayOff" class="${L.overlayOff ? 'on' : ''}">🎥 방송 끄기</button>
       ${L.cam || snap.camLast ? `<button data-cam class="${L.cam ? 'on' : ''}" title="운영 컴퓨터에서 마지막에 쓴 OBS 화면(${esc(snap.camLast?.label || '')})을 예배당 화면에">📹 OBS 화면</button>` : ''}
+      <button data-hold class="${snap.hold ? 'on' : ''}">📌 화면 고정</button>
       <button data-a="reset">모두 끄기</button>
       <button data-a="reload">↻</button>
     </div></div>
@@ -175,6 +178,7 @@ function draw() {
   // 휴대폰: 아래 고정 바에 가려지지 않게 그 높이만큼 아래를 비움
   { const d = $('#app .dock'), fixed = d && getComputedStyle(d).position === 'fixed';
     document.body.style.paddingBottom = fixed ? `${d.offsetHeight + 12}px` : ''; }
+  $('#app').querySelectorAll('[data-hold]').forEach(b => b.onclick = () => go({ hold: !snap.hold }));
   $('#app').querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
     const a = b.dataset.a;
     if (a === 'prev') go({ step: -1 }); if (a === 'next') go({ step: 1 });

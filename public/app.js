@@ -997,6 +997,13 @@ function quickEdit(it, s) {
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
   setTimeout(() => { ta.focus(); ta.select(); }, 50);
 }
+// 빈 슬라이드는 바로 앞 글자 슬라이드의 배경 그림·영상을 이어받음 (사용자 의견). 악보·PDF·PPT 그림은 그 장 자체라서 베끼지 않음
+function blankSlide(it, at) {
+  if (it.type === 'html') return { text: '', html: '' };
+  const s = it.type === 'score' ? null : it.slides.slice(0, at).reverse().find(x => !x.html && !x.htmlFile && !x.elements?.length && (String(x.text || '').trim() || x.bgOnly));
+  if (!s?.bg) return { text: '' };
+  return { text: '', bg: s.bg, bgOnly: true, ...(s.fit ? { fit: s.fit } : {}), ...(s.bgColor ? { bgColor: s.bgColor } : {}) };
+}
 // ＋ 빈 슬라이드 (운영 화면): 지금 나가는 슬라이드 바로 뒤에, 이 자료가 나가고 있지 않으면 맨 끝에 빈 화면을 넣고 저장
 async function addBlankSlide() {
   const it = item(selId); if (!it) return;
@@ -1009,7 +1016,7 @@ async function addBlankSlide() {
   }
   const L = snap?.live, cur = L && L.itemId === it.id && !L.clear && !L.black ? WC.seq(it)[L.index] : null;
   const at = cur ? it.slides.indexOf(cur) + 1 : it.slides.length;
-  const blank = it.type === 'html' ? { text: '', html: '' } : { text: '' };
+  const blank = blankSlide(it, at);
   const slides = [...it.slides.slice(0, at), blank, ...it.slides.slice(at)];
   await api('PUT', '/api/items/' + it.id, { slides });
   toast(cur ? `지금 슬라이드 뒤(${at + 1}번째)에 빈 슬라이드를 넣었습니다` : '맨 끝에 빈 슬라이드를 넣었습니다');
@@ -1019,8 +1026,12 @@ const afterId = () => (service()?.itemIds.includes(selId) ? selId : null);
 
 function renderLive() {
   if (IS_EDITOR || !snap) return;
-  WC.render($('#pvMain'), snap, 'main');
-  WC.render($('#pvOverlay'), snap, 'overlay', { preview: true });
+  const shown = snap.hold || snap;   // 📌 고정 중 미리보기는 실제로 나가는 모습
+  WC.render($('#pvMain'), shown, 'main');
+  WC.render($('#pvOverlay'), shown, 'overlay', { preview: true });
+  $('#holdBar').classList.toggle('hidden', !snap.hold);
+  $('#holdBtn').classList.toggle('on', !!snap.hold);
+  $('#holdBtn').textContent = snap.hold ? '📌 고정 풀기' : '📌 화면 고정';
   const L = snap.live;
   for (const k of ['black', 'clear', 'logo', 'overlayOff']) $('#' + k).classList.toggle('on', !!L[k]);
   $('#pip').classList.toggle('on', !!L.camOnly);
@@ -1053,7 +1064,9 @@ let wsNow = null;
 let PC = '랩탑';   // 운영 컴퓨터를 부르는 말 (맥 '랩탑', 윈도우 '노트북') — /api/me 의 pc
 let bootSeen = '', restarting = false;   // 업데이트 뒤 다시 켜짐 알아채기
 let stopped = false;   // 프로그램을 끈 뒤에는 다시 연결하지 않음 (빈 창이 '열린 운영 창'으로 잡히지 않게)
-async function goLive(b) { if (!IS_EDITOR && !inactive) snap = await api('POST', '/api/live', b); }
+async function goLive(b) { if (!IS_EDITOR && !inactive) { snap = await api('POST', '/api/live', b); if (b.hold !== undefined) renderLive(); } }
+// 고정 중에 막힌 송출은 api() 가 안내를 띄움 — 받는 곳이 없는 단추에서 오류로 남지 않게
+addEventListener('unhandledrejection', e => { if (String(e.reason?.message || '').startsWith('📌')) e.preventDefault(); });
 
 function showWindowNotice(kind) {
   inactive = true;
@@ -1631,9 +1644,9 @@ function openItemEditor(id, focusIndex, preset) {
       // 배경과 추가 그림은 따로: 추가 그림을 빼도 배경은 그대로
       row.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
         const m = b.dataset.m;
-        if (m === 'bg') return pickMedia(url => { s.bg = url; }, openItemEditorResume);
+        if (m === 'bg') return pickMedia(url => { s.bg = url; delete s.bgOnly; }, openItemEditorResume);
         if (m === 'img') return pickMedia(url => { s.img = url; }, openItemEditorResume);
-        if (m === 'bgdel') delete s.bg;
+        if (m === 'bgdel') { delete s.bg; delete s.bgOnly; }
         if (m === 'imgdel') delete s.img;
         draw();
       });
@@ -1643,7 +1656,7 @@ function openItemEditor(id, focusIndex, preset) {
         if (a === 'up' && i > 0) [sl[i - 1], sl[i]] = [sl[i], sl[i - 1]];
         if (a === 'down' && i < sl.length - 1) [sl[i + 1], sl[i]] = [sl[i], sl[i + 1]];
         if (a === 'rm') sl.splice(i, 1);
-        if (a === 'blank') sl.splice(i + 1, 0, it.type === 'html' ? { text: '', html: '' } : { text: '' });
+        if (a === 'blank') sl.splice(i + 1, 0, blankSlide({ type: it.type, slides: sl }, i + 1));
         if (a === 'split') {
           const ta = row.querySelector('[data-text]'); const p = ta.selectionStart;
           const before = s.text.slice(0, p).replace(/\n+$/, ''), after = s.text.slice(p).replace(/^\n+/, '');
@@ -1655,7 +1668,7 @@ function openItemEditor(id, focusIndex, preset) {
           if (s.elements?.length || n.elements?.length) s.elements = [...(s.elements || []), ...(n.elements || [])];
           s.text = [s.text, n.text].filter(Boolean).join('\n'); sl.splice(i + 1, 1);
         }
-        if (a === 'bg') return pickMedia(url => { s.bg = url; }, openItemEditorResume);
+        if (a === 'bg') return pickMedia(url => { s.bg = url; delete s.bgOnly; }, openItemEditorResume);
         draw();
       };
       list.appendChild(row);
@@ -1807,9 +1820,9 @@ function openItemEditor(id, focusIndex, preset) {
   };
   body.querySelector('#eSplit').onclick = () => doSplit(false);
   body.querySelector('#eAppend').onclick = () => doSplit(true);
-  body.querySelector('#eAdd').onclick = () => { it.slides.push(it.type === 'html' ? { text: '', html: '' } : { text: '' }); draw(); };
+  body.querySelector('#eAdd').onclick = () => { it.slides.push(blankSlide(it, it.slides.length)); draw(); };
   body.querySelector('#eBgAll').onclick = () => pickMedia(url => it.slides.forEach(s => (s.bg = url)), openItemEditorResume);
-  body.querySelector('#eBgNone').onclick = () => { it.slides.forEach(s => delete s.bg); draw(); };
+  body.querySelector('#eBgNone').onclick = () => { it.slides.forEach(s => { delete s.bg; delete s.bgOnly; }); draw(); };
   body.querySelector('#eDel')?.addEventListener('click', async () => {
     if (!confirm('이 자료를 삭제할까요?')) return;
     await api('DELETE', '/api/items/' + id); selId = null; closeDlg();
@@ -3494,7 +3507,7 @@ function initTools() {
   };
   setInterval(() => {
     tickTools();
-    if (snap) { WC.tick($('#pvMain'), snap, 'main'); WC.tick($('#pvOverlay'), snap, 'overlay'); }
+    if (snap) { const v = snap.hold || snap; WC.tick($('#pvMain'), v, 'main'); WC.tick($('#pvOverlay'), v, 'overlay'); }
   }, 1000);
 }
 // 이름 자막 목록 편집
@@ -3712,6 +3725,8 @@ function bind() {
   $('#clear').onclick = () => goLive({ clear: !snap.live.clear });
   $('#logo').onclick = () => goLive({ logo: !snap.live.logo });
   $('#reset').onclick = () => goLive({ reset: true });
+  $('#holdBtn').onclick = () => goLive({ hold: !snap.hold });
+  $('#holdOff').onclick = () => goLive({ hold: false });
   $('#overlayOff').onclick = () => goLive({ overlayOff: !snap.live.overlayOff });
   $('#obsMain').onclick = () => goLive({ obsMain: !snap.live.obsMain }).then(() => toast(snap.live.obsMain ? '유튜브(OBS)에도 예배당 화면과 똑같이 나갑니다' : '유튜브(OBS)는 다시 자막 바로 나갑니다')).catch(() => {});
   // 👤 사람 화면(P): 유튜브에는 그림 대신 사람(카메라) 화면만. 예배당 TV는 그대로

@@ -1337,6 +1337,57 @@ async function main() {
     } finally { await api('POST', '/api/live', { mediaBg: null }); await api('PUT', '/api/style', { main: { motion: st0.motion || 'none', motionOn: st0.motionOn !== false } }); }
     noErr();
   });
+  await check('📌 화면 고정: 눌러도·Esc·숫자 키·고쳐 저장·스타일 바꿈에도 예배당·방송 화면은 그대로 · 화면을 새로 열어도 유지 · 풀면 보던 슬라이드 (사용자 의견: 편집하는 장면이 나감)', async () => {
+    const it = await api('POST', '/api/items', { type: 'song', title: '고정시험', slides: [{ text: '기도로 준비합시다' }, { text: '둘째장' }] });
+    const size0 = (await api('GET', '/api/state')).style.main.size;
+    const pages = [];
+    const openPage = async u => { const p = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-hold-'))); pages.push(p); await p.go(BASE + u, 1200); return p; };
+    const out = await openPage('/output?nohint'), ov = await openPage('/overlay');
+    const shows = (p, t) => seenOn(p, `document.body.innerText.includes(${JSON.stringify(t)})`);
+    try {
+      await openControl();
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      ok(await shows(out, '기도로 준비합시다') && await shows(ov, '기도로 준비합시다'), '처음 화면이 안 나감');
+      await c.eval(`(document.querySelector('#holdBtn').click(), 1)`);
+      ok(await seen(`!!snap.hold && !document.querySelector('#holdBar').classList.contains('hidden')`), '고정 표시가 안 뜸');
+      for (const b of [{ index: 1 }, { step: 1 }, { reset: true }, { black: true }, { mediaBg: null }, { yt: { open: 'https://youtu.be/aaaaaaaaaaa' } }]) {
+        const r = await api('POST', '/api/live', b).catch(e => e);
+        ok(r instanceof Error || r.error, '고정 중에 통과함: ' + JSON.stringify(b));
+      }
+      await c.eval(`(document.querySelector('#reset').click(), goLive({ itemId: ${JSON.stringify(it.id)}, index: 1 }).catch(() => {}), 1)`);
+      await api('PUT', '/api/items/' + it.id, { slides: (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides.map((s, i) => (i ? s : { ...s, text: '고치는 중인 글' })) });
+      await api('PUT', '/api/style', { main: { size: 9 } });
+      await sleep(700);
+      for (const [n, p] of [['예배당', out], ['방송', ov]]) {
+        ok(await p.eval(`document.body.innerText.includes('기도로 준비합시다') && !document.body.innerText.includes('고치는 중인 글') && !document.body.innerText.includes('둘째장')`), n + ' 화면이 바뀜');
+      }
+      const again = await openPage('/output?nohint');
+      ok(await shows(again, '기도로 준비합시다') && !(await again.eval(`document.body.innerText.includes('고치는 중인 글')`)), '새로 연 화면이 고정이 아님');
+      ok(await seen(`document.querySelector('#pvMain').innerText.includes('기도로 준비합시다')`), '미리보기가 실제 화면과 다름');
+      await c.eval(`(document.querySelector('#holdOff').click(), 1)`);
+      ok(await seen(`!snap.hold && document.querySelector('#holdBar').classList.contains('hidden') && snap.live.index === 0`), '풀리지 않음');
+      ok(await shows(out, '고치는 중인 글'), '푼 뒤에 고친 글이 안 나옴');
+      await api('POST', '/api/live', { step: 1 });
+      ok(await shows(out, '둘째장'), '푼 뒤에 안 넘어감');
+      ok(!pages.some(p => p.errors.length), '송출 화면 오류: ' + pages.flatMap(p => p.errors).join(' | '));
+    } finally { pages.forEach(p => p.close()); await api('POST', '/api/live', { hold: false }); await api('PUT', '/api/style', { main: { size: size0 } }); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
+  await check('＋ 빈 슬라이드: 앞 글자 슬라이드의 배경을 이어받음(편집 창·운영 화면, 두 번 이어도) · 악보 장은 안 베낌 · 방송에 그림으로 나가지 않음 (사용자 의견)', async () => {
+    const bg = '/media/blank_bg.png';
+    const it = await api('POST', '/api/items', { type: 'text', title: '빈배경', slides: [{ text: '식사 섬김', bg }] });
+    try {
+      await openControl();
+      await c.eval(`(async () => { await reload(); openItemEditor(${JSON.stringify(it.id)}); document.querySelector('#eAdd').click(); document.querySelector('#eAdd').click(); document.querySelector('[data-a=blank]').click(); return 1; })()`);
+      const n = await c.eval(`document.querySelectorAll('.wc-screen').length`);
+      const made = await c.eval(`[blankSlide({ type: 'text', slides: [{ text: '가', bg: ${JSON.stringify(bg)} }] }, 1), blankSlide({ type: 'score', slides: [{ text: '', bg: ${JSON.stringify(bg)}, fit: 'contain' }] }, 1), blankSlide({ type: 'text', slides: [{ text: '', bg: ${JSON.stringify(bg)}, fit: 'contain' }] }, 1)]`);
+      ok(made[0].bg === bg && made[0].bgOnly && !made[1].bg && !made[2].bg, '이어받기 규칙이 다름: ' + JSON.stringify(made));
+      ok(await c.eval(`WC.bcMode({ live: {}, style: S.style, item: { type: 'text' }, slide: ${JSON.stringify(made[0])} }) === WC.bcMode({ live: {}, style: S.style, item: { type: 'text' }, slide: { text: '' } })`), '방송 모양이 보통 빈 슬라이드와 다름');
+      await c.eval(`([...document.querySelectorAll('#dlgBody button')].find(b => b.textContent.trim() === '저장').click(), 1)`);
+      ok(await until(async () => { const s = (await api('GET', '/api/state')).items.find(i => i.id === it.id).slides; return s.length === 4 && s.every(x => x.bg === bg); }, 4000), '편집 창 빈 슬라이드에 배경이 없음 (' + n + ')');
+    } finally { await c.eval(`(closeDlg(), 1)`); await api('DELETE', '/api/items/' + it.id); }
+    noErr();
+  });
   await check('☑ 찬양 자료실 여러 곡 골라 한 번에 지우기: 검색 → 모두 → 지우기 (검색 안 된 곡과 예배 순서의 다른 자료는 그대로)', async () => {
     const mk = t => api('POST', '/api/items', { type: 'song', title: t, slides: [{ text: t }] });
     const a = await mk('지움점검 하나'), b = await mk('지움점검 둘'), keep = await mk('남김점검 셋');

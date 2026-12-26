@@ -246,6 +246,13 @@ function addItem(b) {
 // mediaObs: 미디어 배경을 방송(OBS)에도 / mediaFit: auto · cover · contain · small
 const live = { itemId: null, index: 0, black: false, clear: false, logo: false, overlayOff: false, pip: true, camOnly: false, tvNoImg: false, mediaBg: null, mediaObs: false, mediaFit: 'auto', obsMain: false, cam: null,
   msg: '', timer: null, prop: null, auto: null, yt: null, bgm: null, rev: 0 };
+// 📌 화면 고정: 켜는 순간의 송출 모습을 통째로 붙잡아, 예배당 화면·방송 자막은 그것만 보여 줌 (사용자 의견: 콘티를 고치다 편집하는 장면이 나감)
+let held = null;
+const HOLD_ALLOW = ['hold', 'msg', 'bgm', 'yt'];   // 고정 중에도 되는 것: 프롬프터 메시지 · 반주 · 지금 영상의 재생/멈춤
+function heldView() {
+  const h = held.live.yt, y = live.yt;
+  return { ...held, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm, yt: y ? (h && h.id === y.id ? { ...y } : h) : null } };
+}
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
 
@@ -301,6 +308,7 @@ function snapshot() {
     camLast: db.settings.camLast ? { mode: db.settings.camLast.mode, label: db.settings.camLast.label, bar: !!db.settings.camLast.bar } : null,   // 📹 리모컨 단추: 마지막에 쓴 OBS 화면
     item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, scroll: item.scroll || '', theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
     slide, next,
+    hold: held ? heldView() : null,
   };
 }
 
@@ -311,6 +319,7 @@ function setAuto(a) {
   live.auto = a && a.sec ? { sec: Math.min(600, Math.max(2, Math.round(+a.sec) || 8)), loop: a.loop !== false } : null;
   if (!live.auto) return;
   autoTimer = setInterval(() => {
+    if (held) return;   // 📌 고정 중에는 자동 넘김도 쉼 (풀었을 때 화면이 건너뛰지 않게)
     const it = db.items.find(i => i.id === live.itemId), n = it ? store.seq(it).length : 0;
     if (!n) { setAuto(null); pushLive(); return; }
     if (live.index + 1 < n) live.index++;
@@ -1185,7 +1194,7 @@ app.post('/api/restore', needLocal, upload.single('file'), async (req, res) => {
       mod.load(); files++;
     }
     store.replace(cleanRestore(next));
-    Object.assign(live, { itemId: null, index: 0, mediaBg: null });
+    held = null; Object.assign(live, { itemId: null, index: 0, mediaBg: null });
     bible.loadAll(db.settings.bibleFolders);
     changed(); pushLive();
     res.json({ ok: true, items: db.items.length, services: db.services.length, files });
@@ -1610,6 +1619,13 @@ function videoItemSync() {
   } else if (live.yt?.item) live.yt = null;
 }
 app.post('/api/live', needControl, (req, res) => {
+  const want = req.body || {};
+  if (want.hold !== undefined) {
+    if (!want.hold) held = null;
+    else if (!held) { const { hold, ...now } = snapshot(); held = JSON.parse(JSON.stringify(now)); }
+  }
+  if (held && (Object.keys(want).some(k => !HOLD_ALLOW.includes(k)) || want.yt?.open !== undefined || want.yt?.file !== undefined))
+    return res.status(409).json({ error: '📌 화면 고정 중입니다 — 고정을 풀고 누르세요' });
   const b = req.body || {};
   // 🎵 반주 자료를 누르면: 화면(지금 자료·슬라이드)은 그대로 두고 반주만 틂
   if (b.itemId !== undefined && db.items.some(i => i.id === b.itemId && i.type === 'audio')) { bgmCommand({ item: b.itemId }); delete b.itemId; delete b.index; }

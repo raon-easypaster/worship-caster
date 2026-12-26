@@ -70,6 +70,8 @@
     '접기·펴기': 'Fold · unfold', '예배 순서가 비어 있습니다.': 'The service is empty.', '슬라이드가 없습니다': 'No slides',
     '프로그램이 직접 그리는 배경 — 절기·차분한 배경 등 (파일 없음)': 'Backgrounds drawn by the program — church seasons, calm ones (no files)',
     '움직이는 배경을 켰습니다': 'Animated background is on', '움직이는 배경을 켰습니다 — 지금 자료는 따로 정한 배경(모양·종류별 스타일)이 먼저 나옵니다': 'Animated background is on — but the current item uses its own background (look or per-type style)',
+    '📌 화면 고정': '📌 Freeze screen', '📌 고정 풀기': '📌 Unfreeze', '고정 풀기': 'Unfreeze', '화면 고정 중': 'Screen frozen', '— 예배당·방송 화면은 그대로': '— main screen and stream stay as they are', '📌 화면 고정 중 — 화면은 바뀌지 않습니다': '📌 Screen frozen — it will not change',
+    '📌 화면 고정 중입니다 — 고정을 풀고 누르세요': '📌 Screen is frozen — unfreeze first', '예배당 화면과 방송 자막을 지금 모습 그대로 붙잡아 둡니다. 그동안 안심하고 고치세요': 'Keeps the main screen and stream captions exactly as they are while you edit',
     '🎞 미디어 배경': '🎞 Media Background', '미디어 배경': 'Media background', '방송에도 내보내기': 'Also send to stream', '· 대기': '· Standby', '전체': 'All', '영상': 'Video', '사진': 'Photo', '배경 없음': 'No background', '미리보기 크기': 'Thumbnail size',
     '＋ 올리기': '＋ Upload', '배경 크기 맞춤 (파일마다 기억)': 'Background fit (remembered per file)', '맞춤: 자동': 'Fit: Auto', '꽉 채우기': 'Fill',
     '전체 보이기': 'Fit whole', '작게 (로고)': 'Small (logo)', '🎥 방송에도': '🎥 Also on stream', '미디어 배경을 방송(OBS)에도 똑같이 내보내기': 'Send the media background to the stream (OBS) too',
