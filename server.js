@@ -662,7 +662,7 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const noticeTheme = () => { const d = db.settings.themeDefaults || {}; return d.notice ?? d.song ?? ''; };
 app.post('/api/services', needAuth, (req, res) => {
   const tpl = templates.SERVICES[req.body.template];
-  const s = { id: store.uid(), name: String(req.body.name || tpl?.name || '새 예배').slice(0, 100), date: String(req.body.date || new Date().toISOString().slice(0, 10)).slice(0, 20), itemIds: [] };
+  const s = { id: store.uid(), name: String(req.body.name || tpl?.name || '새 예배').slice(0, 100), date: String(req.body.date ?? new Date().toISOString().slice(0, 10)).slice(0, 20), itemIds: [] };   // 날짜를 지우고 만들면 빈칸 그대로 (안 보낸 때만 오늘)
   const tm = TIME_RE.test(req.body.time || '') ? req.body.time : tpl?.time;   // 예배 시작 시각 (타이머 '예배 시작까지'), 없으면 템플릿 기본
   if (tm) s.time = tm;
   db.services.push(s); db.currentServiceId = s.id;

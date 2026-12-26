@@ -1364,6 +1364,22 @@ async function main() {
     } finally { st.close(); await api('POST', '/api/live', { hold: false, msg: '' }); await api('PUT', '/api/settings', { stageMain: false }); await api('DELETE', '/api/items/' + it.id); }
     noErr();
   });
+  await check('새 예배 순서: 날짜를 지우고 만들면 날짜 없이, 그대로 두면 고른 날짜 (사용자 의견: 지워도 보임)', async () => {
+    const before = (await api('GET', '/api/state')).currentServiceId;
+    await openControl();
+    await c.eval(`(document.querySelector('#svcNew').click(), 1)`);
+    ok(await seen(`!!document.querySelector('#nsDate')?.value`), '새 순서 창이 안 열림');
+    await c.eval(`(() => { document.querySelector('#nsDate').value = ''; document.querySelector('#nsName').value = '날짜없는 예배'; document.querySelector('#nsGo').click(); return 1; })()`);
+    ok(await seen(`[...document.querySelectorAll('option')].some(o => o.textContent.includes('날짜없는 예배'))`), '순서가 안 만들어짐');
+    const made = (await api('GET', '/api/state')).services.find(s => s.name === '날짜없는 예배');
+    ok(made.date === '', '지운 날짜가 다시 채워짐: ' + made.date);
+    ok(await c.eval(`![...document.querySelectorAll('option')].find(o => o.textContent.includes('날짜없는 예배')).textContent.match(/\d{4}-\d\d-\d\d/)`), '목록에 날짜가 보임');
+    const dated = await api('POST', '/api/services', { name: '날짜있는 예배', date: '2027-01-03' });
+    ok(dated.date === '2027-01-03', '고른 날짜: ' + dated.date);
+    for (const id of [made.id, dated.id]) await api('DELETE', '/api/services/' + id);
+    await api('PUT', '/api/current-service', { id: before });
+    noErr();
+  });
   await check('📌 화면 고정: 눌러도·Esc·숫자 키·고쳐 저장·스타일 바꿈에도 예배당·방송 화면은 그대로 · 화면을 새로 열어도 유지 · 풀면 보던 슬라이드 (사용자 의견: 편집하는 장면이 나감)', async () => {
     const it = await api('POST', '/api/items', { type: 'song', title: '고정시험', slides: [{ text: '기도로 준비합시다' }, { text: '둘째장' }] });
     const size0 = (await api('GET', '/api/state')).style.main.size;
