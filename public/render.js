@@ -661,6 +661,7 @@
     // 🎤 프롬프터도 예배당처럼: 예배당 화면과 똑같이 그림. 무대 메시지는 계속 보이고 영상 소리는 안 냄
     let mirror = false;
     if (mode === 'stage') {
+      snap = stageView(snap);
       mirror = !!snap.stageMain;
       if (container._mirror !== undefined && container._mirror !== mirror) { container.replaceChildren(); container._wcHTML = null; delete container.dataset.ar; }   // 바꿀 때 앞 모습의 층을 모두 치움
       container._mirror = mirror;
@@ -733,6 +734,7 @@
       persist(container, 'wc-mark', html, () => html, true, false);
     }
     if (!opts.still) extras(container, snap, xm);
+    if (mode === 'stage' && !opts.still) soLayer(container, snap);
     fillStills(container);
     const html = toVp(RENDER[mode](snap, opts));
     if (container._wcHTML === html) return;
@@ -1008,8 +1010,44 @@
     }
   }
 
+  // ── 🎤 프롬프터에만 보낸 영상·그림: 위 줄(곡명·시계) 아래를 덮음. 예배당 영상 재생기와 따로 ──
+  // 프롬프터에만 띄울 것이 있으면: 예배당 따라 하기와 예배당 영상은 잠시 내려놓음
+  const stageView = snap => snap?.stageOnly ? { ...snap, stageMain: false, live: { ...snap.live, yt: null } } : snap;
+  function soLayer(container, snap) {
+    const o = snap.stageOnly, src = o && mediaUrl(o.src);
+    persist(container, 'wc-so', src ? src : '', () => o.kind === 'video'
+      ? `<div class="wc-so-in"><video disablepictureinpicture src="${esc(src)}" muted playsinline preload="auto"></video></div>`
+      : `<div class="wc-so-in"><div style="background-image:url('${esc(src)}')"></div></div>`, true, false);
+    const v = src && o.kind === 'video' && container.querySelector(':scope > .wc-so video');
+    if (!v) return;
+    v._so = o; v._off = snap._off || 0;
+    if (!v._wired) {
+      v._wired = true;
+      const say = m => window.WC_report?.({ ...m, src: v._so.src });
+      v.addEventListener('loadedmetadata', () => { if (Number.isFinite(v.duration) && v.duration > 0) say({ type: 'soInfo', dur: v.duration }); soApply(v); });
+      v.addEventListener('ended', () => say({ type: 'soEnded' }));
+      v.addEventListener('error', () => say({ type: 'soError' }));
+    }
+    if (v.readyState >= 1) soApply(v);
+  }
+  function soApply(v) {
+    const o = v._so, D = v.duration || o.dur || 0;
+    let want = o.pos + (o.playing ? (Date.now() + v._off - o.at) / 1000 : 0);
+    want = Math.max(0, D ? Math.min(want, D) : want);
+    if (!v._blocked) v.muted = !o.sound;   // 소리는 기본으로 끔
+    if (!o.sound) { v._blocked = false; v.muted = true; }
+    if (o.playing) {
+      if (Math.abs(v.currentTime - want) > 2) v.currentTime = want;
+      if (v.paused && !v.ended) v.play().catch(e => { if (e.name === 'NotAllowedError' && !v.muted) { v._blocked = true; v.muted = true; v.play().catch(() => {}); window.WC_report?.({ type: 'soBlocked' }); } });
+    } else {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - want) > 0.3) v.currentTime = want;
+    }
+  }
+
   function tick(container, snap, mode) {
     if (!snap || !container) return;   // 화면 칸이 아직(또는 더 이상) 없으면 건너뜀 (운영 화면이 열리거나 닫히는 순간)
+    if (mode === 'stage') { snap = stageView(snap); soLayer(container, snap); }
     const ytEl = container.querySelector(':scope > .wc-yt');
     if (ytEl?._ready && snap.live?.yt) { ytEl._snap = snap; ytApply(ytEl); }
     const ytTag = !ytEl?._ready && snap.live?.yt && ytEl?.querySelector('.wc-yt-thumb > span');   // 미리보기 그림의 재생 시간

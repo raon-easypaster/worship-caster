@@ -38,6 +38,7 @@ const readings = require('./lib/readings');
 const { importPptx } = require('./lib/pptx');
 const { pptToPdf } = require('./lib/ppt-convert');
 const templates = require('./lib/templates');
+const bundle = require('./lib/bundle');   // 📦 예배 순서 하나만 내보내기·가져오기
 const winStart = require('./lib/win-start');   // 다시 켤 때 씀 — 그때 가서 읽지 않고 미리 읽어 둠 (그 사이 폴더가 없어져도 다시 켜지게)
 
 const PORT = +process.env.PORT || 5300;
@@ -251,7 +252,7 @@ let held = null;
 const HOLD_ALLOW = ['hold', 'msg', 'bgm', 'yt'];   // 고정 중에도 되는 것: 프롬프터 메시지 · 반주 · 지금 영상의 재생/멈춤
 function heldView() {
   const h = held.live.yt, y = live.yt;
-  return { ...held, stageMain: !!db.settings.stageMain, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm, yt: y ? (h && h.id === y.id ? { ...y } : h) : null } };
+  return { ...held, stageMain: !!db.settings.stageMain, stageOnly: stageOnly ? { ...stageOnly } : null, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm, yt: y ? (h && h.id === y.id ? { ...y } : h) : null } };
 }
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
@@ -295,6 +296,32 @@ function neighborItem(id, dir) {
   }
   return null;
 }
+// 🎤 프롬프터에만 보내기: 송출 중인 화면(live)과 따로 움직임 → 예배당 화면·방송은 그대로 (화면 고정 중에도 됨)
+let stageOnly = null;   // { src, kind: video|image, title, playing, pos(초), at, dur, sound, ended, error }
+const SO_RE = /^\/media\/[^/\\"'<>()\s]+\.(png|jpe?g|gif|webp|bmp|mp4|mov|m4v|webm)$/i;
+const soPos = v => Math.max(0, v.pos + (v.playing ? (Date.now() - v.at) / 1000 : 0));
+const soName = src => { let n = path.basename(src); try { n = decodeURIComponent(n); } catch {} return n; };
+function stageCommand(c) {
+  if (c.off) { stageOnly = null; return true; }
+  if (c.src !== undefined) {
+    const src = String(c.src);
+    if (!SO_RE.test(src) || !fs.existsSync(path.join(MEDIA_DIR, path.basename(soName(src))))) return false;
+    stageOnly = { src, kind: VIDEO_FILE_RE.test(src) ? 'video' : 'image', title: soName(src).replace(/_[0-9a-f]{4}(\.\w+)$/i, '$1'),
+      playing: VIDEO_FILE_RE.test(src), pos: 0, at: Date.now(), dur: 0, sound: false, ended: false };
+  }
+  const v = stageOnly;
+  if (!v) return false;
+  if (c.sound !== undefined) v.sound = !!c.sound;
+  const seek = x => { v.pos = Math.max(0, v.dur ? Math.min(x, v.dur - 0.5) : x); v.at = Date.now(); v.ended = false; };
+  if (c.seek !== undefined && Number.isFinite(+c.seek)) seek(+c.seek);
+  if (c.stop) Object.assign(v, { playing: false, pos: 0, at: Date.now(), ended: false });   // ⏹ 처음으로 되감고 멈춤
+  if (c.playing !== undefined && v.kind === 'video') {
+    if (!c.playing && v.playing) { v.pos = soPos(v); v.at = Date.now(); }
+    if (c.playing && !v.playing) { if (v.ended) v.pos = 0; v.at = Date.now(); v.ended = false; delete v.error; }
+    v.playing = !!c.playing;
+  }
+  return true;
+}
 function snapshot() {
   const item = db.items.find(i => i.id === live.itemId);
   const sl = item ? store.seq(item) : [];
@@ -310,6 +337,7 @@ function snapshot() {
     slide, next,
     stageMain: !!db.settings.stageMain,   // 🎤 프롬프터도 예배당처럼
     hold: held ? heldView() : null,
+    stageOnly: stageOnly ? { ...stageOnly } : null,
   };
 }
 
@@ -1074,6 +1102,7 @@ function removeMedia(name) {
   if (live.mediaTop === '/media/' + base) { live.mediaTop = null; pushLive(); }
   if (live.yt?.file && path.basename(decodeURIComponent(live.yt.file)) === base) { live.yt = null; pushLive(); }   // 틀던 내 영상을 지움
   if (live.bgm?.file && path.basename(decodeURIComponent(live.bgm.file)) === base) { bgmCommand(null); pushLive(); }   // 틀던 반주를 지움
+  if (stageOnly && path.basename(soName(stageOnly.src)) === base) { stageOnly = null; pushLive(); }   // 프롬프터에 띄운 파일을 지움
   fs.rmSync(path.join(MEDIA_DIR, base), { force: true });
   return true;
 }
@@ -1196,12 +1225,41 @@ app.post('/api/restore', needLocal, upload.single('file'), async (req, res) => {
       mod.load(); files++;
     }
     store.replace(cleanRestore(next));
-    held = null; Object.assign(live, { itemId: null, index: 0, mediaBg: null });
+    held = null; stageOnly = null; Object.assign(live, { itemId: null, index: 0, mediaBg: null });
     bible.loadAll(db.settings.bibleFolders);
     changed(); pushLive();
     res.json({ ok: true, items: db.items.length, services: db.services.length, files });
   } catch (e) {
     res.status(400).json({ error: e.message || '되살리지 못했습니다' });
+  } finally { if (tmp) fs.rm(tmp, { force: true }, () => {}); }
+});
+
+// 📦 예배 순서 하나만 내보내기·가져오기 — 운영 컴퓨터에서만 (가사·말씀이 들어 있음)
+const bundleDeps = () => ({ db, dirs: { media: MEDIA_DIR, slides: SLIDES_DIR, fonts: FONTS_DIR }, uid: store.uid, cleanTheme, clean: x => ({ ...itemFields(x), updatedAt: undefined }) });
+app.get('/api/services/:id/export', needLocal, (req, res) => {
+  const out = bundle.pack({ ...bundleDeps(), serviceId: req.params.id, version: require('./package.json').version });
+  if (!out) return res.status(404).json({ error: '예배 순서가 없습니다' });
+  const label = `${out.service.date || ''} ${out.service.name || '예배'}`.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().slice(0, 60);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="worship-order.zip"; filename*=UTF-8''${encodeURIComponent(`예배순서-${label}.zip`)}`);
+  out.zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'DEFLATE' })
+    .on('error', e => { console.log('  순서 내보내기 실패:', e.message); res.destroy(e); })
+    .pipe(res);
+});
+// mode: check 살펴보기만 · add 겹치면 따로 추가 · overwrite 겹치면 덮어쓰기
+app.post('/api/services/import', needLocal, upload.single('file'), async (req, res) => {
+  const tmp = req.file?.path;
+  try {
+    if (!tmp) throw new Error('예배 순서 파일(zip)을 고르세요');
+    const p = await bundle.plan(fs.readFileSync(tmp), bundleDeps());
+    const mode = req.body?.mode;
+    if (mode !== 'add' && mode !== 'overwrite') return res.json(p.info);
+    if (fs.existsSync(store.DB_FILE)) fs.copyFileSync(store.DB_FILE, store.DB_FILE.replace(/\.json$/, `.before-import-${Date.now()}.json`));   // 가져오기 전 자료 한 벌 (막 켠 새 컴퓨터는 아직 파일이 없음)
+    const out = await bundle.apply(p, mode, bundleDeps());
+    changed(); pushLive();
+    res.json({ ...p.info, id: out.service.id, added: out.added, replaced: out.replaced });
+  } catch (e) {
+    res.status(400).json({ error: e.message || '가져오지 못했습니다' });
   } finally { if (tmp) fs.rm(tmp, { force: true }, () => {}); }
 });
 
@@ -1620,6 +1678,10 @@ function videoItemSync() {
     if (live.yt && v.start > 0) Object.assign(live.yt, { pos: v.start, at: Date.now() });   // ⏱ 정해 둔 시작 위치에서 멈춘 채로
   } else if (live.yt?.item) live.yt = null;
 }
+app.post('/api/stage', needControl, (req, res) => {
+  if (!stageCommand(req.body || {})) return res.status(400).json({ error: '프롬프터에 보낼 파일을 찾지 못했습니다' });
+  pushLive(); res.json(snapshot());
+});
 app.post('/api/live', needControl, (req, res) => {
   const want = req.body || {};
   if (want.hold !== undefined) {
@@ -1695,7 +1757,7 @@ app.post('/api/live', needControl, (req, res) => {
   if (b.yt !== undefined) ytCommand(b.yt);
   if (b.bgm !== undefined) bgmCommand(b.bgm);
   if (b.reset && live.bgm) bgmCommand({ fade: true });   // 모두 끄기: 반주도 천천히 줄여 끔
-  if (b.reset) { Object.assign(live, { black: false, clear: true, logo: false, mediaBg: null, mediaTop: null, prop: null, yt: null, cam: null }); setAuto(null); }
+  if (b.reset) { Object.assign(live, { black: false, clear: true, logo: false, mediaBg: null, mediaTop: null, prop: null, yt: null, cam: null }); stageOnly = null; setAuto(null); }
   pushLive(); res.json(snapshot());
 });
 
@@ -1733,6 +1795,11 @@ wss.on('connection', (ws, req) => {
     if (!ws.isLocal) return;
     if (m.type === 'audioBlocked') { for (const c of controls) sendTo(c, { type: 'audioBlocked' }); return; }
     if (m.type === 'camErr') { const msg = String(m.msg || '').slice(0, 300); for (const c of controls) sendTo(c, { type: 'camErr', msg }); return; }   // 예배당 화면이 OBS 화면(카메라)을 못 엶   // 예배당 화면이 소리 재생을 막힘
+    // 🎤 프롬프터 전용 영상: 예배당 영상 보고(yt…)와 섞이지 않게 따로
+    if (m.type === 'soInfo' && stageOnly && m.src === stageOnly.src && +m.dur > 0 && !stageOnly.dur) { stageOnly.dur = Math.round(+m.dur); pushLive(); return; }
+    if (m.type === 'soEnded' && stageOnly && m.src === stageOnly.src && stageOnly.playing) { Object.assign(stageOnly, { playing: false, ended: true, pos: stageOnly.dur || soPos(stageOnly), at: Date.now() }); pushLive(); return; }
+    if (m.type === 'soError' && stageOnly && m.src === stageOnly.src && !stageOnly.error) { Object.assign(stageOnly, { error: true, playing: false }); pushLive(); return; }
+    if (m.type === 'soBlocked') { for (const c of controls) sendTo(c, { type: 'soBlocked' }); return; }
     // 유튜브 영상: 화면이 알려 주는 길이·끝남
     if (m.type === 'ytInfo' && live.yt && m.id === live.yt.id && +m.dur > 0 && !live.yt.dur) { live.yt.dur = Math.round(+m.dur); pushLive(); return; }
     // 예배당 화면이 영상을 못 틀었음 (막힌 영상·끝난 생방송·열 수 없는 파일): 멈추고 표시 → 운영 화면에 알림, 화면에서는 내림

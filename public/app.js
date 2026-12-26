@@ -1024,6 +1024,28 @@ async function addBlankSlide() {
 // 새 자료를 넣을 자리: 예배 순서에서 고른 자료 다음
 const afterId = () => (service()?.itemIds.includes(selId) ? selId : null);
 
+// 🎬 프롬프터에만 보내기: 송출 중인 화면과 따로 (예배당·방송은 그대로)
+function renderStageOnly() {
+  const o = snap.stageOnly;
+  $('#soBtn').classList.toggle('on', !!o);
+  $('#soBar').classList.toggle('hidden', !o);
+  $('#stMode').textContent = '지금 프롬프터: ' + (o ? '따로 보낸 영상·그림' : snap.stageMain ? '예배당 화면과 똑같이' : '큰 글자·다음 가사');
+  if (!o) return;
+  $('#soTitle').textContent = (o.error ? '⚠ 틀 수 없음 — ' : o.kind === 'video' ? (o.ended ? '■ ' : o.playing ? '▶ ' : '⏸ ') : '🖼 ') + o.title;
+  for (const id of ['#soPlay', '#soStop', '#soSound']) $(id).closest(id === '#soSound' ? 'label' : 'button').classList.toggle('hidden', o.kind !== 'video');
+  $('#soPlay').textContent = o.playing ? '⏸ 잠깐 멈춤' : '▶ 재생';
+  $('#soSound').checked = !!o.sound;
+}
+const sendStage = body => api('POST', '/api/stage', body).then(s => { snap = s; renderLive(); }).catch(e => toast(e.message));
+async function openStagePick() {
+  const list = (await api('GET', '/api/media?all=1')).filter(f => !/\.(mp3|m4a|wav|aac)$/i.test(f.name));
+  const body = openDlg(`<div class="dlg-head"><h3>🎬 프롬프터에만 보내기</h3><button class="icon" data-x>✕</button></div>
+    <p class="muted small">예배당 화면과 방송(OBS)은 바뀌지 않습니다. 새 파일은 아래 🎞 미디어 배경의 ＋ 올리기로 넣으세요.</p>
+    <div class="so-grid">${list.map(f => `<button data-url="${esc(f.url)}" title="${esc(f.name)}">${isVid(f.url) ? `<video muted preload="metadata" src="${esc(f.url)}#t=0.5"></video>` : `<img loading="lazy" src="${esc(f.url)}">`}<span>${isVid(f.url) ? '▶ ' : ''}${esc(f.name)}</span></button>`).join('') || '<p class="muted">올려 둔 영상·그림이 없습니다</p>'}</div>`);
+  body.querySelector('[data-x]').onclick = closeDlg;
+  body.querySelectorAll('[data-url]').forEach(b => (b.onclick = () => { closeDlg(); sendStage({ src: b.dataset.url }); }));
+}
+
 function renderLive() {
   if (IS_EDITOR || !snap) return;
   const shown = snap.hold || snap;   // 📌 고정 중 미리보기는 실제로 나가는 모습
@@ -1037,6 +1059,7 @@ function renderLive() {
   $('#pip').classList.toggle('on', !!L.camOnly);
   $('#obsMain').classList.toggle('on', !!L.obsMain);
   $('#stageMain').classList.toggle('on', !!snap.stageMain);
+  renderStageOnly();
   $('#tvNoImg').classList.toggle('on', !!L.tvNoImg);
   $('#motionOn').classList.toggle('on', snap.style.main.motionOn !== false);
   $('#szMain').textContent = Math.round(+snap.style.main.size / 6.2 * 100) + '%';
@@ -1122,6 +1145,7 @@ function connectWS() {
     if (m.type === 'toast' && m.msg) toast(String(m.msg));   // 서버가 알려 주는 짧은 알림 (⏺ 녹화 켬·끔 등)
     if (m.type === 'obsws') { if (S?.settings) S.settings.obsWs = m; const el = document.getElementById('owState'); if (el) el.innerHTML = obsWsText(m); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
+    if (m.type === 'soBlocked') toast('🔊 프롬프터 창이 소리를 막았습니다 — 프롬프터 창을 한 번 클릭(또는 F 키)한 뒤 다시 보내세요');
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');
     if (m.type === 'dup' || m.type === 'replaced') showWindowNotice(m.type);
     if (m.type === 'raiseHint') { toast('독 아이콘으로 이 창을 앞으로 가져오려면: 맥 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 라온예배송출 켜기'); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
@@ -1410,6 +1434,35 @@ function openReading() {
   qIn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(true); } };
   body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
   setTimeout(() => qIn.focus(), 50);
+}
+
+// 📥 예배 순서 파일 가져오기: 먼저 살펴보고(겹침·인터넷 필요), 고른 대로 넣음
+async function importService(file) {
+  const send = async mode => {
+    const fd = new FormData(); fd.append('mode', mode); fd.append('file', file);
+    const r = await fetch('/api/services/import', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || '가져오지 못했습니다');
+    return j;
+  };
+  const info = await send('check');
+  const list = (title, a, note) => a.length ? `<p class="small"><b>${title}</b> — ${note}<br>${a.slice(0, 20).map(esc).join(' · ')}${a.length > 20 ? ' …' : ''}</p>` : '';
+  const body = openDlg(`<div class="dlg-head"><h3>📥 예배 순서 가져오기</h3><button class="icon" data-x>✕</button></div>
+    <p><b>${esc(info.date)} ${esc(info.name)}</b> · 자료 ${info.count}개</p>
+    <p class="muted small">지금 있는 자료와 순서는 그대로 두고, 이 순서를 새로 더합니다.</p>
+    ${info.conflicts.length ? list('이미 있는데 내용이 다른 것', info.conflicts, '어떻게 할지 고르세요')
+      + `<p><label class="row"><input type="radio" name="imMode" value="add" checked> 따로 추가 (지금 것은 그대로)</label><label class="row"><input type="radio" name="imMode" value="overwrite"> 덮어쓰기 (이 자료를 쓰는 다른 순서에도 바뀝니다)</label></p>` : ''}
+    ${list('인터넷이 있어야 나오는 것', info.online, '예배 전에 한 번 틀어 보세요')}
+    ${list('파일에 빠져 있는 것', info.missing, '내보낸 컴퓨터에 없던 파일입니다')}
+    <div class="dlg-foot"><button class="btn" data-x>취소</button><button class="btn primary" id="imGo">가져오기</button></div>`);
+  body.querySelectorAll('[data-x]').forEach(b => (b.onclick = closeDlg));
+  body.querySelector('#imGo').onclick = async () => {
+    const btn = body.querySelector('#imGo'); btn.disabled = true;
+    try {
+      await send(body.querySelector('[name=imMode]:checked')?.value || 'add');
+      closeDlg(); toast('📥 가져왔습니다 — 예배 순서 목록에서 고르세요');
+    } catch (e) { btn.disabled = false; toast(e.message); }
+  };
 }
 
 async function newService() {
@@ -3632,6 +3685,13 @@ function bind() {
   $('#libSort').onchange = e => { try { localStorage.setItem('wc-libSort', e.target.value); } catch {} renderLib(); };
   $('#serviceSel').onchange = async e => { await api('PUT', '/api/current-service', { id: e.target.value }); };
   $('#svcNew').onclick = newService;
+  if (IS_EDITOR) { $('#svcExport').classList.add('hidden'); $('#svcImportLabel').classList.add('hidden'); }   // 운영 컴퓨터에서만
+  $('#svcExport').onclick = () => {
+    const s = service(); if (!s) return toast('내보낼 예배 순서가 없습니다');
+    location.href = `/api/services/${s.id}/export`;
+    toast('📤 내려받습니다 — 가사·말씀이 들어 있으니 우리 교회 컴퓨터에서만 쓰세요');
+  };
+  $('#svcImport').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importService(f).catch(err => toast(err.message)); };
   $('#songImport').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; importSongs(fs); };
   $('#svcConti').onclick = () => openConti();
   $('#svcEdit').onclick = async () => {
@@ -3727,6 +3787,11 @@ function bind() {
   $('#logo').onclick = () => goLive({ logo: !snap.live.logo });
   $('#reset').onclick = () => goLive({ reset: true });
   $('#holdBtn').onclick = () => goLive({ hold: !snap.hold });
+  $('#soBtn').onclick = () => openStagePick().catch(e => toast(e.message));
+  $('#soPlay').onclick = () => sendStage({ playing: !snap.stageOnly?.playing });
+  $('#soStop').onclick = () => sendStage({ stop: true });
+  $('#soSound').onchange = e => sendStage({ sound: e.target.checked });
+  $('#soOff').onclick = () => sendStage({ off: true });
   $('#holdOff').onclick = () => goLive({ hold: false });
   $('#overlayOff').onclick = () => goLive({ overlayOff: !snap.live.overlayOff });
   $('#stageMain').onclick = () => { const on = !snap.stageMain; api('PUT', '/api/settings', { stageMain: on }).then(() => toast(on ? '프롬프터에도 예배당 화면과 똑같이 나갑니다' : '프롬프터는 글자·다음 가사·시계로 나옵니다')).catch(() => {}); };

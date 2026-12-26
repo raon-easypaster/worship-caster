@@ -47,6 +47,8 @@
         <button class="icon" id="svcEdit" title="이름·날짜 변경">✎</button>
         <button class="icon" id="svcDel" title="예배 순서 삭제">🗑</button>
         <button class="icon" id="svcConti" title="콘티 — 키·빠르기·메모, 카톡용 복사, 인쇄">📋</button>
+        <button class="icon" id="svcExport" title="이 예배 순서만 파일로 내보내기">📤</button>
+        <label class="icon" id="svcImportLabel" title="예배 순서 파일 가져오기 (지금 자료는 그대로 두고 순서를 더합니다)">📥<input type="file" id="svcImport" accept=".zip" hidden></label>
       </div>
       <ol id="serviceList" class="list"></ol>
     </section>
@@ -178,6 +180,17 @@
       <button class="btn toggle wide" id="overlayOff" title="예배당 TV에는 그대로 나가고, 유튜브(OBS)에만 자막을 끕니다">🎥 방송 자막 끄기 <kbd>O</kbd></button>
       <button class="btn toggle wide" id="obsMain" title="켜면 유튜브(OBS)에도 자막 바 대신 예배당 화면과 똑같이(배경·글자 화면 가득) 나갑니다. 끄면 지금처럼 자막 바로">📺 방송도 예배당처럼</button>
       <button class="btn toggle wide" id="stageMain" title="켜면 프롬프터에도 예배당 화면과 똑같이(그림·PPT·배경까지) 나갑니다. 끄면 지금처럼 큰 글자·다음 가사·시계">🎤 프롬프터도 예배당처럼</button>
+      <button class="btn toggle wide" id="soBtn" title="예배당 화면과 방송은 그대로 두고, 프롬프터에만 영상·그림을 띄웁니다">🎬 프롬프터에만 보내기</button>
+      <div id="soBar" class="sobar hidden">
+        <div id="soTitle" class="small"></div>
+        <div class="row wrap">
+          <button class="btn sm" id="soPlay">⏸ 잠깐 멈춤</button>
+          <button class="btn sm" id="soStop" title="처음으로 되감고 멈춤">⏹ 정지</button>
+          <label class="small row" title="프롬프터 창에서만 소리가 납니다"><input type="checkbox" id="soSound"> 🔊 소리</label>
+          <button class="btn sm primary" id="soOff" title="프롬프터가 원래 화면으로 돌아옵니다">✕ 끄기</button>
+        </div>
+      </div>
+      <div id="stMode" class="muted small"></div>
       <button class="btn toggle" id="pip" title="켜면 그림·악보·PPT가 나갈 때 유튜브에는 사람(카메라) 화면만 나갑니다. 예배당 TV에는 그림이 그대로 나갑니다">👤 사람 화면 <kbd>P</kbd></button>
       <button class="btn toggle" id="tvNoImg" title="켜면 그림·악보·사진이 예배당 TV에 나가지 않습니다 (글자 슬라이드는 그대로). 유튜브는 👤 사람 화면으로 따로">🖼 TV 그림 끄기 <kbd>I</kbd></button>
       <button class="btn toggle" id="motionOn" title="움직이는 배경 켜기/끄기">🌌 움직이는 배경</button>

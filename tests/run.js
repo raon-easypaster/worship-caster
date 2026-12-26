@@ -1380,6 +1380,128 @@ async function main() {
     await api('PUT', '/api/current-service', { id: before });
     noErr();
   });
+  await check('🎬 프롬프터에만 보내기: 예배당·방송은 그대로, 고정·[프롬프터도 예배당처럼] 중에도 됨, 재생·정지·소리 기본 끔, 끄면 원래대로', async () => {
+    const media = await api('GET', '/api/media?all=1');
+    const vid = media.find(m => /\.mp4$/i.test(m.name)).url;
+    fs.writeFileSync(path.join(DATA, 'media', 'so_pic.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpEKQAAAABJRU5ErkJggg==', 'base64'));
+    const it = await api('POST', '/api/items', { type: 'song', title: '전용시험', slides: [{ text: '전용 첫 장' }, { text: '전용 둘째' }] });
+    const st = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-so-')));
+    const tv = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-so2-')));
+    const says = x => `document.body.innerText.includes(${JSON.stringify(x)})`;
+    const state = () => api('GET', '/api/state');
+    try {
+      await openControl();
+      await api('POST', '/api/live', { itemId: it.id, index: 0, msg: '곧 마칩니다' });
+      await st.go(BASE + '/stage?nohint', 1200); await tv.go(BASE + '/output?nohint', 1200);
+      const liveNow = async () => { const { rev, ...l } = (await state()).live.live; return JSON.stringify(l); };
+      const before = await liveNow();
+      await c.eval(`(document.querySelector('#soBtn').click(), 1)`);
+      ok(await seen(`!!document.querySelector('.so-grid [data-url="${vid}"]')`), '고르기 창에 영상이 없음');
+      await c.eval(`(document.querySelector('.so-grid [data-url="${vid}"]').click(), 1)`);
+      ok(await seenOn(st, `!!document.querySelector('.wc-so video') && ${says('곧 마칩니다')}`), '프롬프터에 영상·무대 메시지가 안 보임');
+      ok(await seenOn(st, `(() => { const v = document.querySelector('.wc-so video'); return !v.paused && v.muted; })()`, 8000), '소리 없이 재생되지 않음');
+      ok(await seen(`!document.querySelector('#soBar').classList.contains('hidden') && document.querySelector('#stMode').textContent.includes('따로')`), '운영 화면 표시가 없음');
+      ok(await liveNow() === before, '예배당·방송 송출 상태가 바뀜: ' + before + ' → ' + await liveNow());
+      ok(await tv.eval(`!document.querySelector('.wc-so') && !document.querySelector('.wc-yt') && ${says('전용 첫 장')}`), '예배당 화면이 바뀜');
+      // 가사를 넘겨도 영상은 처음부터 다시 시작하지 않음
+      await st.eval(`(document.querySelector('.wc-so video')._mark = 1)`);
+      await api('POST', '/api/live', { index: 1 }); await sleep(1400);
+      ok(await st.eval(`document.querySelector('.wc-so video')?._mark === 1`), '넘기면 영상이 새로 만들어짐');
+      await c.eval(`(document.querySelector('#soPlay').click(), 1)`);
+      ok(await seenOn(st, `document.querySelector('.wc-so video').paused`), '잠깐 멈춤 안 됨');
+      await c.eval(`(document.querySelector('#soStop').click(), 1)`);
+      ok(await seenOn(st, `document.querySelector('.wc-so video').currentTime < 0.5`), '정지하면 처음으로 안 감');
+      // 고정 중 + 프롬프터도 예배당처럼: 둘 다 켜져 있어도 전용 영상·그림이 나감
+      await api('POST', '/api/live', { hold: true }); await api('PUT', '/api/settings', { stageMain: true });
+      const r = await api('POST', '/api/stage', { src: '/media/so_pic.png' });
+      ok(r.stageOnly.kind === 'image' && r.hold, JSON.stringify(r.stageOnly));
+      ok(await seenOn(st, `!document.querySelector('.wc-so video') && document.querySelector('.wc-so')?.innerHTML.includes('so_pic.png')`), '고정 중에 그림이 안 바뀜');
+      await api('POST', '/api/stage', { off: true });
+      ok(await seenOn(st, `!document.querySelector('.wc-so') && ${says('전용 둘째')} && !document.querySelector('.wc-st-next')`), '끄면 예배당처럼 화면으로 안 돌아옴');
+      await api('POST', '/api/live', { hold: false }); await api('PUT', '/api/settings', { stageMain: false });
+      // 같은 영상을 예배당에도 틀어 둔 채 프롬프터 쪽만 끝나도 예배당 영상은 그대로
+      await api('POST', '/api/live', { yt: { file: vid, playing: false } });
+      await api('POST', '/api/stage', { src: vid, sound: false });
+      ok(await until(async () => (await state()).live.stageOnly?.dur > 0, 8000), '길이를 알려 주지 않음');
+      await api('POST', '/api/stage', { seek: 99999 });
+      ok(await until(async () => (await state()).live.stageOnly?.ended, 10000), '끝남을 알려 주지 않음');
+      const y = (await state()).live.live.yt;
+      ok(y && !y.ended, '프롬프터 영상이 끝나자 예배당 영상 상태가 바뀜: ' + JSON.stringify(y));
+      ok((await api('POST', '/api/stage', { src: '/media/../db.json' }, { allowFail: true })).status === 400, '이상한 주소를 받음');
+      await api('POST', '/api/live', { reset: true });
+      ok(!(await state()).live.stageOnly, '모두 끄기에 프롬프터 영상이 남음');
+      ok(!st.errors.length && !tv.errors.length, '오류: ' + [...st.errors, ...tv.errors].join(' | '));
+    } finally { st.close(); tv.close(); await api('POST', '/api/stage', { off: true }); await api('POST', '/api/live', { hold: false, msg: '', yt: null }); await api('PUT', '/api/settings', { stageMain: false }); await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/media/so_pic.png'); }
+    noErr();
+  });
+  await check('📤 예배 순서 하나만 내보내기·📥 가져오기: 빈 컴퓨터에 사진·모양까지, 기존 자료 그대로, 겹치면 따로 추가·덮어쓰기', async () => {
+    const M = path.join(DATA, 'media');
+    fs.writeFileSync(path.join(M, '순서 사진.png'.replace(' ', '_')), 'PIC-A');
+    const url = '/media/' + encodeURIComponent('순서_사진.png');
+    const before = await api('GET', '/api/state');
+    const svc = await api('POST', '/api/services', { name: '내보낼 예배', date: '2027-01-03', time: '11:00', template: '' });
+    const song = await api('POST', '/api/items', { type: 'song', title: '내보낼 찬양', slides: [{ text: '내보낼 가사', bg: url }] });
+    const clip = await api('POST', '/api/items', { type: 'video', title: '유튜브 광고', video: { src: 'https://youtu.be/aqz-KE-bpKQ' }, slides: [{ text: '' }] });
+    await api('PUT', '/api/services/' + svc.id, { itemIds: [song.id, clip.id] });
+    const file = Buffer.from(await (await fetch(`${BASE}/api/services/${svc.id}/export`)).arrayBuffer());
+    const JSZip = require(path.join(ROOT, 'node_modules', 'jszip'));
+    const z = await JSZip.loadAsync(file);
+    ok(!z.file('db.json') && z.file('media/순서_사진.png'), '담긴 것: ' + Object.keys(z.files));
+    const json = await z.file('service.json').async('string');
+    ok(!/"pin"|obsPassword/.test(json) && JSON.parse(json).items.length === 2, '설정이 담겼거나 자료가 빠짐');
+    const send = (base, mode) => { const fd = new FormData(); fd.append('mode', mode); fd.append('file', new Blob([file]), 's.zip'); return fetch(base + '/api/services/import', { method: 'POST', headers: { Origin: base }, body: fd }).then(async r => ({ status: r.status, ...(await r.json()) })); };
+    // ① 빈 컴퓨터
+    const D = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-imp-')), P = await pickPort(), B = `http://localhost:${P}`;
+    const s2 = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(P), WC_DATA_DIR: D, NO_OPEN: '1' }, stdio: 'ignore' });
+    try {
+      for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/me'); break; } catch { await sleep(200); } }
+      const s0 = await (await fetch(B + '/api/state')).json();
+      const chk = await send(B, 'check');
+      ok(chk.status === 200 && chk.name === '내보낼 예배' && chk.count === 2 && !chk.conflicts.length && chk.online.includes('유튜브 광고'), JSON.stringify(chk));
+      ok((await (await fetch(B + '/api/state')).json()).services.length === s0.services.length, '살펴보기만 했는데 순서가 늘어남');
+      const r = await send(B, 'add');
+      const s1 = await (await fetch(B + '/api/state')).json();
+      const got = s1.services.find(x => x.id === r.id);
+      ok(got && got.name === '내보낼 예배' && got.date === '2027-01-03' && got.time === '11:00' && got.itemIds.length === 2, '가져온 순서: ' + JSON.stringify(got) + ' 답: ' + JSON.stringify(r));
+      ok(s0.items.every(i => s1.items.some(x => x.id === i.id)) && s1.currentServiceId === s0.currentServiceId, '있던 자료·고른 순서가 바뀜');
+      ok(fs.readFileSync(path.join(D, 'media', '순서_사진.png'), 'utf8') === 'PIC-A', '사진이 안 옴');
+      // ② 다시 가져오면 같은 것은 그대로 씀
+      const again = await send(B, 'add');
+      ok(again.added === 0 && !again.conflicts.length, '같은 자료가 또 생김: ' + JSON.stringify(again));
+    } finally { s2.kill('SIGKILL'); fs.rmSync(D, { recursive: true, force: true }); }
+    // ③ 내용이 달라진 뒤: 따로 추가 / 덮어쓰기
+    await api('PUT', '/api/items/' + song.id, { slides: [{ text: '여기서 고친 가사', bg: url }] });
+    fs.writeFileSync(path.join(M, '순서_사진.png'), 'PIC-B');
+    const chk = await send(BASE, 'check');
+    ok(chk.conflicts.includes('내보낼 찬양') && chk.conflicts.includes('순서_사진.png'), JSON.stringify(chk.conflicts));
+    const add = await send(BASE, 'add');
+    let now = await api('GET', '/api/state');
+    const added = now.items.find(i => i.title === '내보낼 찬양 (가져옴)');
+    ok(added && added.slides[0].text === '내보낼 가사' && added.slides[0].bg !== url && now.services.find(x => x.id === add.id).itemIds.includes(added.id), '따로 추가: ' + JSON.stringify(added));
+    ok(now.items.find(i => i.id === song.id).slides[0].text === '여기서 고친 가사' && fs.readFileSync(path.join(M, '순서_사진.png'), 'utf8') === 'PIC-B', '있던 것이 바뀜');
+    ok(fs.readFileSync(path.join(M, decodeURIComponent(added.slides[0].bg.slice(7))), 'utf8') === 'PIC-A', '새 사진 내용');
+    const over = await send(BASE, 'overwrite');
+    now = await api('GET', '/api/state');
+    ok(now.items.find(i => i.id === song.id).slides[0].text === '내보낼 가사' && fs.readFileSync(path.join(M, '순서_사진.png'), 'utf8') === 'PIC-A', '덮어쓰기가 안 됨');
+    // ④ 전체 백업 파일은 거절
+    const backup = Buffer.from(await (await fetch(BASE + '/api/backup')).arrayBuffer());
+    const fd = new FormData(); fd.append('mode', 'add'); fd.append('file', new Blob([backup]), 'b.zip');
+    const no = await api('POST', '/api/services/import', fd, { allowFail: true });
+    ok(no.status === 400 && /전체 백업/.test(no.error), JSON.stringify(no));
+    // ⑤ 운영 화면: 📥 고르면 살펴보기 창 → 가져오기
+    await openControl();
+    const n0 = (await api('GET', '/api/state')).services.length;
+    await c.eval(`(() => { const f = new File([Uint8Array.from(atob('${file.toString('base64')}'), x => x.charCodeAt(0))], 's.zip'); const dt = new DataTransfer(); dt.items.add(f); const i = document.querySelector('#svcImport'); i.files = dt.files; i.dispatchEvent(new Event('change')); return 1; })()`);
+    ok(await seen(`!!document.querySelector('#imGo')`, 8000), '살펴보기 창이 안 뜸');
+    await c.eval(`(document.querySelector('#imGo').click(), 1)`);
+    ok(await until(async () => (await api('GET', '/api/state')).services.length === n0 + 1, 8000), '화면에서 가져오기가 안 됨');
+    now = await api('GET', '/api/state');
+    for (const x of now.services) if (x.name === '내보낼 예배') await api('DELETE', '/api/services/' + x.id);
+    for (const i of (await api('GET', '/api/state')).items) if (/^내보낼 찬양/.test(i.title)) await api('DELETE', '/api/items/' + i.id);
+    for (const f of fs.readdirSync(M)) if (/^순서_사진/.test(f.normalize('NFC'))) fs.rmSync(path.join(M, f));
+    await api('PUT', '/api/current-service', { id: before.currentServiceId });
+    noErr();
+  });
   await check('📌 화면 고정: 눌러도·Esc·숫자 키·고쳐 저장·스타일 바꿈에도 예배당·방송 화면은 그대로 · 화면을 새로 열어도 유지 · 풀면 보던 슬라이드 (사용자 의견: 편집하는 장면이 나감)', async () => {
     const it = await api('POST', '/api/items', { type: 'song', title: '고정시험', slides: [{ text: '기도로 준비합시다' }, { text: '둘째장' }] });
     const size0 = (await api('GET', '/api/state')).style.main.size;
