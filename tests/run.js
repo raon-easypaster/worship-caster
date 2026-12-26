@@ -1520,6 +1520,22 @@ async function main() {
     const lv = (await api('GET', '/api/state')).live.live;
     ok(lv.itemId === song.id && lv.index === 0, '덮어쓴 뒤 나가는 장이 달라짐 ' + lv.index);
     ok(now.items.find(i => i.id === song.id).slides[0].text === '내보낼 가사' && fs.readFileSync(path.join(M, '순서_사진.png'), 'utf8') === 'PIC-A', '덮어쓰기가 안 됨');
+    // ③-2 같은 제목 찬양 두 곡: 덮어쓰기를 해도 하나로 합쳐지지 않음
+    const t1 = await api('POST', '/api/items', { type: 'song', title: '쌍둥이 곡', slides: [{ text: '첫째 가사' }] });
+    const t2 = await api('POST', '/api/items', { type: 'song', title: '쌍둥이 곡', slides: [{ text: '둘째 가사' }] });
+    const tsv = await api('POST', '/api/services', { name: '쌍둥이 예배', template: '' });
+    await api('PUT', '/api/services/' + tsv.id, { itemIds: [t1.id, t2.id] });
+    const tfile = Buffer.from(await (await fetch(`${BASE}/api/services/${tsv.id}/export`)).arrayBuffer());
+    await api('DELETE', '/api/services/' + tsv.id); await api('DELETE', '/api/items/' + t1.id); await api('DELETE', '/api/items/' + t2.id);
+    const mine = await api('POST', '/api/items', { type: 'song', title: '쌍둥이 곡', slides: [{ text: '내 가사' }] });
+    const tfd = new FormData(); tfd.append('mode', 'overwrite'); tfd.append('file', new Blob([tfile]), 's.zip');
+    const tr = await api('POST', '/api/services/import', tfd);
+    now = await api('GET', '/api/state');
+    const texts = now.services.find(x => x.id === tr.id).itemIds.map(id => now.items.find(i => i.id === id).slides[0].text);
+    ok(texts.join('|') === '첫째 가사|둘째 가사', '같은 제목 두 곡: ' + texts);
+    ok((await fetch(BASE + '/media/' + encodeURIComponent('순서_사진.png'))).headers.get('cache-control').includes('max-age=0'), '덮어쓴 사진이 옛것으로 남을 수 있음');
+    await api('DELETE', '/api/services/' + tr.id);
+    for (const i of (await api('GET', '/api/state')).items) if (/^쌍둥이 곡/.test(i.title)) await api('DELETE', '/api/items/' + i.id);
     // ④ 전체 백업 파일은 거절
     const backup = Buffer.from(await (await fetch(BASE + '/api/backup')).arrayBuffer());
     const fd = new FormData(); fd.append('mode', 'add'); fd.append('file', new Blob([backup]), 'b.zip');

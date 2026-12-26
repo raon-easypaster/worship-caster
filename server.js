@@ -493,7 +493,7 @@ app.get('/help', (req, res) => res.sendFile(path.join(__dirname, 'public', 'help
 const NO_STORE = { cacheControl: false, headers: { 'Cache-Control': 'no-store' } };
 for (const p of ['output', 'overlay', 'stage']) app.get('/' + p, (req, res) => res.sendFile(path.join(__dirname, 'public', 'display.html'), NO_STORE));
 app.use('/media', express.static(MEDIA_DIR, {
-  maxAge: '1h',
+  maxAge: 0,   // 바뀌었는지 매번 확인(안 바뀌었으면 304): 가져오기 [덮어쓰기] 뒤에 옛 사진이 한 시간 남지 않게
   setHeaders: res => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'");
@@ -564,6 +564,7 @@ function followLive(it) {
   // 곡 구성에서 같은 묶음(1절 두 번·후렴 여러 번)이면 같은 슬라이드가 여러 번 나옴 → 몇 번째로 나온 것인지 기억 (두 번째 1절을 고쳐도 첫 1절로 돌아가지 않게)
   const occ = liveId ? old.slice(0, live.index).filter(s => s.id === liveId).length : 0;
   return () => {
+    if (live.itemId !== it.id) return;   // 그 사이 다른 자료로 넘어갔으면 건드리지 않음
     // 앞 슬라이드를 숨기거나 넣어도 지금 나가는 슬라이드가 그대로 나가게 (없어졌으면 그 자리)
     const ns = store.seq(it), hits = liveId ? ns.map((s, i) => (s.id === liveId ? i : -1)).filter(i => i >= 0) : [];
     const j = hits.length ? hits[Math.min(occ, hits.length - 1)] : -1;
@@ -1259,9 +1260,9 @@ app.post('/api/services/import', needLocal, upload.single('file'), async (req, r
     const p = await bundle.plan(fs.readFileSync(tmp), bundleDeps());
     const mode = req.body?.mode;
     if (mode !== 'add' && mode !== 'overwrite') return res.json(p.info);
-    if (fs.existsSync(store.DB_FILE)) fs.copyFileSync(store.DB_FILE, store.DB_FILE.replace(/\.json$/, `.before-import-${Date.now()}.json`));   // 가져오기 전 자료 한 벌 (막 켠 새 컴퓨터는 아직 파일이 없음)
+    fs.writeFileSync(store.DB_FILE.replace(/\.json$/, `.before-import-${Date.now()}.json`), JSON.stringify(db, null, 2));   // 가져오기 전 자료 한 벌 (아직 저장 전인 고침까지)
     const follow = followLive(db.items.find(i => i.id === live.itemId));   // 덮어써도 지금 나가는 장은 그대로
-    const out = await bundle.apply(p, mode, bundleDeps());
+    const out = bundle.apply(p, mode, bundleDeps());
     follow();
     changed(); pushLive();
     res.json({ ...p.info, id: out.service.id, added: out.added, replaced: out.replaced });
