@@ -953,9 +953,12 @@ function groupColor(g) {
 // 슬라이드마다 정렬·글자 크기 (사용자 의견: 슬라이드마다 왼쪽·가운데·오른쪽 · 기본 크기가 안 맞을 때 · 대표기도 / 김민지 권사처럼 두 줄 크기 따로)
 //   빈칸 = 자막 스타일·모양(테마) 그대로 — 예배당 화면에 적용 (방송 자막 바는 자막 스타일 그대로)
 const SL_AL = [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']];
+const SL_VA = [['top', '위'], ['middle', '가운데'], ['bottom', '아래']];
 function slFmtHTML(s) {
   const n = (k, t, tip, lo, hi) => `<label class="small sl-fmt" title="${tip}">${t} <input type="number" data-f="${k}" min="${lo}" max="${hi}" step="5" value="${Number.isFinite(s[k]) ? +s[k] : ''}" placeholder="100" style="width:62px;padding:3px 6px;font-size:12px">%</label>`;
   return `<label class="small sl-fmt" title="이 슬라이드만 가로 정렬을 바꿉니다 (예배당 화면)">↔ <select data-f="align" style="padding:3px 6px;font-size:12px"><option value="">정렬 그대로</option>${SL_AL.map(([v, t]) => `<option value="${v}"${s.align === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    `<label class="small sl-fmt" title="이 슬라이드만 위·가운데·아래 정렬을 바꿉니다 (예배당 화면)">↕ <select data-f="valign" style="padding:3px 6px;font-size:12px"><option value="">세로 그대로</option>${SL_VA.map(([v, t]) => `<option value="${v}" ${s.valign === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    `<label class="small sl-fmt" title="이 슬라이드의 글자를 위·아래로 조금씩 옮깁니다 (화면 높이의 %, − 위로 · + 아래로)">↕ 미세 <input type="number" data-f="ny" data-start="0" min="-30" max="30" step="1" value="${Number.isFinite(s.ny) ? +s.ny : ''}" placeholder="0" style="width:60px;padding:3px 6px;font-size:12px"></label>` +
     n('tsize', '🔠 글자 크기', '이 슬라이드만 글자 크기를 바꿉니다 (100% = 그대로, 빈칸이면 자막 스타일대로)', 30, 300) +
     n('h1', '첫 줄', '두 줄 이상일 때 첫 줄만 크기를 바꿉니다 (예: 대표기도) — 빈칸이면 그대로', 30, 300) +
     n('h2', '나머지 줄', '두 줄 이상일 때 둘째 줄부터 크기를 바꿉니다 (예: 김민지 권사) — 빈칸이면 그대로', 20, 300);
@@ -967,7 +970,7 @@ function slFmtStart(e) {
   if (e.type === 'keydown' && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) return;
   if (e.type === 'pointerdown' && e.clientX < el.getBoundingClientRect().right - 22) return;   // ▲▼ 단추 자리만 (글자 칸을 눌러 숫자를 쓸 때는 그대로)
   if (e.type === 'wheel' && document.activeElement !== el) return;
-  el.value = '100';
+  el.value = el.dataset.start || '100';
 }
 document.addEventListener('keydown', slFmtStart, true);
 document.addEventListener('pointerdown', slFmtStart, true);
@@ -977,7 +980,8 @@ function slFmtRead(root, y) {
   root.querySelectorAll('[data-f]').forEach(el => {
     const k = el.dataset.f, v = el.value.trim();
     if (k === 'align') { if (SL_AL.some(a => a[0] === v)) y.align = v; else delete y.align; return; }
-    const lim = k === 'h2' ? [20, 300] : [30, 300], n = Number(v);
+    if (k === 'valign') { if (SL_VA.some(a => a[0] === v)) y.valign = v; else delete y.valign; return; }
+    const lim = k === 'ny' ? [-30, 30] : k === 'h2' ? [20, 300] : [30, 300], n = Number(v);
     if (v === '' || !Number.isFinite(n)) delete y[k]; else y[k] = Math.min(lim[1], Math.max(lim[0], Math.round(n)));
   });
   return y;
@@ -2751,7 +2755,8 @@ function openThemeEditor(key, draft) {
     return { base, font: t.font || WC.FONTS[0][0], size: +t.size || 6.2, color: t.color || '#ffffff', bg: t.bg || '#000000', bgImg: '',
       motion: t.motion && t.motion !== 'video' ? t.motion : 'none', headline: !!t.headline, headColor: t.headColor || '#ffd76a',
       refColor: t.refColor || '#ffe9a8', lineHeight: +t.lineHeight || 1.45, bold: t.bold !== false, shadow: t.shadow !== false,
-      headSize: +t.headSize || 1.2, subSize: +t.subSize || 0.8 };   // 첫 줄 제목 크기·나머지 줄 크기 (글자 크기의 몇 배)
+      headSize: +t.headSize || 1.2, subSize: +t.subSize || 0.8,
+      align: '', valign: '', textY: '' };   // 첫 줄 제목 크기·나머지 줄 크기 (글자 크기의 몇 배)
   };
   const d = draft || (key ? { ...fromBase(S.settings.themes[key].base || ''), ...S.settings.themes[key] } : { name: '', ...fromBase('word') });
   const k = key || 'my_' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
@@ -2768,6 +2773,9 @@ function openThemeEditor(key, draft) {
       <label>첫 줄 제목</label><div class="row" style="margin:0"><label class="small" style="white-space:nowrap"><input type="checkbox" id="tmHead" ${d.headline ? 'checked' : ''}> 크게·다른 색으로</label><input type="color" id="tmHeadColor" style="width:56px;flex:none" value="${d.headColor}"></div>
       <label>첫 줄 크기</label><div class="row" style="margin:0"><input type="range" id="tmHeadSize" min="0.8" max="2.5" step="0.05" value="${d.headSize}" class="grow"><span class="small" id="tmHeadSizeV" style="width:44px;text-align:right">${Math.round(d.headSize * 100)}%</span></div>
       <label>나머지 줄 크기</label><div class="row" style="margin:0"><input type="range" id="tmSubSize" min="0.4" max="1.2" step="0.05" value="${d.subSize}" class="grow"><span class="small" id="tmSubSizeV" style="width:44px;text-align:right">${Math.round(d.subSize * 100)}%</span></div>
+      <label>가로 정렬</label><select id="tmAlign"><option value="">자막 스타일대로</option>${SL_AL.map(([v, t]) => `<option value="${v}" ${v === d.align ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <label>세로 위치</label><select id="tmValign"><option value="">자막 스타일대로</option>${SL_VA.map(([v, t]) => `<option value="${v}" ${v === d.valign ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <label>세로 미세 조정</label><input type="number" id="tmTextY" min="-30" max="30" step="1" placeholder="자막 스타일대로" title="화면 높이의 % (− 위로 · + 아래로)" value="${d.textY === '' || d.textY == null ? '' : +d.textY}">
       <label>성경 장절 색</label><input type="color" id="tmRef" style="width:56px;flex:none" value="${d.refColor}">
       <label>배경 색</label><input type="color" id="tmBg" style="width:56px;flex:none" value="${d.bg}">
       <label>움직이는 배경</label><select id="tmMotion">${motions.map(([m, n]) => `<option value="${m}" ${m === d.motion ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
@@ -2780,7 +2788,8 @@ function openThemeEditor(key, draft) {
   const read = () => Object.assign(d, { name: $b('#tmName').value.trim(), font: $b('#tmFont').value, size: +$b('#tmSize').value, lineHeight: +$b('#tmLh').value,
     color: $b('#tmColor').value, bold: $b('#tmBold').checked, shadow: $b('#tmShadow').checked, headline: $b('#tmHead').checked, headColor: $b('#tmHeadColor').value,
     headSize: +$b('#tmHeadSize').value, subSize: +$b('#tmSubSize').value,
-    refColor: $b('#tmRef').value, bg: $b('#tmBg').value, motion: $b('#tmMotion').value });
+    refColor: $b('#tmRef').value, bg: $b('#tmBg').value, motion: $b('#tmMotion').value,
+    align: $b('#tmAlign').value, valign: $b('#tmValign').value, textY: $b('#tmTextY').value === '' ? '' : +$b('#tmTextY').value });
   const draw = () => {
     read();
     $b('#tmHeadSizeV').textContent = Math.round(d.headSize * 100) + '%'; $b('#tmSubSizeV').textContent = Math.round(d.subSize * 100) + '%';

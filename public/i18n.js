@@ -633,7 +633,9 @@
     // ── 0.24: 왼쪽·오른쪽 여백 따로 · 슬라이드마다 정렬·글자 크기 · 그림 크기 % ──
     '왼쪽·오른쪽 따로': 'Left / right separately', '↔ 왼쪽 여백·오른쪽 여백을 따로 정하기': '↔ Set the left and right margins separately',
     '왼쪽 여백과 오른쪽 여백을 다르게 정합니다 (화면 한쪽에 무엇이 있을 때)': 'Sets different left and right margins (when something sits on one side of the screen)',
-    '왼쪽 여백': 'Left margin', '오른쪽 여백': 'Right margin', '정렬 그대로': 'Align as set',
+    '왼쪽 여백': 'Left margin', '오른쪽 여백': 'Right margin', '정렬 그대로': 'Align as set', '자막 스타일대로': 'Follow caption style', '화면 높이의 % (− 위로 · + 아래로)': '% of screen height (− up · + down)', '세로 그대로': 'Vertical as set', '↕ 미세': '↕ Nudge',
+    '이 슬라이드만 위·가운데·아래 정렬을 바꿉니다 (예배당 화면)': 'Vertical alignment for this slide only (hall screen)',
+    '이 슬라이드의 글자를 위·아래로 조금씩 옮깁니다 (화면 높이의 %, − 위로 · + 아래로)': 'Nudge this slide text up or down (% of screen height, − up · + down)',
     '이 슬라이드만 가로 정렬을 바꿉니다 (예배당 화면)': 'Changes the alignment of this slide only (sanctuary screen)',
     '🔠 글자 크기': '🔠 Text size', '첫 줄': 'First line', '나머지 줄': 'Other lines',
     '이 슬라이드만 글자 크기를 바꿉니다 (100% = 그대로, 빈칸이면 자막 스타일대로)': 'Changes the text size of this slide only (100% = as is, empty = Caption Style)',
