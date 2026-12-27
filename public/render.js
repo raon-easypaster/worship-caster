@@ -113,10 +113,10 @@
     ...st, font: font(st.font), size: num(st.size, 6.2, 1, 30), color: col(st.color, '#ffffff'), stroke: col(st.stroke, '#000000'),
     strokeWidth: num(st.strokeWidth, 0, 0, 10), align: pick(st.align, ['left', 'center', 'right'], 'center'),
     valign: pick(st.valign, ['top', 'middle', 'bottom'], 'middle'), bg: col(st.bg, '#000000'), lineHeight: num(st.lineHeight, 1.45, 0.8, 3),
-    motion: pick(st.motion, Object.keys(MOTIONS), 'none'), headColor: col(st.headColor, '#ffd76a'), refColor: col(st.refColor, '#ffe9a8'),
+    motion: pick(st.motion, Object.keys(MOTIONS), 'none'), headColor: col(st.headColor, '#ffd76a'), refColor: col(st.refColor, '#ffe9a8'), refSize: num(st.refSize, 60, 30, 150),
   });
   const safeOverlay = st => ({
-    ...st, font: font(st.font), size: num(st.size, 4.6, 1, 20), color: col(st.color, '#ffffff'), box: col(st.box, '#0b1d3a'),
+    ...st, refColor: col(st.refColor, ''), refSize: num(st.refSize, 55, 30, 150), font: font(st.font), size: num(st.size, 4.6, 1, 20), color: col(st.color, '#ffffff'), box: col(st.box, '#0b1d3a'),
     boxOpacity: num(st.boxOpacity, 0.72, 0, 1), position: pick(st.position, ['top', 'middle', 'bottom'], 'bottom'), lineHeight: num(st.lineHeight, 1.35, 0.8, 3),
     // 방송에 그림 보내는 방식: full 화면 가득 / part 화면 일부(크기·위치) / circle 화면 가득 + 사람 원 / none 보내지 않음
     imgMode: pick(st.imgMode, ['full', 'part', 'circle', 'none'], 'full'), partSize: num(st.partSize, 35, 15, 70),
@@ -433,7 +433,7 @@
     const jc = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[pick(s.valign, ['top', 'middle', 'bottom'], st.valign)] || 'center';
     // 이 슬라이드만 위·아래 미세 조정 (화면 높이의 %, - 위로 · + 아래로) — 자막 스타일의 여백·세로 조정이나 글상자 자리에 더해서
     const ny = num(s.ny, 0, -30, 30), mv = ny ? `transform:translateY(${ny}cqh);` : '';
-    const ref = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh;color:${st.refColor}">${esc(s.ref)}</div>` : '';
+    const ref = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * st.refSize / 100).toFixed(2)}cqh;color:${st.refColor}">${esc(s.ref)}</div>` : '';
     const lines = String(s.text || '').split('\n');
     // 슬라이드마다 글자 색 (✎ 편집·빠른 수정에서 고름) — 정하면 이 슬라이드만 모양(테마)·자막 스타일의 글자 색 대신
     const sc = /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : null;
@@ -455,7 +455,7 @@
     } else body = readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>');
     const tb = tboxOf(s);   // 이 슬라이드만 글상자를 정했으면 자막 스타일의 여백·자리 대신
     if (scrollOn(snap, 'main')) {
-      const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
+      const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * st.refSize / 100).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
       return inner + `<div class="wc-scrollwrap" style="${tb ? boxCss(tb) : areaCss(st, true)}${mv}"><div class="wc-scroll"><i class="wc-rod"></i>
         <div class="wc-paper" style="justify-content:${jc};text-align:${al}">
         <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;font-weight:${st.bold ? 700 : 400};
@@ -557,7 +557,7 @@
     const ac = /^#[0-9a-f]{6}$/i.test(st.accent || '') ? st.accent : '#ffd76a';
     const vars = bar ? `--bx:${hexA(st.box, st.boxOpacity)};--bxs:${st.box};--ac:${ac};` : '';
     return `<div class="wc-ov${scr ? ' wc-ov-scroll' : ''}${bar ? ' wc-bar wc-bar-' + bar : ''}" data-pos="${st.position === 'top' ? 'top' : st.position === 'middle' ? 'middle' : 'bottom'}" style="${pos};${vars}${scr ? '' : `background:${bar ? 'var(--bx)' : hexA(st.box, st.boxOpacity)};`}font-family:${st.font}">
-      ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * 0.55).toFixed(2)}cqh${bar || ac === '#ffd76a' ? '' : `;color:${ac}`}">${esc(title)}</div>` : ''}
+      ${title ? `<div class="wc-ov-title" style="font-size:${(st.size * st.refSize / 100).toFixed(2)}cqh${st.refColor && s.ref && !scr ? `;color:${st.refColor}` : bar || ac === '#ffd76a' ? '' : `;color:${ac}`}">${esc(title)}</div>` : ''}
       <div class="wc-ov-text" dir="auto" style="font-size:${st.size}cqh;${scr ? '' : `color:${st.color};`}font-weight:${st.bold ? 700 : 400};line-height:${lhFor(s.text || '', st.lineHeight)}">${readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>')}</div>
     </div>`;
   }

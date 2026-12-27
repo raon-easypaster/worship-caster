@@ -2272,6 +2272,8 @@ function openStyle(pre, tab) {
         <label>움직이는 배경</label><select id="m_motion">${Object.entries(WC.MOTIONS).map(([k, n]) => `<option value="${k}" ${k === (V.main.motion || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <label>배경 동영상</label><div class="row" style="margin:0"><span class="muted small grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(vidName)}</span><button class="btn sm" id="mvPick">동영상 고르기</button></div>
         ${T0 === 'bible' ? `<label>📜 두루마리 배경</label><input type="checkbox" id="m_scroll" ${V.main.scroll === true ? 'checked' : ''} title="말씀을 펼친 두루마리 위에 (먹색 글자)">` : ''}
+        ${T0 === 'bible' ? `<label>장절 색</label><input type="color" id="m_refColor" value="${esc(V.main.refColor || '#ffe9a8')}" title="성경 장절(예: 시편 23:1)의 색">
+        <label>장절 크기</label><input type="range" id="m_refSize" min="30" max="150" step="5" value="${esc(V.main.refSize ?? 60)}" title="본문 글자 크기의 %">` : ''}
         <label>움직이는 배경 켜기</label><input type="checkbox" id="m_motionOn" ${T0 ? 'disabled title="전체 탭에서 정합니다"' : ''} ${V.main.motionOn !== false ? 'checked' : ''}>
       </div><div id="sPvMain" class="wc-screen pv" style="margin-top:10px"></div>
       <p class="muted small">움직이는 배경은 그림 배경이 없는 글자 슬라이드 뒤에 깔립니다. 자료마다 ✎ 편집 → 모양(테마)으로 따로 정할 수도 있습니다.</p></div>
@@ -2289,6 +2291,8 @@ function openStyle(pre, tab) {
         <label>위치</label><select id="o_position"><option value="bottom" ${V.overlay.position === 'bottom' ? 'selected' : ''}>아래</option><option value="middle" ${V.overlay.position === 'middle' ? 'selected' : ''}>가운데</option><option value="top" ${V.overlay.position === 'top' ? 'selected' : ''}>위</option></select>
         ${T0 === 'bible' ? `<label>📜 두루마리 자막 바</label><input type="checkbox" id="o_scroll" ${V.overlay.scroll === true ? 'checked' : ''} title="자막 바를 펼친 두루마리 모양으로 (먹색 글자)">` : ''}
         <label>곡명·구절 표시</label><input type="checkbox" id="o_showTitle" ${V.overlay.showTitle ? 'checked' : ''}>
+        ${T0 === 'bible' ? `<label>장절 색</label><input type="color" id="o_refColor" value="${esc(V.overlay.refColor || V.overlay.accent || '#ffd76a')}" title="방송 자막의 성경 장절 색 (바꾸지 않으면 강조 색)">
+        <label>장절 크기</label><input type="range" id="o_refSize" min="30" max="150" step="5" value="${esc(V.overlay.refSize ?? 55)}" title="방송 자막 글자 크기의 %">` : ''}
         <div class="form-sec">🖼 그림 보내기 (악보·사진·PPT)</div>
         <label>보내는 방식</label><select id="o_imgMode" title="악보·사진·PPT 그림 슬라이드를 방송에 어떻게 보낼지">
           ${[['full', '화면 가득'], ['part', '화면 일부 (카메라 보이게)'], ['circle', '화면 가득 + 사람 원'], ['none', '보내지 않기 (자막만)']].map(([v, t]) => `<option value="${v}" ${(V.overlay.imgMode || 'full') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -2311,7 +2315,7 @@ function openStyle(pre, tab) {
     const wrap = document.createElement('div'); wrap.className = 'row'; wrap.style.margin = '0';
     el.replaceWith(wrap); wrap.append(el, out);
     const EN = I18N.lang === 'en', v = +el.value;
-    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ)Size$|textM[LR]?$/.test(el.id) ? el.value + '%'
+    const upd = () => (out.textContent = el.id.endsWith('Opacity') ? Math.round(el.value * 100) + '%' : /(part|circ|ref)Size$|textM[LR]?$/.test(el.id) ? el.value + '%'
       : /textX$/.test(el.id) ? (+el.value === 0 ? (EN ? 'center' : '가운데') : +el.value < 0 ? (EN ? 'left ' : '왼쪽 ') + -el.value + '%' : (EN ? 'right ' : '오른쪽 ') + el.value + '%')
       : /textY$/.test(el.id) ? (+el.value === 0 ? (EN ? 'as is' : '그대로') : +el.value < 0 ? (EN ? 'up ' : '위로 ') + -el.value + '%' : (EN ? 'down ' : '아래로 ') + el.value + '%') : el.value);
     el.addEventListener('input', upd); upd();

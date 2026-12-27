@@ -3050,6 +3050,25 @@ async function main() {
     } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
     ok((await api('GET', '/api/media?bg=1')).some(m => m.url === u), '영상 자료를 지웠는데 미디어 배경 목록에 다시 안 나옴');
   });
+  await check('📖 말씀 탭의 장절 색·크기 (목사님 요청): 예배당·방송 따로 · 말씀에만 · 정하지 않으면 예전 그대로 · 창에 칸', async () => {
+    const it = await api('POST', '/api/items', { type: 'bible', title: '장절 점검', slides: [{ text: '여호와는 나의 목자시니', ref: '시편 23:1' }] });
+    const st0 = (await api('GET', '/api/state')).style;
+    const get = (ref, body) => `(() => { const r = document.querySelector('#screen ${'${'}0}'); return r ? JSON.stringify({ c: getComputedStyle(r).color, k: +(parseFloat(getComputedStyle(r).fontSize) / parseFloat(getComputedStyle(document.querySelector('#screen ${'${'}1}')).fontSize)).toFixed(2) }) : 'null'; })()`.replace('${0}', ref).replace('${1}', body);
+    const look = async (url, ref, body) => { await c.go(BASE + url, 1000); await sleep(500); return JSON.parse(await c.eval(get(ref, body))); };
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      const m0 = await look('/output?nohint', '.wc-ref', '.wc-text-main'), o0 = await look('/overlay', '.wc-ov-title', '.wc-ov-text');
+      ok(Math.abs(m0.k - 0.6) < 0.03 && Math.abs(o0.k - 0.55) < 0.03, '기본 장절 크기가 예전과 다름: ' + JSON.stringify({ m0, o0 }));
+      await api('PUT', '/api/style', { main: {}, overlay: {}, byType: { ...(st0.byType || {}), bible: { main: { refColor: '#00ff00', refSize: 100 }, overlay: { refColor: '#ff0000', refSize: 80 } } } });
+      const m1 = await look('/output?nohint', '.wc-ref', '.wc-text-main'), o1 = await look('/overlay', '.wc-ov-title', '.wc-ov-text');
+      ok(m1.c === 'rgb(0, 255, 0)' && Math.abs(m1.k - 1) < 0.03, '예배당 장절 색·크기가 안 바뀜: ' + JSON.stringify(m1));
+      ok(o1.c === 'rgb(255, 0, 0)' && Math.abs(o1.k - 0.8) < 0.03, '방송 장절 색·크기가 안 바뀜: ' + JSON.stringify(o1));
+      await openControl();
+      await c.eval(`(openStyle(undefined, 'bible'), 1)`);
+      ok(await seen(`document.querySelector('#m_refColor')?.value === '#00ff00' && document.querySelector('#m_refSize').value === '100' && document.querySelector('#o_refSize').value === '80'`), '말씀 탭에 장절 칸·저장한 값이 안 보임');
+      noErr();
+    } finally { await api('POST', '/api/live', { itemId: null }); await api('PUT', '/api/style', { main: {}, overlay: {}, byType: st0.byType || {} }); await api('DELETE', '/api/items/' + it.id); }
+  });
   await check('🎨 내 모양에 정렬 담기 (목사님 요청: 전체를 한 번에): 모든 슬라이드에 적용 · 슬라이드에 정한 것이 먼저 · 정하지 않은 모양은 그대로 · 이상한 값은 버림', async () => {
     const bad = (await api('PUT', '/api/themes/my_alignbad', { name: 'x', align: 'x"', valign: 'up', textY: 'a' })).theme;
     ok(bad.align === undefined && bad.valign === undefined && bad.textY === undefined, '이상한 값을 받아들임: ' + JSON.stringify(bad));
