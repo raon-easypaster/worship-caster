@@ -244,6 +244,14 @@ function slideCard(it, s, i, tag, grp) {
     z.onclick = e => { e.stopPropagation(); openResize(it, s); };
     d.appendChild(z);
   }
+  // 칸 오른쪽 위 [✋ 글상자]: 글자가 있는 장은 글자 자리를 마우스로 끌어 옮김 (이 슬라이드만, 사용자 의견)
+  if (!IS_EDITOR && canTbox(s)) {
+    const t = document.createElement('button');
+    t.type = 'button'; t.className = 'stb'; t.textContent = '✋ 글상자'; t.title = '글자 자리를 마우스로 끌어 옮깁니다 (송출하지 않음)';
+    if (canResize(s)) t.classList.add('under');
+    t.onclick = e => { e.stopPropagation(); openTextBox(it, s); };
+    d.appendChild(t);
+  }
   // 칸 왼쪽 아래 작은 [숨기기]: 이 슬라이드만 송출·이어 넘기기에서 건너뜀 (내용은 그대로, ↺ 다시 보이기로 되돌림)
   const h = document.createElement('button');
   h.type = 'button'; h.className = 'shide'; h.textContent = '숨기기'; h.title = '이 슬라이드만 건너뜁니다. 내용은 지우지 않습니다 (↺ 다시 보이기로 되돌림)';
@@ -2473,6 +2481,92 @@ function openOBS() {
 const bibleScrollDefault = () => S.style?.byType?.bible?.main?.scroll === true;   // 기본은 두루마리 없음
 function bibleScrollPick() { let v = null; try { v = localStorage.getItem('wc-bible-scroll'); } catch {} return v === 'on' || v === 'off' ? v : (bibleScrollDefault() ? 'on' : 'off'); }
 
+// ✋ 글상자: 상자 가운데를 끌면 글자 자리, 모서리를 끌면 상자 크기(줄바꿈이 달라짐, 글자 크기는 그대로). 화면에 대한 % 로 슬라이드에 저장(tbox)
+const canTbox = s => !!String(s.text || '').trim() && !s.html && !s.htmlFile && !s.elements?.length;
+function openTextBox(it, s) {
+  const many = item(it.id).slides.filter(canTbox).length;
+  let box = WC.tboxOf(s), shown = box && { ...box };   // box: 저장할 값(null = 원래 자리) · shown: 점선 상자
+  let changed = false;
+  const body = openDlg(`
+    <div class="dlg-head"><h3>✋ 글상자 — 글자 자리</h3><button class="icon" data-x>✕</button></div>
+    <p class="muted small" style="margin:0 0 8px">상자 가운데를 끌면 글자가 옮겨지고, 모서리를 끌면 상자 크기가 바뀝니다(줄바꿈이 달라지고 글자 크기는 그대로). 이 슬라이드만 바뀌며 예배당 화면에 적용됩니다. 방송 자막 바는 그대로입니다.</p>
+    <div class="rz-stage"><div class="wc-screen rz-scr"></div><div class="rz-box" title="끌어서 옮기기"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+    <p class="small" id="tbWarn" hidden style="color:#ffb020;margin:6px 0 0">글이 상자보다 깁니다. 상자를 더 크게 해 주세요.</p>
+    <div class="dlg-foot"><button class="btn" id="tbReset">원래대로</button><div class="grow"></div><button class="btn" data-x>취소</button>${many > 1 ? `<button class="btn" id="tbAll" title="이 자료의 글자 장 ${many}장 모두 같은 자리로 저장합니다">모든 장에 같게 (${many}장)</button>` : ''}<button class="btn primary" id="tbSave">${many > 1 ? '이 장만 저장' : '저장'}</button></div>`);
+  const scr = body.querySelector('.rz-scr'), bx = body.querySelector('.rz-box'), stage = body.querySelector('.rz-stage');
+  const r1 = v => Math.round(v * 10) / 10;
+  // 글자(와 구절 표시)가 실제로 차지하는 자리 — 화면에 대한 %
+  const inkOf = root => {
+    const sc = root.getBoundingClientRect(), rects = [];
+    root.querySelectorAll('.wc-text-main, .wc-ref').forEach(el => { const r = document.createRange(); r.selectNodeContents(el); rects.push(...r.getClientRects()); });
+    const rs = rects.filter(r => r.width && r.height); if (!rs.length || !sc.width) return null;
+    const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top)), rr = Math.max(...rs.map(r => r.right)), b = Math.max(...rs.map(r => r.bottom));
+    return { x: (l - sc.left) / sc.width * 100, y: (t - sc.top) / sc.height * 100, w: (rr - l) / sc.width * 100, h: (b - t) / sc.height * 100 };
+  };
+  const tooLong = (x, b) => {   // 그 상자에 넣으면 글이 넘치는지 (화면 밖에서 그려 재 봄)
+    const d = document.createElement('div'); d.className = 'wc-screen'; d.style.cssText = 'position:absolute;left:0;top:0;width:100%;visibility:hidden';
+    stage.appendChild(d); WC.thumb(d, { ...x, tbox: b }, S.style, it); const ink = inkOf(d); d.remove();
+    return !!ink && (ink.h > b.h + 1 || ink.w > b.w + 1);
+  };
+  const paint = () => {
+    WC.thumb(scr, { ...s, tbox: box || undefined }, S.style, it);
+    if (shown) Object.assign(bx.style, { left: shown.x + '%', top: shown.y + '%', width: shown.w + '%', height: shown.h + '%' });
+    body.querySelector('#tbWarn').hidden = !(box && tooLong(s, box));
+  };
+  // 처음 상자: 지금 글자가 있는 자리에 약간 여유를 둠 (열기만 해서는 아무것도 바뀌지 않음)
+  const measure = () => {
+    const wrap = scr.querySelector('.wc-scrollwrap');
+    let m = null;
+    if (wrap) { const a = scr.getBoundingClientRect(), b = wrap.getBoundingClientRect(); m = { x: (b.left - a.left) / a.width * 100, y: (b.top - a.top) / a.height * 100, w: b.width / a.width * 100, h: b.height / a.height * 100 }; }
+    else { const k = inkOf(scr); if (k) m = { x: k.x - 1.5, y: k.y - 2, w: k.w + 3, h: k.h + 4 }; }
+    m = m || { x: 6, y: 7, w: 88, h: 86 };
+    const w = Math.min(100, Math.max(10, m.w)), h = Math.min(100, Math.max(8, m.h));
+    return { x: r1(Math.min(100 - w, Math.max(0, m.x))), y: r1(Math.min(100 - h, Math.max(0, m.y))), w: r1(w), h: r1(h) };
+  };
+  const fit = () => { if (!box) { shown = measure(); } paint(); };
+  paint(); fit(); document.fonts.ready.then(fit);
+  let drag = null;
+  bx.addEventListener('pointerdown', e => {
+    e.preventDefault(); if (!shown) return;
+    drag = { h: e.target.dataset.h || 'move', x0: e.clientX, y0: e.clientY, b0: { ...shown }, r: stage.getBoundingClientRect() };
+    try { bx.setPointerCapture(e.pointerId); } catch {}
+  });
+  const move = e => {
+    if (!drag) return;
+    const { h, b0, r } = drag, dx = (e.clientX - drag.x0) / r.width * 100, dy = (e.clientY - drag.y0) / r.height * 100;
+    if (!dx && !dy) return;
+    const cl = (v, lo, hi) => r1(Math.min(hi, Math.max(lo, v)));
+    if (h === 'move') shown = { ...b0, x: cl(b0.x + dx, 0, 100 - b0.w), y: cl(b0.y + dy, 0, 100 - b0.h) };
+    else {
+      const x1 = h.includes('w') ? cl(b0.x + dx, 0, b0.x + b0.w - 10) : b0.x, y1 = h.includes('n') ? cl(b0.y + dy, 0, b0.y + b0.h - 8) : b0.y;
+      const x2 = h.includes('e') ? cl(b0.x + b0.w + dx, b0.x + 10, 100) : b0.x + b0.w, y2 = h.includes('s') ? cl(b0.y + b0.h + dy, b0.y + 8, 100) : b0.y + b0.h;
+      shown = { x: x1, y: y1, w: r1(x2 - x1), h: r1(y2 - y1) };
+    }
+    box = { ...shown }; changed = true; paint();
+  };
+  const up = () => { drag = null; };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  const done = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); closeDlg(); };
+  body.querySelectorAll('[data-x]').forEach(b => (b.onclick = done));
+  body.querySelector('#tbReset').onclick = () => { box = null; shown = null; changed = true; paint(); fit(); };
+  const save = async all => {
+    if (!changed && !(all && box)) return done();
+    let long = 0;
+    const slides = item(it.id).slides.map((x, i) => {
+      if (all ? !canTbox(x) : x.id !== s.id) return x;
+      const { tbox: _old, ...rest } = x;
+      if (box && all && tooLong(x, box)) long = long || i + 1;
+      return box ? { ...rest, tbox: box } : rest;
+    });
+    try {
+      await api('PUT', '/api/items/' + it.id, { slides }); done();
+      toast(long ? `저장했습니다. ${long}번 장은 글이 상자보다 깁니다` : box ? (all ? `글자 장 ${many}장 모두 같은 자리로 저장했습니다` : '글자 자리를 저장했습니다') : '글자를 원래 자리로 되돌렸습니다');
+    } catch (e) { toast(e.message || '저장하지 못했습니다'); }
+  };
+  body.querySelector('#tbSave').onclick = () => save(false);
+  const allBtn = body.querySelector('#tbAll'); if (allBtn) allBtn.onclick = () => save(true);
+}
+
 // ⤡ 그림 크기·자리: 모서리를 끌면 크기(비율 그대로, Shift 는 자유롭게), 가운데를 끌면 자리. 화면에 대한 % 로 슬라이드에 저장(box)
 const canResize = s => !!(s.img || s.bg) && !s.html && !s.htmlFile && !s.elements?.length;   // 그림(PPT 그림·악보·사진·추가 그림)이 있는 장
 const resizeDef = s => s.img ? { x: 5, y: 5, w: 90, h: 90 } : { x: 0, y: 0, w: 100, h: 100 };
@@ -2757,7 +2851,7 @@ function openSettings() {
     </div>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
       <a class="btn sm" href="https://raon-easypaster.github.io/worship-caster/" target="_blank" rel="noopener">받는 곳 열기</a></div>
-    <p class="muted small" style="margin-top:8px">라온예배송출 v0.29.9 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
+    <p class="muted small" style="margin-top:8px">라온예배송출 v0.29.10 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
     <div class="dlg-foot"><button class="btn" data-x>닫기</button></div>`);
   const folders = [...(S.settings.bibleFolders || [])];
   const saveFolders = async list => { const r = await api('PUT', '/api/bible/folders', { folders: list }); toast(`번역본 ${r.versions.length}개를 읽었습니다`); await reload(); openSettings(); };

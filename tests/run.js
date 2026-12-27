@@ -2402,6 +2402,63 @@ async function main() {
     } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); }
     noErr();
   });
+  await check('✋ 글상자: 글자 장 칸의 [✋ 글상자] → 상자를 끌면 그 슬라이드 글자만 옮겨짐 (예배당·방송도 예배당처럼 · 방송 자막 바는 그대로) · 모서리로 크기 · 모든 장에 같게 · 원래대로 · 두루마리에도 · 그림 장에는 단추 없음', async () => {
+    const media = await api('GET', '/api/media');
+    const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];
+    const it = await api('POST', '/api/items', { type: 'song', title: '글상자 점검', slides: [{ text: '옮길 글자' }, { text: '그대로' }, { bg: pic.url }], place: true });
+    const bib = await api('POST', '/api/items', { type: 'bible', title: '글상자 두루마리', scroll: 'on', slides: [{ text: '두루마리 글', ref: '점검 1:1', tbox: { x: 10, y: 10, w: 50, h: 60 } }, { text: '잘못된 값', tbox: { x: '1;color:red', y: 0, w: 5, h: 5 } }], place: true });
+    const get = async id => (await api('GET', '/api/state')).items.find(x => x.id === id).slides;
+    const open = async (id, i) => { await openControl(); await c.eval(`(selId = '${id}', renderSlides(), document.querySelector('#slides .slide[data-item="${id}"][data-i="${i}"] .stb').click(), 1)`); ok(await seen(`!!document.querySelector('#dlg .rz-box')`), '글상자 창이 안 열림'); await sleep(400); };
+    const drag = (sel, fx, fy) => c.eval(`(() => { const h = document.querySelector('#dlg ${sel}').getBoundingClientRect(), st = document.querySelector('#dlg .rz-stage').getBoundingClientRect(), x = h.left + h.width / 2, y = h.top + h.height / 2;
+      const P = (t, cx, cy, el) => (el || window).dispatchEvent(new PointerEvent(t, { clientX: cx, clientY: cy, bubbles: true, pointerId: 1 }));
+      P('pointerdown', x, y, document.querySelector('#dlg ${sel}')); P('pointermove', x + st.width * ${fx}, y + st.height * ${fy}); P('pointerup', 0, 0); return 1; })()`);
+    const at = () => c.eval(`(() => { const sc = document.querySelector('#screen').getBoundingClientRect(), L = [...document.querySelectorAll('#screen > .wc-layer')].pop(), t = L.querySelector('.wc-text-main'), r = document.createRange(); r.selectNodeContents(t); const b = r.getBoundingClientRect();
+      return JSON.stringify({ x: (b.left + b.width / 2 - sc.left) / sc.width * 100, y: (b.top + b.height / 2 - sc.top) / sc.height * 100 }); })()`).then(JSON.parse);
+    const see = async (path, i, id = it.id) => { await api('POST', '/api/live', { itemId: id, index: i }); await c.go(BASE + path, 1500); return at(); };
+    try {
+      await openControl();
+      await c.eval(`(selId = '${it.id}', renderSlides(), 1)`);
+      const has = JSON.parse(await c.eval(`JSON.stringify([...document.querySelectorAll('#slides .slide[data-item="${it.id}"]')].map(d => !!d.querySelector('.stb')))`));
+      ok(has.join() === 'true,true,false', '[✋ 글상자] 단추는 글자 장에만: ' + has);
+      const before = await see('/output?nohint', 0);
+      // 열고 그냥 저장 → 아무것도 안 바뀜
+      await open(it.id, 0); await c.eval(`(document.querySelector('#tbSave').click(), 1)`); await sleep(600);
+      ok(!(await get(it.id))[0].tbox, '끌지 않았는데 글상자가 저장됨');
+      await open(it.id, 0); await drag('.rz-box', -0.2, -0.25); await c.eval(`(document.querySelector('#tbSave').click(), 1)`);
+      await until(async () => !!(await get(it.id))[0].tbox, 5000);
+      let sl = await get(it.id);
+      ok(sl[0].tbox && !sl[1].tbox, '그 장에만 저장돼야 함: ' + JSON.stringify(sl));
+      const after = await see('/output?nohint', 0);
+      ok(Math.abs(after.x - before.x + 20) < 2 && Math.abs(after.y - before.y + 25) < 3, '예배당 글자가 끈 만큼 옮겨지지 않음: ' + JSON.stringify({ before, after }));
+      const other = await see('/output?nohint', 1);
+      ok(Math.abs(other.x - 50) < 2, '다른 장이 옮겨짐: ' + JSON.stringify(other));
+      await api('POST', '/api/live', { itemId: it.id, index: 0, obsMain: false });
+      await c.go(BASE + '/overlay', 1500);
+      ok(await c.eval(`(() => { const L = [...document.querySelectorAll('#screen > .wc-layer')].pop(); return !!L.querySelector('.wc-ov') && !L.querySelector('.wc-textwrap'); })()`), '방송 자막 바가 바뀜');
+      await api('POST', '/api/live', { obsMain: true }); await sleep(900);
+      const ob = await at();
+      ok(Math.abs(ob.x - after.x) < 2 && Math.abs(ob.y - after.y) < 2, '방송도 예배당처럼인데 자리가 다름: ' + JSON.stringify({ ob, after }));
+      await api('POST', '/api/live', { obsMain: false });
+      // 모서리 → 크기 · 모든 장에 같게 (그림 장은 그대로)
+      const w0 = (await get(it.id))[0].tbox.w;
+      await open(it.id, 0); await drag('.rz-box i[data-h=se]', 0.15, 0.1); await c.eval(`(document.querySelector('#tbAll').click(), 1)`);
+      await until(async () => !!(await get(it.id))[1].tbox, 5000);
+      sl = await get(it.id);
+      ok(sl[0].tbox.w > w0 + 10 && JSON.stringify(sl[0].tbox) === JSON.stringify(sl[1].tbox) && !sl[2].tbox, '크기·모든 장에 같게가 안 맞음: ' + JSON.stringify(sl));
+      // 원래대로
+      await open(it.id, 0); await c.eval(`(document.querySelector('#tbReset').click(), document.querySelector('#tbSave').click(), 1)`);
+      await until(async () => !(await get(it.id))[0].tbox, 5000);
+      sl = await get(it.id);
+      ok(!sl[0].tbox && sl[1].tbox, '원래대로는 그 장만: ' + JSON.stringify(sl));
+      // 두루마리 · 잘못된 값은 버림
+      const bs = await get(bib.id);
+      ok(bs[0].tbox?.w === 50 && !('tbox' in bs[1]), '값 정리가 안 됨: ' + JSON.stringify(bs));
+      await see('/output?nohint', 0, bib.id);
+      const wr = JSON.parse(await c.eval(`(() => { const sc = document.querySelector('#screen').getBoundingClientRect(), w = [...document.querySelectorAll('#screen .wc-scrollwrap')].pop().getBoundingClientRect(); return JSON.stringify([(w.left - sc.left) / sc.width * 100, w.width / sc.width * 100]); })()`));
+      ok(Math.abs(wr[0] - 10) < 1 && Math.abs(wr[1] - 50) < 1, '두루마리가 상자를 따르지 않음: ' + wr);
+    } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/items/' + bib.id); }
+    noErr();
+  });
   await check('⤡ 그림 자리 옮기기: 가운데를 끌면 예배당 화면·방송에서도 그림 자리가 바뀜 · [모든 장에 같게]면 PPT 그림 장 모두 같은 크기·자리 (글자 장은 그대로)', async () => {
     const media = await api('GET', '/api/media');
     const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];

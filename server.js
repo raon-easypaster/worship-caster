@@ -172,6 +172,13 @@ function cleanSlideFmt(x) {
     const n = typeof y[k] === 'number' ? y[k] : NaN;
     if (Number.isFinite(n)) y[k] = Math.min(hi, Math.max(lo, Math.round(n))); else delete y[k];
   }
+  // ✋ 글상자: 숫자 네 개가 모두 맞을 때만, 화면 안으로
+  const b = y.tbox;
+  if (b && [b.x, b.y, b.w, b.h].every(v => typeof v === 'number' && Number.isFinite(v))) {
+    const r = (v, lo, hi) => Math.round(Math.min(hi, Math.max(lo, v)) * 10) / 10;
+    const w = r(b.w, 10, 100), h = r(b.h, 8, 100);
+    y.tbox = { x: r(b.x, 0, 100 - w), y: r(b.y, 0, 100 - h), w, h };
+  } else delete y.tbox;
   return y;
 }
 function itemFields(b, it = {}) {

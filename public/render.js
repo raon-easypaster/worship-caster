@@ -229,6 +229,12 @@
   }
   // inset:auto 를 맨 앞에: 뒤에 두면 inset(=top·right·bottom·left 한꺼번에)이 left·top 을 지워 자리가 안 바뀌던 문제
   const boxCss = b => `inset:auto;left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%;`;
+  // ✋ 글상자 (운영 화면 슬라이드 칸의 [✋ 글상자]에서 끌어 정함): 화면에 대한 % — 없으면 자막 스타일의 글자 자리 그대로
+  function tboxOf(s) {
+    const b = s && s.tbox; if (!b || ![b.x, b.y, b.w, b.h].every(v => typeof v === 'number' && Number.isFinite(v))) return null;
+    const w = num(b.w, 88, 10, 100), h = num(b.h, 86, 8, 100);
+    return { x: Math.min(100 - w, Math.max(0, b.x)), y: Math.min(100 - h, Math.max(0, b.y)), w, h };
+  }
   // ⤡ 배경 그림(PPT·악보·사진 장)을 줄였는지 — 줄였으면 남은 자리에 미디어 배경이 보이게 (검게 가리지 않음)
   const boxedBg = s => !!(s && s.bg && !s.html && !s.htmlFile && boxOf(s) && !mediaUrl(s.img));
   // ⤡ 줄인 그림 둘레에 저절로 까는 배경(⤡ 크기 창에서 고름, 슬라이드의 around). 미디어 배경을 따로 띄우면 그것이 먼저
@@ -445,14 +451,15 @@
       const rest = lines.slice(1).join('\n');
       body = `<div class="wc-l1" style="font-size:${h1 ?? 1}em">${esc(lines[0])}</div><div class="wc-l2" style="font-size:${h2 ?? 1}em">${esc(rest).replace(/\n/g, '<br>')}</div>`;
     } else body = readingBody(snap, s) ?? esc(s.text).replace(/\n/g, '<br>');
+    const tb = tboxOf(s);   // 이 슬라이드만 글상자를 정했으면 자막 스타일의 여백·자리 대신
     if (scrollOn(snap, 'main')) {
       const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
-      return inner + `<div class="wc-scrollwrap" style="${areaCss(st, true)}"><div class="wc-scroll"><i class="wc-rod"></i>
+      return inner + `<div class="wc-scrollwrap" style="${tb ? boxCss(tb) : areaCss(st, true)}"><div class="wc-scroll"><i class="wc-rod"></i>
         <div class="wc-paper" style="justify-content:${jc};text-align:${al}">
         <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;font-weight:${st.bold ? 700 : 400};
           line-height:${lhFor(s.text || '', st.lineHeight)}${sc ? `;color:${sc}` : ''}">${body}</div>${rf}</div><i class="wc-rod"></i></div></div>`;
     }
-    return inner + `<div class="wc-textwrap" style="${areaCss(st)}justify-content:${jc};text-align:${al}">
+    return inner + `<div class="wc-textwrap" style="${tb ? boxCss(tb) : areaCss(st)}justify-content:${jc};text-align:${al}">
       <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;color:${sc || st.color};font-weight:${st.bold ? 700 : 400};
         line-height:${lhFor(s.text || '', st.lineHeight)};text-shadow:${textShadow(st)};${st.strokeWidth ? `-webkit-text-stroke:${st.strokeWidth / 10}cqh ${st.stroke};paint-order:stroke fill;` : ''}">${body}</div>${ref}</div>`;
   }
@@ -1057,5 +1064,5 @@
     extras(container, snap, mode);
   }
 
-  window.WC = { BARS, boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
+  window.WC = { BARS, tboxOf, boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
 })();

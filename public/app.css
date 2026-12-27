@@ -77,6 +77,10 @@ li.sel .badge { background: rgba(255,255,255,.2); color: #fff; }
 /* ⤡ 그림 크기 단추 (칸 오른쪽 위) · 크기 조절 창 */
 .slide .srz { position: absolute; right: 6px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.25); font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: .55; }
 .slide:hover .srz { opacity: 1; }
+.slide .stb { position: absolute; right: 6px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.25); font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: .55; }
+.slide .stb.under { top: 28px; }
+.slide:hover .stb { opacity: 1; }
+.slide .stb:hover { background: var(--accent); border-color: var(--accent); }
 .slide .srz:hover { background: var(--accent); border-color: var(--accent); }
 .rz-stage { position: relative; width: min(760px, 78vw); margin: 0 auto; touch-action: none; user-select: none; }
 .rz-stage .rz-scr { width: 100%; pointer-events: none; }
