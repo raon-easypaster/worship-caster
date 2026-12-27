@@ -142,7 +142,7 @@
     '예배당 글자 크기 ( [ / ] 키 )': 'Main screen text size ( [ / ] keys )', '방송 글자 크기 ( Shift+[ / Shift+] 키 )': 'Stream text size ( Shift+[ / Shift+] )',
     '🎛 송출 조작': '🎛 Output Controls', '◀ 이전': '◀ Prev', '다음 ▶': 'Next ▶', '■ 검은화면': '■ Black', '■ 검은 화면': '■ Black screen',
     '◻ 글자 지우기': '◻ Clear text', '◻ 글자 지움': '◻ Text cleared', '✝ 로고': '✝ Logo', '모두 끄기': 'All off', '🎥 방송 자막 끄기': '🎥 Stream captions off',
-    '🎥 방송 자막 다시 켜기': '🎥 Stream captions on', '🎥 방송 끄기': '🎥 Stream off', '👤 사람 화면': '👤 Camera only', '🌌 움직이는 배경': '🌌 Motion background',
+    '🎥 방송 자막 다시 켜기': '🎥 Stream captions on', '🎥 방송 끄기': '🎥 Stream off', '👤 사람 화면': '👤 Camera only', '🌌 움직이는 배경': '🌌 Motion background', '🌌 절기배경': '🌌 Seasonal',
     '예배당 TV에는 그대로 나가고, 유튜브(OBS)에만 자막을 끕니다': 'Keeps the main TV on and turns captions off only on YouTube (OBS)',
     '그림·악보·PPT를 유튜브에 보낼 때 오른쪽 아래에 사람(카메라) 화면을 작게 띄웁니다 (OBS 장면 전환 설정 필요)':
       'When sending pictures, scores or PPT to YouTube, show the camera small in the lower right (needs OBS scene setup)',

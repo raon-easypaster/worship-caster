@@ -1316,13 +1316,15 @@ async function main() {
     } finally { for (const i of got) await api('DELETE', '/api/items/' + i.id); }
     noErr();
   });
-  await check('🌌 미디어 배경 칸의 [움직이는 배경] 묶음: 그림으로 모두 보임 · 누르면 켜짐(미디어 배경은 꺼짐) · 배경 끄기 · 전체 탭은 지금처럼 (목사님 의견: 추가된 배경을 못 찾음)', async () => {
+  await check('🌌 미디어 배경 칸의 [절기배경] 묶음: 그림으로 모두 보임 · 누르면 켜짐(미디어 배경은 꺼짐) · 배경 끄기 · 전체 탭은 지금처럼 (목사님 의견: 추가된 배경을 못 찾음)', async () => {
     const st0 = (await api('GET', '/api/state')).live.style.main;
     await openControl();
     const tab = f => c.eval(`(document.querySelector('#mbFilter [data-f="${f}"]').click(), 1)`);
     try {
       await api('PUT', '/api/style', { main: { motion: 'none', motionOn: false } });
       const files = await c.eval(`document.querySelectorAll('#mbGrid .mb-item').length`);
+      const tabName = await c.eval(`document.querySelector('#mbFilter [data-f="motion"]').textContent`);
+      ok(tabName === '🌌 절기배경', '탭 이름이 다름: ' + tabName);
       await tab('motion');
       const r = await c.eval(`({ n: document.querySelectorAll('#mbGrid .mo-item').length, all: Object.keys(WC.MOTIONS).filter(k => k !== 'none' && k !== 'video').length, drawn: [...document.querySelectorAll('#mbGrid .mo-item')].every(e => e.querySelector('.wc-motion') && e.querySelector('.wc-screen').clientHeight > 20), files: document.querySelectorAll('#mbGrid .mb-item').length, first: document.querySelector('#mbGrid .mo-item').dataset.mo })`);
       ok(r.n === r.all && r.n >= 18 && r.drawn && !r.files && r.first === 'xmas', '묶음이 다름: ' + JSON.stringify(r));
