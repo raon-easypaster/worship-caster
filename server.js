@@ -255,11 +255,11 @@ function addItem(b) {
 const live = { itemId: null, index: 0, black: false, clear: false, logo: false, overlayOff: false, pip: true, camOnly: false, tvNoImg: false, mediaBg: null, mediaObs: false, mediaFit: 'auto', obsMain: false, cam: null,
   msg: '', timer: null, prop: null, auto: null, yt: null, bgm: null, rev: 0 };
 // 📌 화면 고정: 켜는 순간의 송출 모습을 통째로 붙잡아, 예배당 화면·방송 자막은 그것만 보여 줌 (사용자 의견: 콘티를 고치다 편집하는 장면이 나감)
-let held = null;
-const HOLD_ALLOW = ['hold', 'msg', 'bgm', 'yt'];   // 고정 중에도 되는 것: 프롬프터 메시지 · 반주 · 지금 영상의 재생/멈춤
+//   고정하는 것은 송출 화면뿐 — 운영 화면은 그대로 다 됨(고르기·넘기기·고치기). 고른 것은 live 에 쌓였다가 풀 때 나감 (사용자 의견)
+let held = null, heldYt = null;   // heldYt: 고정할 때 나가고 있던 영상(live.yt 그 자체) — 다른 자료를 골라 live.yt 가 바뀌어도 송출은 이 영상 그대로
 function heldView() {
-  const h = held.live.yt, y = live.yt;
-  return { ...held, stageMain: !!db.settings.stageMain, stageOnly: stageOnly ? { ...stageOnly } : null, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm, yt: y ? (h && h.id === y.id ? { ...y } : h) : null } };
+  if (heldYt && live.yt === heldYt) held.live.yt = { ...heldYt };   // 지금 나가는 영상의 재생·멈춤·끝남은 따라감
+  return { ...held, stageMain: !!db.settings.stageMain, stageOnly: stageOnly ? { ...stageOnly } : null, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm } };
 }
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
@@ -1417,7 +1417,7 @@ app.post('/api/display/open', needLocal, (req, res) => {
 // 교회 스피커·믹서는 건드리지 않음 (OBS 안 소리만). 원래 꺼져 있던 마이크는 건드리지 않고, 끝난 뒤에도 켜지 않음
 // 설정: db.settings.micMute = { on, names } — names 가 없으면 OBS 의 마이크(오디오 입력) 소스 모두
 function musicToStream() {
-  const y = live.yt;
+  const y = held ? heldView().live.yt : live.yt;   // 📌 고정 중에는 실제로 나가는 영상
   return !!(y && y.playing && !y.ended && !y.error && y.obs && (y.sound === 'obs' || y.sound === 'both'));
 }
 async function obsMics() {
@@ -1700,13 +1700,11 @@ app.post('/api/stage', needControl, (req, res) => {
 app.post('/api/live', needControl, (req, res) => {
   const want = req.body || {};
   if (want.hold !== undefined) {
-    if (!want.hold) held = null;
-    else if (!held) { const { hold, ...now } = snapshot(); held = JSON.parse(JSON.stringify(now)); }
+    if (!want.hold) { held = null; heldYt = null; }
+    else if (!held) { const { hold, ...now } = snapshot(); held = JSON.parse(JSON.stringify(now)); heldYt = live.yt; }
   }
-  // 🎵 반주 자료 누르기는 소리만 나가므로 고정 중에도 됨 (itemId 만 보낸 경우)
-  const onlyBgm = Object.keys(want).every(k => k === 'itemId' || k === 'index') && db.items.some(i => i.id === want.itemId && i.type === 'audio');
-  if (held && !onlyBgm && (Object.keys(want).some(k => !HOLD_ALLOW.includes(k)) || want.yt?.open !== undefined || want.yt?.file !== undefined))
-    return res.status(409).json({ error: '📌 화면 고정 중입니다 — 고정을 풀고 누르세요' });
+  // 고정 중에 ⏹ 영상 끄기를 직접 누르면 송출 화면의 영상도 꺼짐 (소리가 나가고 있으므로)
+  if (held && (want.yt === null || want.yt === false)) { held.live.yt = null; heldYt = null; }
   const b = req.body || {};
   // 🎵 반주 자료를 누르면: 화면(지금 자료·슬라이드)은 그대로 두고 반주만 틂
   if (b.itemId !== undefined && db.items.some(i => i.id === b.itemId && i.type === 'audio')) { bgmCommand({ item: b.itemId }); delete b.itemId; delete b.index; }
@@ -1771,7 +1769,7 @@ app.post('/api/live', needControl, (req, res) => {
   if (b.itemId !== undefined || b.index !== undefined || b.step) videoItemSync();
   if (b.yt !== undefined) ytCommand(b.yt);
   if (b.bgm !== undefined) bgmCommand(b.bgm);
-  if (b.reset && live.bgm) bgmCommand({ fade: true });   // 모두 끄기: 반주도 천천히 줄여 끔
+  if (b.reset && live.bgm && !held) bgmCommand({ fade: true });   // 모두 끄기: 반주도 천천히 줄여 끔 (📌 고정 중에는 나가는 소리를 그대로)
   if (b.reset) { Object.assign(live, { black: false, clear: true, logo: false, mediaBg: null, mediaTop: null, prop: null, yt: null, cam: null }); stageOnly = null; setAuto(null); }
   pushLive(); res.json(snapshot());
 });

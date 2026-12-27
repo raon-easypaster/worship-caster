@@ -147,7 +147,7 @@ function draw() {
   const slides = it ? seq(it) : [];
   $('#app').className = 'split';   // 넓은 화면에서 왼쪽 조작(.ctl) · 오른쪽 목록(.pick)
   $('#app').innerHTML = `<div class="ctl">
-    <div class="dock">${snap.hold ? '<div class="holdmsg"><span>📌 화면 고정 중 — 화면은 바뀌지 않습니다</span><button data-hold>고정 풀기</button></div>' : ''}<div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
+    <div class="dock">${snap.hold ? '<div class="holdmsg"><span>📌 화면 고정 중 — 풀면 고른 장이 나갑니다</span><button data-hold>고정 풀기</button></div>' : ''}<div class="card"><div class="now-t"><span>${esc(it?.title || '대기')}</span><span>${it ? `${L.index + 1} / ${slides.length}` : ''}${L.black ? ' · 검은 화면' : L.clear ? ' · 글자 지움' : ''}</span></div>
       <div class="now">${esc(txt(snap.slide))}</div><div class="next">다음: ${esc(txt(snap.next) || '— 끝 —')}</div></div>
     <div class="big"><button data-a="prev">◀ 이전</button><button class="nx" data-a="next">다음 ▶</button></div></div>
     ${L.bgm ? `<div class="ytbar bgmbar"><span class="yt-t">🎵 ${esc(L.bgm.title || '반주')}${L.bgm.fade ? ' — 줄이는 중…' : ''}</span><button data-g="play" class="${L.bgm.playing && !L.bgm.fade ? 'on' : 'go'}">${L.bgm.playing && !L.bgm.fade ? '⏸ 잠깐 멈춤' : '▶ 계속'}</button><button data-g="fade">⏹ 천천히 멈추기</button></div>` : ''}

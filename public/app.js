@@ -1078,7 +1078,8 @@ function renderLive() {
   $('#ovState').classList.toggle('hidden', !ovOff);
   $('#ovState').textContent = L.overlayOff ? '꺼짐 — 예배당 화면에만 나가는 중' : '이 자료는 방송에 내보내지 않음';
   $('#overlayOff').innerHTML = (L.overlayOff ? '🎥 방송 자막 다시 켜기' : '🎥 방송 자막 끄기') + ' <kbd>O</kbd>';
-  $('#liveInfo').textContent = snap.item ? `· ${snap.item.title} ${L.index + 1}/${snap.item.count}` : '· 대기';
+  // 📌 고정 중: 고른 것은 풀 때 나감
+  $('#liveInfo').textContent = snap.item ? `· ${snap.hold ? '풀면: ' : ''}${snap.item.title} ${L.index + 1}/${snap.item.count}` : '· 대기';
   $('#pvNext').textContent = snap.next ? snap.next.text : (snap.item ? '— 마지막 슬라이드 —' : '');
   renderSecNav();
 }
@@ -1097,8 +1098,6 @@ let PC = '랩탑';   // 운영 컴퓨터를 부르는 말 (맥 '랩탑', 윈도�
 let bootSeen = '', restarting = false;   // 업데이트 뒤 다시 켜짐 알아채기
 let stopped = false;   // 프로그램을 끈 뒤에는 다시 연결하지 않음 (빈 창이 '열린 운영 창'으로 잡히지 않게)
 async function goLive(b) { if (!IS_EDITOR && !inactive) { snap = await api('POST', '/api/live', b); if (b.hold !== undefined) renderLive(); } }
-// 고정 중에 막힌 송출은 api() 가 안내를 띄움 — 받는 곳이 없는 단추에서 오류로 남지 않게
-addEventListener('unhandledrejection', e => { if (String(e.reason?.message || '').startsWith('📌')) e.preventDefault(); });
 
 function showWindowNotice(kind) {
   inactive = true;
