@@ -2356,6 +2356,50 @@ function openStyle(pre, tab) {
   showLR(); paint();
 }
 
+// ⭕ 사람 원 장면 자동 만들기: 카메라를 고르고 얼굴 자리를 맞춤
+async function obsCircleBox(box) {
+  const c = await api('GET', '/api/obscircle').catch(() => null);
+  if (!box.isConnected || !c) return;
+  if (!c.connected) { box.innerHTML = '<p class="muted small" style="margin:0">쓰려면 먼저 이 창 아래쪽의 「OBS WebSocket」을 켜고 연결해 주세요.</p>'; return; }
+  const cam = c.camera && c.cameras.some(x => x.name === c.camera) ? c.camera : (c.cameras.find(x => x.likely) || c.cameras[0])?.name || '';
+  const range = (id, label, lo, hi, v) => `<label>${label}</label><input type="range" id="${id}" min="${lo}" max="${hi}" step="0.05" value="${v}">`;
+  box.innerHTML = `<div class="form"><label>카메라</label><select id="ocCam">${c.cameras.map(x => `<option ${x.name === cam ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    ${range('ocZoom', '얼굴 키우기', 1, 4, c.zoom)}${range('ocX', '좌우', -1, 1, c.dx)}${range('ocY', '상하', -1, 1, c.dy)}</div>
+    <div class="oc-shot"><img id="ocImg" alt=""><i id="ocRing"></i></div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="ocShot">📷 카메라 다시 보기</button><button class="btn small primary" id="ocGo">⭕ 원 장면 만들기</button></div>
+    <p class="small muted" id="ocMsg" style="margin:4px 0 0">${esc(c.error || '')}</p>`;
+  const q = id => box.querySelector('#' + id);
+  const val = () => ({ camera: q('ocCam').value, zoom: +q('ocZoom').value, dx: +q('ocX').value, dy: +q('ocY').value });
+  let made = c.made, timer = null;
+  const ring = () => {   // 사진 위에 원에 담기는 곳을 그려 보임
+    const im = q('ocImg'), el = q('ocRing'); if (!im.naturalWidth) { el.style.display = 'none'; return; }
+    const v = val(), W = im.naturalWidth, H = im.naturalHeight, side = Math.min(W, H) / v.zoom;
+    Object.assign(el.style, { display: 'block', width: side / W * 100 + '%', height: side / H * 100 + '%', left: (W - side) / 2 * (1 + v.dx) / W * 100 + '%', top: (H - side) / 2 * (1 + v.dy) / H * 100 + '%' });
+  };
+  const shot = async () => {
+    if (!q('ocCam').value) return;
+    const r = await fetch('/api/obscircle/shot?camera=' + encodeURIComponent(q('ocCam').value)).then(x => x.json()).catch(() => ({}));
+    if (r.image && box.isConnected) q('ocImg').src = r.image;
+  };
+  const apply = async () => {
+    const r = await api('POST', '/api/obscircle', val()).catch(e => ({ error: e.message }));
+    if (!box.isConnected) return;
+    if (r.error) { q('ocMsg').textContent = r.error; return; }
+    made = true; S.settings.obsScenes = { ...(S.settings.obsScenes || {}), base: r.base, circle: r.scene };
+    for (const [id, v] of [['obsBase', r.base], ['obsCircle', r.scene]]) {
+      const el = document.getElementById(id); if (!el) continue;
+      if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === v)) el.add(new Option(v, v));
+      el.value = v;
+    }
+    q('ocMsg').textContent = r.imgMode === 'circle' ? '맞췄습니다 — OBS의 「라온 사람 원」 장면을 확인해 보세요' : '맞췄습니다 — 원이 나오게 하려면 자막 스타일의 그림 보내기를 「화면 가득 + 사람 원」으로 바꾸세요';
+  };
+  q('ocImg').onload = ring;
+  q('ocCam').onchange = () => { q('ocImg').removeAttribute('src'); ring(); shot(); if (made) apply(); };
+  for (const id of ['ocZoom', 'ocX', 'ocY']) q(id).oninput = () => { ring(); clearTimeout(timer); if (made) timer = setTimeout(apply, 300); };
+  q('ocShot').onclick = shot; q('ocGo').onclick = apply;
+  shot();
+}
+
 // OBS 안내
 function sceneField(id, cur = '') {
   const list = obsInfo?.scenes || [];
@@ -2428,7 +2472,9 @@ function openOBS() {
       </ol>
       <p class="small muted" style="margin:4px 0 0">운영 화면의 👤 사람 화면(P) 단추는 그림 대신 카메라만 보내는 단추입니다.</p>
       <details style="margin-top:6px"><summary class="small">⭕ 사람 원 — 네모 대신 동그란 구멍으로 (선택)</summary>
-        <p class="small" style="margin:4px 0 0">그림 보내기를 '화면 가득 + 사람 원'으로 하면 그림 가운데 동그란 구멍으로 카메라가 보입니다. 얼굴이 원에 꽉 차게 하려면 장면을 하나 더 만들어(예: <b>예배-원</b>) 자막 소스를 맨 위, 카메라를 그 <b>아래</b>에 두고 얼굴이 원 자리에 오도록 줄인 뒤 아래 '사람 원 장면'에 적으세요.</p></details></div>`}
+        <p class="small" style="margin:4px 0 0">그림 보내기를 '화면 가득 + 사람 원'으로 하면 그림 가운데 동그란 구멍으로 카메라가 보입니다. 아래에서 <b>[⭕ 원 장면 만들기]</b>를 누르면 카메라를 원 자리에 맞춘 OBS 장면 「라온 사람 원」을 대신 만들어 줍니다. 원의 크기·자리를 바꾸면 카메라도 따라갑니다. 평소 장면은 바꾸지 않습니다.</p>
+        <div id="ocBox" class="small" style="margin-top:6px"></div>
+        <p class="muted small" style="margin:4px 0 0">OBS가 다른 컴퓨터에 있으면 손으로 만듭니다: 장면을 하나 더 만들어(예: <b>예배-원</b>) 자막 소스를 맨 위, 카메라를 그 <b>아래</b>에 두고 얼굴이 원 자리에 오도록 줄인 뒤 아래 '사람 원 장면'에 적으세요.</p></details></div>`}
     <div class="form" style="margin-top:8px">
       <label>평소 장면</label>${sceneField('obsBase', S.settings.obsScenes?.base)}
       <label>사람 화면 장면</label>${sceneField('obsPip', S.settings.obsScenes?.pip)}
@@ -2440,6 +2486,7 @@ function openOBS() {
     toast('저장했습니다'); closeDlg();
   };
   const D = $('#dlgBody');
+  if (D.querySelector('#ocBox')) obsCircleBox(D.querySelector('#ocBox'));
   D.querySelector('#obsRefresh').onclick = async () => {
     const r = await api('POST', '/api/obs/refresh').catch(e => ({ obs: { ok: false, error: e.message } }));
     const o = r.obs;

@@ -794,8 +794,10 @@ function withByType(main, overlay, byType) {
   return Object.keys(b).length ? { main, overlay, byType: b } : { main, overlay };
 }
 app.put('/api/style', needAuth, (req, res) => {
+  const before = circleKey();
   db.style = withByType(cleanStyle(req.body.main, db.style.main), cleanStyle(req.body.overlay, db.style.overlay), 'byType' in req.body ? req.body.byType : db.style.byType);
   changed(); pushLive(); res.json(db.style);
+  if (circleKey() !== before) circleFollow();
 });
 const LOGO_RE = /^\/media\/[^"'<>()\\\s]+$/;
 const TITLE_LOGO_RE = /^\/media\/[^/\\"'<>()\s]+\.(png|jpe?g|gif|webp)$/i;
@@ -1181,6 +1183,7 @@ function cleanRestore(src) {
       titleLogo: TITLE_LOGO_RE.test(S0.titleLogo) ? S0.titleLogo : '',
       logoStyle: cleanLogoStyle(S0.logoStyle, store.DEFAULT_LOGO),
       obsScenes: { base: t(S0.obsScenes?.base, 100), pip: t(S0.obsScenes?.pip, 100), circle: t(S0.obsScenes?.circle, 100) },
+      obsCircleAuto: { ...require('./lib/obscircle').clean(S0.obsCircleAuto), made: !!S0.obsCircleAuto?.made },
       bibleFolders: folders,
       themes: cleanThemes(S0.themes),
       themeDefaults: cleanThemeDefaults(S0.themeDefaults, cleanThemes(S0.themes)),
@@ -1341,6 +1344,58 @@ const obsWatch = obsws.watch(obsWsCfg, PORT, st => {
   for (const c of controls) sendTo(c, { type: 'obsws', ...obsWsPublic() });
 });
 app.get('/api/obsws', needLocal, (req, res) => res.json(obsWsPublic()));
+// ⭕ 사람 원: 카메라를 원 자리에 맞춘 OBS 장면을 만들어 주고, 원의 크기·자리를 바꾸면 따라 맞춤
+const obsCircle = require('./lib/obscircle');
+let circleBusy = Promise.resolve(), circleTimer = null, circleErr = '';
+function circleApply(want) {   // 한 번에 하나씩
+  const run = circleBusy.then(async () => {
+    const cfg = db.settings.obsCircleAuto || {}, set = { ...obsCircle.clean({ ...cfg, ...want }) }, ov = db.style.overlay || {};
+    const names = db.settings.obsScenes || {};
+    const r = await obsCircle.build(obsWatch.req, { ...set, base: names.base, size: ov.circSize || 30, pos: ov.circPos || 'br', port: PORT, ours: !!cfg.made });
+    db.settings.obsCircleAuto = { ...set, camera: r.camera, made: true };
+    db.settings.obsScenes = { pip: '', ...names, base: r.base, circle: r.scene };
+    circleErr = ''; changed(); pushLive();
+    return r;
+  });
+  circleBusy = run.catch(e => { circleErr = e.message; });
+  return run;
+}
+const circleKey = () => `${db.style.overlay?.circSize || 30}|${db.style.overlay?.circPos || 'br'}`;
+function circleFollow() {   // 원의 크기·자리가 바뀜 → 잠깐 모았다가 카메라도 옮김 (📌 고정 중에는 풀 때)
+  clearTimeout(circleTimer);
+  circleTimer = setTimeout(() => {
+    if (held || !db.settings.obsCircleAuto?.made || db.settings.obsScenes?.circle !== obsCircle.SCENE || !obsWatch.connected) return;
+    circleApply().catch(e => console.log('사람 원 장면 맞추기 실패:', e.message));
+  }, 400);
+}
+app.get('/api/obscircle', needLocal, async (req, res) => {
+  const cfg = db.settings.obsCircleAuto || {}, out = { connected: obsWatch.connected, ...obsCircle.clean(cfg), made: !!cfg.made, error: circleErr, cameras: [], base: '' };
+  if (obsWatch.connected) {
+    try { const c = await obsCircle.cameras(obsWatch.req, db.settings.obsScenes?.base); out.cameras = c.list; out.base = c.base; } catch (e) { out.error = e.message; }
+  }
+  res.json(out);
+});
+app.get('/api/obscircle/shot', needLocal, async (req, res) => {
+  try {
+    const r = await obsWatch.req('GetSourceScreenshot', { sourceName: String(req.query.camera || ''), imageFormat: 'jpg', imageWidth: 640 });
+    res.json({ image: r.imageData });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/obscircle', needLocal, async (req, res) => {
+  if (!obsWatch.connected) return res.status(400).json({ error: 'OBS 와 연결되어 있지 않습니다 — 아래 「OBS WebSocket」 을 먼저 켜 주세요' });
+  try { const r = await circleApply(req.body || {}); res.json({ ok: true, ...r, imgMode: db.style.overlay?.imgMode || 'full' }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
+// 자막 소스에 장면 전환 권한이 없으면 OBS WebSocket 으로 대신 바꿈. 평소·사람 화면·사람 원 장면이 아닌 곳(설교 전용 등)은 건드리지 않음
+let sceneChain = Promise.resolve();
+function obsSceneWant(want) {
+  sceneChain = sceneChain.then(async () => {
+    const n = db.settings.obsScenes || {}, to = n[want] || n.base;
+    if (!obsWatch.connected || !n.base || !(n.pip || n.circle) || !to) return;
+    const cur = (await obsWatch.req('GetCurrentProgramScene')).currentProgramSceneName;
+    if (cur !== to && [n.base, n.pip, n.circle].includes(cur)) await obsWatch.req('SetCurrentProgramScene', { sceneName: to });
+  }).catch(() => {});
+}
 app.put('/api/obsws', needLocal, (req, res) => {
   const b = req.body || {}, c = { ...(db.settings.obsWs || {}) };
   if ('on' in b) c.on = !!b.on;
@@ -1700,7 +1755,7 @@ app.post('/api/stage', needControl, (req, res) => {
 app.post('/api/live', needControl, (req, res) => {
   const want = req.body || {};
   if (want.hold !== undefined) {
-    if (!want.hold) { held = null; heldYt = null; }
+    if (!want.hold) { held = null; heldYt = null; circleFollow(); }
     else if (!held) { const { hold, ...now } = snapshot(); held = JSON.parse(JSON.stringify(now)); heldYt = live.yt; }
   }
   // 고정 중에 ⏹ 영상 끄기를 직접 누르면 송출 화면의 영상도 꺼짐 (소리가 나가고 있으므로)
@@ -1806,6 +1861,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
     if (!ws.isLocal) return;
+    if (m.type === 'obsWant') { if (['base', 'pip', 'circle'].includes(m.want)) obsSceneWant(m.want); return; }
     if (m.type === 'audioBlocked') { for (const c of controls) sendTo(c, { type: 'audioBlocked' }); return; }
     if (m.type === 'camErr') { const msg = String(m.msg || '').slice(0, 300); for (const c of controls) sendTo(c, { type: 'camErr', msg }); return; }   // 예배당 화면이 OBS 화면(카메라)을 못 엶   // 예배당 화면이 소리 재생을 막힘
     // 🎤 프롬프터 전용 영상: 예배당 영상 보고(yt…)와 섞이지 않게 따로

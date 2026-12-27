@@ -2477,6 +2477,121 @@ async function main() {
     } finally { await api('POST', '/api/live', { reset: true }).catch(() => {}); await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/items/' + bib.id); }
     noErr();
   });
+  await check('⭕ 사람 원 장면: 가짜 OBS 에 장면을 만들어 카메라를 /overlay 의 원 자리에 맞춤 · 평소 장면 그대로 · 자막이 맨 위·소리 포함 · 다시 눌러도 겹치지 않음 · 남의 장면은 보호 · 원 자리를 바꾸면 따라감(📌 고정 중에는 풀 때) · 권한 없이도 장면 전환, 다른 장면은 그대로 (사용자 의견)', async () => {
+    const { WebSocketServer } = require('ws');
+    const calls = [];
+    let seq = 100, cur = '예배', camSize = [1920, 1080];
+    const kinds = { '비디오 캡처': 'av_capture_input_v2', '자막': 'browser_source', '마이크': 'coreaudio_input_capture' };
+    const item = n => ({ sceneItemId: ++seq, sourceName: n, inputKind: kinds[n], sceneItemEnabled: true, t: {} });
+    const scenes = { '예배': ['비디오 캡처', '자막', '마이크'].map(item), '설교': [] };
+    const fake = new WebSocketServer({ port: 0 });
+    fake.on('connection', ws => {
+      ws.send(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.5.0', rpcVersion: 1 } }));
+      ws.on('message', raw => {
+        const m = JSON.parse(raw);
+        if (m.op === 1) return ws.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+        if (m.op !== 6) return;
+        const { requestType: t, requestId, requestData: d } = m.d;
+        const L = scenes[d.sceneName], it = L?.find(x => x.sceneItemId === d.sceneItemId);
+        let data = {};
+        if (t === 'GetSceneList') data = { currentProgramSceneName: cur, scenes: Object.keys(scenes).map(sceneName => ({ sceneName })) };
+        if (t === 'GetCurrentProgramScene') data = { currentProgramSceneName: cur };
+        if (t === 'SetCurrentProgramScene') { cur = d.sceneName; calls.push('go ' + cur); }
+        if (t === 'GetSceneItemList') data = { sceneItems: L.map(({ t, ...x }) => x) };
+        if (t === 'CreateScene') scenes[d.sceneName] = [];
+        if (t === 'CreateSceneItem') { const x = item(d.sourceName); L.push(x); data = { sceneItemId: x.sceneItemId }; }
+        if (t === 'RemoveSceneItem') L.splice(L.indexOf(it), 1);
+        if (t === 'SetSceneItemIndex') { L.splice(L.indexOf(it), 1); L.splice(d.sceneItemIndex, 0, it); }
+        if (t === 'SetSceneItemTransform') Object.assign(it.t, d.sceneItemTransform);
+        if (t === 'GetSceneItemTransform') { const s = it.sourceName === '비디오 캡처' ? camSize : [1920, 1080]; data = { sceneItemTransform: { ...it.t, sourceWidth: s[0], sourceHeight: s[1] } }; }
+        if (t === 'GetVideoSettings') data = { baseWidth: 1280, baseHeight: 720 };
+        if (t === 'GetInputList') data = { inputs: [{ inputName: '자막' }] };
+        if (t === 'GetInputSettings') data = { inputSettings: { url: BASE + '/overlay' } };
+        if (t === 'GetSourceScreenshot') data = { imageData: 'data:image/jpeg;base64,/9j/' };
+        ws.send(JSON.stringify({ op: 7, d: { requestType: t, requestId, requestStatus: { result: true, code: 100 }, responseData: data } }));
+      });
+    });
+    await new Promise(res => fake.on('listening', res));
+    const style0 = (await api('GET', '/api/state')).style;
+    const circle = (o = {}) => api('PUT', '/api/style', { main: style0.main, overlay: { ...style0.overlay, imgMode: 'circle', circSize: 30, circPos: 'br', ...o } });
+    const it = await api('POST', '/api/items', { type: 'song', title: '원시험', slides: [{ text: '', bg: '/media/oc_pic.png' }, { text: '글자 장' }] });
+    fs.writeFileSync(path.join(DATA, 'media', 'oc_pic.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpEKQAAAABJRU5ErkJggg==', 'base64'));
+    const ov = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-oc-')));
+    try {
+      await api('PUT', '/api/obsws', { on: true, port: fake.address().port, pw: '' });
+      await until(async () => (await api('GET', '/api/obsws')).connected, 6000);
+      await circle();
+      const info = await api('GET', '/api/obscircle');
+      ok(info.base === '예배' && info.cameras.map(x => x.name).join() === '비디오 캡처' && info.cameras[0].likely, '카메라 목록: ' + JSON.stringify(info));
+      const before = JSON.stringify(scenes['예배']);
+      scenes['라온 사람 원'] = [];   // 사용자가 손으로 만든 같은 이름 장면
+      const mine = await api('POST', '/api/obscircle', { camera: '비디오 캡처' }, { allowFail: true });
+      ok(mine.status === 400 && /이미 있습니다/.test(mine.error) && !scenes['라온 사람 원'].length, '남의 장면을 건드림: ' + JSON.stringify(mine));
+      delete scenes['라온 사람 원'];
+      const r = await api('POST', '/api/obscircle', { camera: '비디오 캡처' });
+      const made = () => scenes['라온 사람 원'];
+      const cam = () => made().find(x => x.sourceName === '비디오 캡처').t;
+      ok(r.scene === '라온 사람 원' && made().map(x => x.sourceName).join() === '비디오 캡처,마이크,자막', '장면 구성: ' + made().map(x => x.sourceName));
+      ok(JSON.stringify(scenes['예배']) === before, '평소 장면이 바뀜');
+      const top = made().at(-1).t;
+      ok(top.boundsWidth === 1280 && top.boundsHeight === 720 && top.positionX === 0, '자막이 꽉 차지 않음: ' + JSON.stringify(top));
+      ok(cam().cropLeft === 420 && cam().cropRight === 420 && cam().cropTop === 0, '정사각형으로 안 자름: ' + JSON.stringify(cam()));
+      // 실제 /overlay 의 원 자리와 같은가
+      await ov.viewport(1920, 1080); await api('POST', '/api/live', { itemId: it.id, index: 0 });
+      await ov.go(BASE + '/overlay?nohint', 1200);
+      const same = async () => {
+        ok(await seenOn(ov, `!!document.querySelector('.wc-circ')`), '원이 안 보임');
+        const c = await ov.eval(`(() => { const s = document.querySelector('#screen').getBoundingClientRect(), r = document.querySelector('.wc-circ').getBoundingClientRect(); return [(r.x + r.width / 2 - s.x) / s.width, (r.y + r.height / 2 - s.y) / s.height, r.width / s.height]; })()`);
+        const g = cam();
+        ok(Math.abs(g.positionX / 1280 - c[0]) < .005 && Math.abs(g.positionY / 720 - c[1]) < .008 && Math.abs(g.boundsWidth / 720 - c[2]) < .01, '원 자리와 카메라 자리가 다름: ' + c + ' / ' + [g.positionX / 1280, g.positionY / 720, g.boundsWidth / 720]);
+      };
+      await same();
+      const n = made().length;
+      await api('POST', '/api/obscircle', { camera: '비디오 캡처', zoom: 2, dx: 1 });
+      ok(made().length === n && cam().cropLeft === 1380 && cam().cropRight === 0 && cam().cropTop === 270, '다시 누름: ' + JSON.stringify(cam()));
+      const st = await api('GET', '/api/state');
+      ok(st.settings.obsScenes.circle === '라온 사람 원' && st.settings.obsScenes.base === '예배', JSON.stringify(st.settings.obsScenes));
+      await circle({ circPos: 'tl', circSize: 40 });
+      ok(await until(() => cam().positionX < 640 && cam().positionY < 360, 5000), '원 자리를 바꿔도 카메라가 안 따라옴');
+      await sleep(600); await same();
+      await api('POST', '/api/live', { hold: true });
+      await circle({ circPos: 'br' }); await sleep(1200);
+      ok(cam().positionX < 640, '📌 고정 중에 카메라가 옮겨짐');
+      await api('POST', '/api/live', { hold: false });
+      ok(await until(() => cam().positionX > 640, 5000), '풀어도 카메라가 안 옮겨짐');
+      // 장면 전환 권한이 없을 때: 자막 화면이 바라는 장면을 서버가 바꿈
+      const want = async w => { await ov.eval(`(() => { const s = new WebSocket('ws://' + location.host + '/ws'); s.onopen = () => { s.send(JSON.stringify({ type: 'obsWant', want: '${w}' })); setTimeout(() => s.close(), 200); }; return 1; })()`); await sleep(700); };
+      await want('circle'); ok(cur === '라온 사람 원', '원 장면으로 안 바뀜: ' + cur);
+      await want('base'); ok(cur === '예배', '평소 장면으로 안 돌아옴: ' + cur);
+      cur = '설교'; await want('circle'); ok(cur === '설교', '다른 장면에서 바꿈: ' + cur);
+      // OBS 안의 자막 화면(window.obsstudio, 권한 낮음)이 실제로 바라는 장면을 보냄
+      cur = '예배';
+      await ov.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.obsstudio = { getControlLevel: f => f(1) };' });
+      await ov.go(BASE + '/overlay?nohint', 1200);
+      ok(await until(() => cur === '라온 사람 원', 5000), '그림 장에서 원 장면으로 안 감: ' + cur);
+      await api('POST', '/api/live', { index: 1 });
+      ok(await until(() => cur === '예배', 5000), '글자 장에서 평소 장면으로 안 옴: ' + cur);
+      camSize = [0, 0];
+      const off = await api('POST', '/api/obscircle', {}, { allowFail: true });
+      ok(off.status === 400 && /안 들어오고/.test(off.error), '카메라 꺼짐 안내: ' + JSON.stringify(off));
+      camSize = [1920, 1080];
+      const db1 = await api('GET', '/api/obscircle'); ok(db1.made, '만든 표시가 없음');
+      // 화면: 창에서 카메라를 보고 단추로 맞춤
+      await openControl();
+      await c.eval(`(openOBS(), document.querySelector('#ocBox').closest('details').open = true)`);
+      ok(await seen(`!!document.querySelector('#ocGo') && !!document.querySelector('#ocImg')`, 8000), '창에 원 설정이 없음');
+      await c.eval(`(document.querySelector('#ocZoom').value = 1, document.querySelector('#ocX').value = 0, document.querySelector('#ocGo').click(), 1)`);
+      ok(await until(() => cam().cropLeft === 420, 5000), '단추로 안 맞춰짐');
+      await c.eval(`(closeDlg(), 1)`);
+      ok(!ov.errors.length, '오류: ' + ov.errors.join(' | '));
+    } finally {
+      ov.close(); await api('POST', '/api/live', { hold: false });
+      await api('PUT', '/api/style', style0); await api('PUT', '/api/settings', { obsScenes: { base: '', pip: '', circle: '' } });
+      await api('PUT', '/api/obsws', { on: false, pw: '' }); fake.close();
+      await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/media/oc_pic.png');
+    }
+    noErr();
+  });
   await check('⤡ 그림 자리 옮기기: 가운데를 끌면 예배당 화면·방송에서도 그림 자리가 바뀜 · [모든 장에 같게]면 PPT 그림 장 모두 같은 크기·자리 (글자 장은 그대로)', async () => {
     const media = await api('GET', '/api/media');
     const pic = media.find(m => /\.(png|jpe?g|webp)$/i.test(m.name)) || media[0];

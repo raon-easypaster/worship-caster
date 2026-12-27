@@ -157,6 +157,15 @@
     '보내지 않기': "Don't send", '자막 위치': 'Caption position', '바 진하기': 'Bar opacity', '위': 'Top', '아래': 'Bottom',
     '오른쪽 위': 'Top right', '오른쪽 중간': 'Middle right', '오른쪽 아래': 'Bottom right', '왼쪽 위': 'Top left', '왼쪽 중간': 'Middle left', '왼쪽 아래': 'Bottom left',
     '위 가운데': 'Top center', '아래 가운데': 'Bottom center', '가운데': 'Center', '왼쪽': 'Left', '오른쪽': 'Right', '구석에 작게': 'Small in a corner',
+    '⭕ 원 장면 만들기': '⭕ Create circle scene', '📷 카메라 다시 보기': '📷 Refresh camera', '얼굴 키우기': 'Zoom face', '좌우': 'Left/right', '상하': 'Up/down',
+    '쓰려면 먼저 이 창 아래쪽의 「OBS WebSocket」을 켜고 연결해 주세요.': 'To use this, turn on and connect “OBS WebSocket” further down in this window.',
+    '맞췄습니다 — OBS의 「라온 사람 원」 장면을 확인해 보세요': 'Done — check the “라온 사람 원” scene in OBS',
+    '맞췄습니다 — 원이 나오게 하려면 자막 스타일의 그림 보내기를 「화면 가득 + 사람 원」으로 바꾸세요': 'Done — to show the circle, set Pictures to “Full screen + camera circle”',
+    'OBS 와 연결되어 있지 않습니다 — 아래 「OBS WebSocket」 을 먼저 켜 주세요': 'Not connected to OBS — turn on “OBS WebSocket” below first',
+    '평소 장면을 먼저 고르고 [장면 저장]을 눌러 주세요': 'Choose the normal scene and press [Save scenes] first',
+    'OBS 에서 이 프로그램의 자막 브라우저 소스를 찾지 못했습니다 — 먼저 자막 주소를 OBS 에 넣어 주세요': 'This program’s caption browser source was not found in OBS — add the caption URL to OBS first',
+    '카메라 소스를 골라 주세요': 'Choose the camera source',
+
     // ── 도구 ──
     '🧰 도구': '🧰 Tools', '⏱ 타이머': '⏱ Timer', '타이머': 'Timer', '💬 무대 메시지': '💬 Stage Message', '🏷 이름 자막': '🏷 Name Caption', '⏩ 자동 넘김': '⏩ Auto Advance',
     '이름 (예: 예배 시작까지)': 'Label (e.g. Service starts in)', '시각을 고르세요': 'Choose a time', '화면 가득 크게': 'Full screen', 'TV만': 'TV only',
@@ -636,6 +645,9 @@
   };
   // 숫자·이름이 들어가는 문장
   const RX = [
+    [/^OBS 에 「(.+)」 장면이 이미 있습니다 — 그 장면의 이름을 바꾸거나 지운 뒤 다시 눌러 주세요$/, 'OBS already has a “$1” scene — rename or delete it, then try again'],
+    [/^평소 장면에 「(.+)」 소스가 없습니다 — 카메라를 다시 골라 주세요$/, 'The normal scene has no “$1” source — choose the camera again'],
+    [/^「(.+)」 화면이 OBS 에 안 들어오고 있습니다 — 카메라를 켜고 다시 눌러 주세요$/, 'OBS gets no picture from “$1” — turn the camera on and try again'],
     [/^곡 구성을 붙였습니다 — (.+)$/, 'Sections tagged — $1'],
     [/^'(.+)' 순서로 바꿨습니다$/, "Switched to '$1'"], [/^'(.+)' 순서를 저장했습니다$/, "Saved '$1'"], [/^'(.+)' 순서를 지웠습니다$/, "Deleted '$1'"],
     [/^'(.+)'에 저장$/, "Save to '$1'"], [/^순서: (.+)$/, 'Order: $1'], [/^'(.+)' 순서가 이미 있습니다\. 바꿔 쓸까요\?$/, "'$1' already exists. Replace it?"],
