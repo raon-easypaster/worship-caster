@@ -165,6 +165,7 @@
     '평소 장면을 먼저 고르고 [장면 저장]을 눌러 주세요': 'Choose the normal scene and press [Save scenes] first',
     'OBS 에서 이 프로그램의 자막 브라우저 소스를 찾지 못했습니다 — 먼저 자막 주소를 OBS 에 넣어 주세요': 'This program’s caption browser source was not found in OBS — add the caption URL to OBS first',
     '카메라 소스를 골라 주세요': 'Choose the camera source',
+    '📌 화면 고정 중입니다 — 고정을 풀고 맞춰 주세요 (방송 카메라가 바로 움직입니다)': '📌 Screen is frozen — unfreeze first (the stream camera would move at once)',
 
     // ── 도구 ──
     '🧰 도구': '🧰 Tools', '⏱ 타이머': '⏱ Timer', '타이머': 'Timer', '💬 무대 메시지': '💬 Stage Message', '🏷 이름 자막': '🏷 Name Caption', '⏩ 자동 넘김': '⏩ Auto Advance',
@@ -645,6 +646,7 @@
   };
   // 숫자·이름이 들어가는 문장
   const RX = [
+    [/^OBS 에 평소 장면 「(.+)」이\(가\) 없습니다 — 평소 장면을 다시 골라 주세요$/, 'OBS has no scene “$1” — choose the normal scene again'],
     [/^OBS 에 「(.+)」 장면이 이미 있습니다 — 그 장면의 이름을 바꾸거나 지운 뒤 다시 눌러 주세요$/, 'OBS already has a “$1” scene — rename or delete it, then try again'],
     [/^평소 장면에 「(.+)」 소스가 없습니다 — 카메라를 다시 골라 주세요$/, 'The normal scene has no “$1” source — choose the camera again'],
     [/^「(.+)」 화면이 OBS 에 안 들어오고 있습니다 — 카메라를 켜고 다시 눌러 주세요$/, 'OBS gets no picture from “$1” — turn the camera on and try again'],

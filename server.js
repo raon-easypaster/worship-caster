@@ -1183,7 +1183,8 @@ function cleanRestore(src) {
       titleLogo: TITLE_LOGO_RE.test(S0.titleLogo) ? S0.titleLogo : '',
       logoStyle: cleanLogoStyle(S0.logoStyle, store.DEFAULT_LOGO),
       obsScenes: { base: t(S0.obsScenes?.base, 100), pip: t(S0.obsScenes?.pip, 100), circle: t(S0.obsScenes?.circle, 100) },
-      obsCircleAuto: { ...require('./lib/obscircle').clean(S0.obsCircleAuto), made: !!S0.obsCircleAuto?.made },
+      obsCircleAuto: { ...require('./lib/obscircle').clean(S0.obsCircleAuto), made: !!S0.obsCircleAuto?.made,
+        items: (Array.isArray(S0.obsCircleAuto?.items) ? S0.obsCircleAuto.items : []).slice(0, 40).map(x => t(x, 200)), key: t(S0.obsCircleAuto?.key, 20) },
       bibleFolders: folders,
       themes: cleanThemes(S0.themes),
       themeDefaults: cleanThemeDefaults(S0.themeDefaults, cleanThemes(S0.themes)),
@@ -1351,8 +1352,10 @@ function circleApply(want) {   // 한 번에 하나씩
   const run = circleBusy.then(async () => {
     const cfg = db.settings.obsCircleAuto || {}, set = { ...obsCircle.clean({ ...cfg, ...want }) }, ov = db.style.overlay || {};
     const names = db.settings.obsScenes || {};
-    const r = await obsCircle.build(obsWatch.req, { ...set, base: names.base, size: ov.circSize || 30, pos: ov.circPos || 'br', port: PORT, ours: !!cfg.made });
-    db.settings.obsCircleAuto = { ...set, camera: r.camera, made: true };
+    const key = circleKey();
+    const r = await obsCircle.build(obsWatch.req, { ...set, base: String(want?.base || names.base || ''), size: ov.circSize || 30, pos: ov.circPos || 'br', port: PORT,
+      ours: !!cfg.made, mine: cfg.items || [], onCreate: () => { db.settings.obsCircleAuto = { ...set, made: true, items: [] }; changed(); } });
+    db.settings.obsCircleAuto = { ...set, camera: r.camera, made: true, items: r.items, key };
     db.settings.obsScenes = { pip: '', ...names, base: r.base, circle: r.scene };
     circleErr = ''; changed(); pushLive();
     return r;
@@ -1364,14 +1367,14 @@ const circleKey = () => `${db.style.overlay?.circSize || 30}|${db.style.overlay?
 function circleFollow() {   // 원의 크기·자리가 바뀜 → 잠깐 모았다가 카메라도 옮김 (📌 고정 중에는 풀 때)
   clearTimeout(circleTimer);
   circleTimer = setTimeout(() => {
-    if (held || !db.settings.obsCircleAuto?.made || db.settings.obsScenes?.circle !== obsCircle.SCENE || !obsWatch.connected) return;
+    if (held || !db.settings.obsCircleAuto?.made || db.settings.obsCircleAuto.key === circleKey() || db.settings.obsScenes?.circle !== obsCircle.SCENE || !obsWatch.connected) return;
     circleApply().catch(e => console.log('사람 원 장면 맞추기 실패:', e.message));
   }, 400);
 }
 app.get('/api/obscircle', needLocal, async (req, res) => {
   const cfg = db.settings.obsCircleAuto || {}, out = { connected: obsWatch.connected, ...obsCircle.clean(cfg), made: !!cfg.made, error: circleErr, cameras: [], base: '' };
   if (obsWatch.connected) {
-    try { const c = await obsCircle.cameras(obsWatch.req, db.settings.obsScenes?.base); out.cameras = c.list; out.base = c.base; } catch (e) { out.error = e.message; }
+    try { const c = await obsCircle.cameras(obsWatch.req, String(req.query.base || db.settings.obsScenes?.base || '')); out.cameras = c.list; out.base = c.base; } catch (e) { out.error = e.message; }
   }
   res.json(out);
 });
@@ -1383,6 +1386,7 @@ app.get('/api/obscircle/shot', needLocal, async (req, res) => {
 });
 app.post('/api/obscircle', needLocal, async (req, res) => {
   if (!obsWatch.connected) return res.status(400).json({ error: 'OBS 와 연결되어 있지 않습니다 — 아래 「OBS WebSocket」 을 먼저 켜 주세요' });
+  if (held) return res.status(400).json({ error: '📌 화면 고정 중입니다 — 고정을 풀고 맞춰 주세요 (방송 카메라가 바로 움직입니다)' });
   try { const r = await circleApply(req.body || {}); res.json({ ok: true, ...r, imgMode: db.style.overlay?.imgMode || 'full' }); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });

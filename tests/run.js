@@ -2503,6 +2503,7 @@ async function main() {
         if (t === 'RemoveSceneItem') L.splice(L.indexOf(it), 1);
         if (t === 'SetSceneItemIndex') { L.splice(L.indexOf(it), 1); L.splice(d.sceneItemIndex, 0, it); }
         if (t === 'SetSceneItemTransform') Object.assign(it.t, d.sceneItemTransform);
+        if (t === 'CreateInput') calls.push('input');
         if (t === 'GetSceneItemTransform') { const s = it.sourceName === '비디오 캡처' ? camSize : [1920, 1080]; data = { sceneItemTransform: { ...it.t, sourceWidth: s[0], sourceHeight: s[1] } }; }
         if (t === 'GetVideoSettings') data = { baseWidth: 1280, baseHeight: 720 };
         if (t === 'GetInputList') data = { inputs: [{ inputName: '자막' }] };
@@ -2528,6 +2529,13 @@ async function main() {
       const mine = await api('POST', '/api/obscircle', { camera: '비디오 캡처' }, { allowFail: true });
       ok(mine.status === 400 && /이미 있습니다/.test(mine.error) && !scenes['라온 사람 원'].length, '남의 장면을 건드림: ' + JSON.stringify(mine));
       delete scenes['라온 사람 원'];
+      // 처음 누를 때 카메라가 꺼져 있으면: 장면을 만들지 않고, 켠 뒤 다시 누르면 됨
+      camSize = [0, 0];
+      const first = await api('POST', '/api/obscircle', { camera: '비디오 캡처' }, { allowFail: true });
+      ok(first.status === 400 && /안 들어오고/.test(first.error) && !scenes['라온 사람 원'], '꺼진 카메라로 장면이 남음: ' + JSON.stringify(first));
+      camSize = [1920, 1080];
+      const gone = await api('POST', '/api/obscircle', { base: '없는 장면' }, { allowFail: true });
+      ok(gone.status === 400 && /없습니다/.test(gone.error), '없는 평소 장면: ' + JSON.stringify(gone));
       const r = await api('POST', '/api/obscircle', { camera: '비디오 캡처' });
       const made = () => scenes['라온 사람 원'];
       const cam = () => made().find(x => x.sourceName === '비디오 캡처').t;
@@ -2551,14 +2559,20 @@ async function main() {
       ok(made().length === n && cam().cropLeft === 1380 && cam().cropRight === 0 && cam().cropTop === 270, '다시 누름: ' + JSON.stringify(cam()));
       const st = await api('GET', '/api/state');
       ok(st.settings.obsScenes.circle === '라온 사람 원' && st.settings.obsScenes.base === '예배', JSON.stringify(st.settings.obsScenes));
+      kinds['로고'] = 'image_source'; made().push(item('로고'));   // 사용자가 더 넣은 것
       await circle({ circPos: 'tl', circSize: 40 });
       ok(await until(() => cam().positionX < 640 && cam().positionY < 360, 5000), '원 자리를 바꿔도 카메라가 안 따라옴');
       await sleep(600); await same();
+      ok(made().map(x => x.sourceName).includes('로고') && made()[0].sourceName === '비디오 캡처' && made().at(-1).sourceName === '자막', '사용자가 넣은 것이 지워지거나 순서가 틀림: ' + made().map(x => x.sourceName));
       await api('POST', '/api/live', { hold: true });
       await circle({ circPos: 'br' }); await sleep(1200);
       ok(cam().positionX < 640, '📌 고정 중에 카메라가 옮겨짐');
+      ok((await api('POST', '/api/obscircle', {}, { allowFail: true })).status === 400, '📌 고정 중에 원 맞추기가 됨');
       await api('POST', '/api/live', { hold: false });
       ok(await until(() => cam().positionX > 640, 5000), '풀어도 카메라가 안 옮겨짐');
+      cam().positionY = 12345;   // OBS 에서 손으로 옮긴 자리
+      await api('POST', '/api/live', { hold: true }); await api('POST', '/api/live', { hold: false }); await sleep(1200);
+      ok(cam().positionY === 12345, '원을 안 바꿨는데 손으로 옮긴 카메라를 덮어씀');
       // 장면 전환 권한이 없을 때: 자막 화면이 바라는 장면을 서버가 바꿈
       const want = async w => { await ov.eval(`(() => { const s = new WebSocket('ws://' + location.host + '/ws'); s.onopen = () => { s.send(JSON.stringify({ type: 'obsWant', want: '${w}' })); setTimeout(() => s.close(), 200); }; return 1; })()`); await sleep(700); };
       await want('circle'); ok(cur === '라온 사람 원', '원 장면으로 안 바뀜: ' + cur);

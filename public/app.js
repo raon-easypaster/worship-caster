@@ -2358,7 +2358,8 @@ function openStyle(pre, tab) {
 
 // ⭕ 사람 원 장면 자동 만들기: 카메라를 고르고 얼굴 자리를 맞춤
 async function obsCircleBox(box) {
-  const c = await api('GET', '/api/obscircle').catch(() => null);
+  const baseNow = () => document.getElementById('obsBase')?.value.trim() || '';   // 아직 [장면 저장]을 안 눌렀어도 고른 값을 씀
+  const c = await api('GET', '/api/obscircle?base=' + encodeURIComponent(baseNow())).catch(() => null);
   if (!box.isConnected || !c) return;
   if (!c.connected) { box.innerHTML = '<p class="muted small" style="margin:0">쓰려면 먼저 이 창 아래쪽의 「OBS WebSocket」을 켜고 연결해 주세요.</p>'; return; }
   const cam = c.camera && c.cameras.some(x => x.name === c.camera) ? c.camera : (c.cameras.find(x => x.likely) || c.cameras[0])?.name || '';
@@ -2369,7 +2370,7 @@ async function obsCircleBox(box) {
     <div class="row" style="margin-top:6px"><button class="btn small" id="ocShot">📷 카메라 다시 보기</button><button class="btn small primary" id="ocGo">⭕ 원 장면 만들기</button></div>
     <p class="small muted" id="ocMsg" style="margin:4px 0 0">${esc(c.error || '')}</p>`;
   const q = id => box.querySelector('#' + id);
-  const val = () => ({ camera: q('ocCam').value, zoom: +q('ocZoom').value, dx: +q('ocX').value, dy: +q('ocY').value });
+  const val = () => ({ base: baseNow(), camera: q('ocCam').value, zoom: +q('ocZoom').value, dx: +q('ocX').value, dy: +q('ocY').value });
   let made = c.made, timer = null;
   const ring = () => {   // 사진 위에 원에 담기는 곳을 그려 보임
     const im = q('ocImg'), el = q('ocRing'); if (!im.naturalWidth) { el.style.display = 'none'; return; }
@@ -2397,6 +2398,8 @@ async function obsCircleBox(box) {
   q('ocCam').onchange = () => { q('ocImg').removeAttribute('src'); ring(); shot(); if (made) apply(); };
   for (const id of ['ocZoom', 'ocX', 'ocY']) q(id).oninput = () => { ring(); clearTimeout(timer); if (made) timer = setTimeout(apply, 300); };
   q('ocShot').onclick = shot; q('ocGo').onclick = apply;
+  const sel = document.getElementById('obsBase');
+  if (sel) sel.onchange = () => { if (box.isConnected) obsCircleBox(box); };
   shot();
 }
 
@@ -2458,7 +2461,7 @@ function openOBS() {
       </ol>
       <p class="small muted" style="margin:4px 0 0">The 👤 Camera only (P) button on the main screen sends just the camera instead of the picture.</p>
       <details style="margin-top:6px"><summary class="small">⭕ Camera circle — a round hole instead of a box (optional)</summary>
-        <p class="small" style="margin:4px 0 0">With Send pictures set to 'Full screen + camera circle', the camera shows through a round hole in the picture. For the face to fill the circle, make one more scene (e.g. <b>Worship-Circle</b>) with the caption source on top and the camera <b>below</b> it, shrunk so the face sits in the circle, and type it in 'Camera circle scene' below.</p></details></div>`
+        <p class="small" style="margin:4px 0 0">With Send pictures set to 'Full screen + camera circle', the camera shows through a round hole in the picture. For the face to fill the circle, make one more scene (e.g. <b>Worship-Circle</b>) with the caption source on top and the camera <b>below</b> it, shrunk so the face sits in the circle, and type it in 'Camera circle scene' below.</p><div id="ocBox" class="small" style="margin-top:6px"></div><p class="muted small" style="margin:4px 0 0">With OBS WebSocket connected, the button above builds the circle scene for you.</p></details></div>`
       : `<p class="small" style="margin:6px 0 4px"><b>무엇을 하나요?</b> 악보·PPT 같은 그림을 유튜브에 보내면 그림이 화면을 꽉 채워 설교자가 안 보입니다. 이것을 해 두면 <b>그림이 나가는 동안에만 오른쪽 아래에 카메라가 작게</b> 함께 나가고, 글자 자막으로 돌아오면 원래 화면으로 돌아갑니다. (안 써도 됩니다)</p>
       <div style="display:flex;gap:14px;align-items:center;margin:6px 0 8px;flex-wrap:wrap">
         <div style="text-align:center"><div style="width:150px;height:84px;border-radius:6px;background:#3b4a63;color:#fff;position:relative;font-size:12px;display:flex;align-items:center;justify-content:center">📷 카메라<div style="position:absolute;left:8px;right:8px;bottom:6px;background:rgba(11,29,58,.85);border-radius:3px;font-size:10px;padding:2px">자막 바</div></div><div class="small muted">글자 자막일 때</div></div>
