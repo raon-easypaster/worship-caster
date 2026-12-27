@@ -1380,7 +1380,7 @@ async function main() {
     await api('PUT', '/api/current-service', { id: before });
     noErr();
   });
-  await check('📌 화면 고정: 눌러도·Esc·숫자 키·고쳐 저장·스타일 바꿈에도 예배당·방송 화면은 그대로 · 화면을 새로 열어도 유지 · 풀면 보던 슬라이드 (사용자 의견: 편집하는 장면이 나감)', async () => {
+  await check('📌 화면 고정: 송출 화면만 고정 — 슬라이드·숫자 키·Esc·고쳐 저장·스타일 바꿈에도 예배당·방송 화면은 그대로이고 운영 화면은 다 됨 · 화면을 새로 열어도 유지 · 풀면 고른 것이 나감 · 나가던 영상 유지 (사용자 의견: 편집하는 장면이 나감)', async () => {
     const it = await api('POST', '/api/items', { type: 'song', title: '고정시험', slides: [{ text: '기도로 준비합시다' }, { text: '둘째장' }] });
     const size0 = (await api('GET', '/api/state')).style.main.size;
     const pages = [];
@@ -1393,14 +1393,20 @@ async function main() {
       ok(await shows(out, '기도로 준비합시다') && await shows(ov, '기도로 준비합시다'), '처음 화면이 안 나감');
       await c.eval(`(document.querySelector('#holdBtn').click(), 1)`);
       ok(await seen(`!!snap.hold && !document.querySelector('#holdBar').classList.contains('hidden')`), '고정 표시가 안 뜸');
-      for (const b of [{ index: 1 }, { step: 1 }, { reset: true }, { black: true }, { mediaBg: null }, { yt: { open: 'https://youtu.be/aaaaaaaaaaa' } }]) {
-        const r = await api('POST', '/api/live', b).catch(e => e);
-        ok(r instanceof Error || r.error, '고정 중에 통과함: ' + JSON.stringify(b));
+      // 송출 화면만 붙잡음: 운영 화면에서는 슬라이드를 누르면 고른 것이 바뀌고, 화면은 그대로
+      await c.eval(`(async () => { await reload(); select(${JSON.stringify(it.id)}); return 1; })()`);
+      await c.eval(`(document.querySelector('#slides .slide[data-item="${it.id}"][data-i="1"]').click(), 1)`);
+      ok(await seen(`snap.live.index === 1 && !!snap.hold && document.querySelector('#slides .slide.live[data-item="${it.id}"]')?.dataset.i === '1'`), '고정 중에 슬라이드를 못 고름');
+      ok(await seen(`document.querySelector('#liveInfo').textContent.includes('풀면: 고정시험 2/2')`), '풀면 나갈 것이 안 보임');
+      ok(await seen(`document.querySelector('#pvMain').innerText.includes('기도로 준비합시다')`), '미리보기가 실제 화면과 다름');
+      await c.eval(`(document.activeElement?.blur(), document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true })), 1)`);
+      ok(await seen(`snap.live.index === 0`), '고정 중에 숫자 키가 안 됨');
+      for (const b of [{ step: 1 }, { black: true }, { reset: true }, { mediaBg: null }, { index: 1 }]) {
+        const r = await api('POST', '/api/live', b);
+        ok(!r.error && r.hold && r.hold.live.index === 0 && !r.hold.live.black && !r.hold.live.clear, '고정 중 송출 화면이 바뀜: ' + JSON.stringify(b));
       }
-      await c.eval(`(document.querySelector('#reset').click(), goLive({ itemId: ${JSON.stringify(it.id)}, index: 1 }).catch(() => {}), 1)`);
-      await c.eval(`(async () => { await reload(); select(${JSON.stringify(it.id)}); document.activeElement?.blur(); document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true })); return 1; })()`);
-      await sleep(300);
-      ok((await api('GET', '/api/state')).live.live.index === 0, '숫자 키가 통과함');
+      ok(await shows(out, '기도로 준비합시다') && !(await out.eval(`document.body.innerText.includes('둘째장')`)), '고정 중에 예배당 화면이 바뀜');
+      await api('POST', '/api/live', { itemId: it.id, index: 0 });
       // 고정 중에도 반주는 틀고 끌 수 있음 (화면은 그대로)
       const au = await api('POST', '/api/items', { type: 'audio', title: '고정반주', slides: [{ text: '' }], audio: { src: '/media/hold_bgm.mp3' } });
       try {
@@ -1430,6 +1436,18 @@ async function main() {
       ok(await shows(out, '고치는 중인 글'), '푼 뒤에 고친 글이 안 나옴');
       await api('POST', '/api/live', { step: 1 });
       ok(await shows(out, '둘째장'), '푼 뒤에 안 넘어감');
+      // 고정 중에 고른 것이 풀 때 나감
+      await api('POST', '/api/live', { hold: true }); await api('POST', '/api/live', { index: 0 }); await api('POST', '/api/live', { hold: false });
+      ok(await shows(out, '고치는 중인 글'), '고정 중에 고른 장이 풀 때 안 나감');
+      // 나가던 영상은 고정 중에 모두 끄기·다른 영상 띄우기에도 그대로, ⏹ 영상 끄기를 직접 누르면 꺼짐
+      await api('POST', '/api/live', { yt: { open: 'https://youtu.be/aaaaaaaaaaa' } }); await api('POST', '/api/live', { hold: true });
+      let y = await api('POST', '/api/live', { reset: true });
+      ok(!y.live.yt && y.hold.live.yt?.id === 'aaaaaaaaaaa', '모두 끄기에 송출 영상이 사라짐');
+      y = await api('POST', '/api/live', { yt: { open: 'https://youtu.be/bbbbbbbbbbb' } });
+      ok(y.live.yt.id === 'bbbbbbbbbbb' && y.hold.live.yt?.id === 'aaaaaaaaaaa', '다른 영상을 띄우면 송출 영상이 바뀜');
+      y = await api('POST', '/api/live', { yt: null });
+      ok(!y.hold.live.yt, '영상 끄기를 눌러도 송출 영상이 남음');
+      await api('POST', '/api/live', { hold: false });
       ok(!pages.some(p => p.errors.length), '송출 화면 오류: ' + pages.flatMap(p => p.errors).join(' | '));
     } finally { pages.forEach(p => p.close()); await api('POST', '/api/live', { hold: false }); await api('PUT', '/api/style', { main: { size: size0 } }); await api('DELETE', '/api/items/' + it.id); }
     noErr();
