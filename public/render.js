@@ -430,7 +430,9 @@
     const ibs = img && bx ? boxCss(bx) : '';
     if (img) inner += isVideo(img) && still ? vstill(img, 'wc-img', ibs) : isVideo(img) ? `<video disablepictureinpicture class="wc-img" src="${esc(img)}" autoplay muted loop playsinline${ibs ? ` style="${ibs}"` : ''}></video>` : `<div class="wc-img" style="${ibs}background-image:url('${esc(img)}')"></div>`;
     if (s.elements && s.elements.length) return inner + elementsHTML(s);
-    const jc = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[st.valign] || 'center';
+    const jc = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[pick(s.valign, ['top', 'middle', 'bottom'], st.valign)] || 'center';
+    // 이 슬라이드만 위·아래 미세 조정 (화면 높이의 %, - 위로 · + 아래로) — 자막 스타일의 여백·세로 조정이나 글상자 자리에 더해서
+    const ny = num(s.ny, 0, -30, 30), mv = ny ? `transform:translateY(${ny}cqh);` : '';
     const ref = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh;color:${st.refColor}">${esc(s.ref)}</div>` : '';
     const lines = String(s.text || '').split('\n');
     // 슬라이드마다 글자 색 (✎ 편집·빠른 수정에서 고름) — 정하면 이 슬라이드만 모양(테마)·자막 스타일의 글자 색 대신
@@ -454,12 +456,12 @@
     const tb = tboxOf(s);   // 이 슬라이드만 글상자를 정했으면 자막 스타일의 여백·자리 대신
     if (scrollOn(snap, 'main')) {
       const rf = s.ref ? `<div class="wc-ref" style="font-size:${(st.size * 0.6).toFixed(2)}cqh">${esc(s.ref)}</div>` : '';
-      return inner + `<div class="wc-scrollwrap" style="${tb ? boxCss(tb) : areaCss(st, true)}"><div class="wc-scroll"><i class="wc-rod"></i>
+      return inner + `<div class="wc-scrollwrap" style="${tb ? boxCss(tb) : areaCss(st, true)}${mv}"><div class="wc-scroll"><i class="wc-rod"></i>
         <div class="wc-paper" style="justify-content:${jc};text-align:${al}">
         <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;font-weight:${st.bold ? 700 : 400};
           line-height:${lhFor(s.text || '', st.lineHeight)}${sc ? `;color:${sc}` : ''}">${body}</div>${rf}</div><i class="wc-rod"></i></div></div>`;
     }
-    return inner + `<div class="wc-textwrap" style="${tb ? boxCss(tb) : areaCss(st)}justify-content:${jc};text-align:${al}">
+    return inner + `<div class="wc-textwrap" style="${tb ? boxCss(tb) : areaCss(st)}${mv}justify-content:${jc};text-align:${al}">
       <div class="wc-text-main" dir="auto" style="font-family:${st.font};font-size:${fsz}cqh;color:${sc || st.color};font-weight:${st.bold ? 700 : 400};
         line-height:${lhFor(s.text || '', st.lineHeight)};text-shadow:${textShadow(st)};${st.strokeWidth ? `-webkit-text-stroke:${st.strokeWidth / 10}cqh ${st.stroke};paint-order:stroke fill;` : ''}">${body}</div>${ref}</div>`;
   }

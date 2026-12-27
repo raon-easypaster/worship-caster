@@ -3050,6 +3050,52 @@ async function main() {
     } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
     ok((await api('GET', '/api/media?bg=1')).some(m => m.url === u), '영상 자료를 지웠는데 미디어 배경 목록에 다시 안 나옴');
   });
+  await check('🎨 내 모양에 정렬 담기 (목사님 요청: 전체를 한 번에): 모든 슬라이드에 적용 · 슬라이드에 정한 것이 먼저 · 정하지 않은 모양은 그대로 · 이상한 값은 버림', async () => {
+    const bad = (await api('PUT', '/api/themes/my_alignbad', { name: 'x', align: 'x"', valign: 'up', textY: 'a' })).theme;
+    ok(bad.align === undefined && bad.valign === undefined && bad.textY === undefined, '이상한 값을 받아들임: ' + JSON.stringify(bad));
+    await api('DELETE', '/api/themes/my_alignbad');
+    const th = (await api('PUT', '/api/themes/my_aligntop', { name: '위 왼쪽', align: 'left', valign: 'top', textY: 8 })).theme;
+    ok(th.align === 'left' && th.valign === 'top' && th.textY === 8, '모양에 정렬이 저장 안 됨: ' + JSON.stringify(th));
+    const it = await api('POST', '/api/items', { type: 'text', title: '모양 정렬 점검', theme: 'my_aligntop', slides: [{ text: '하나' }, { text: '둘' }, { text: '셋', valign: 'bottom', align: 'right' }] });
+    const m = `(() => { const w = document.querySelector('#screen .wc-textwrap'); if (!w) return 'null'; return [w.style.justifyContent, w.style.textAlign, w.style.top].join('|'); })()`;
+    try {
+      await c.go(BASE + '/output?nohint', 1000);
+      const seenAt = [];
+      for (const index of [0, 1, 2]) { await api('POST', '/api/live', { itemId: it.id, index }); await sleep(700); seenAt.push(await c.eval(m)); }
+      ok(seenAt[0] === seenAt[1] && seenAt[0].startsWith('flex-start|left|') && seenAt[0].split('|')[2], '모든 슬라이드에 적용이 안 됨: ' + JSON.stringify(seenAt));
+      ok(seenAt[2].startsWith('flex-end|right|'), '슬라이드에 정한 정렬이 먼저가 아님: ' + JSON.stringify(seenAt));
+      await openControl();
+      await c.eval(`(openThemeEditor('my_aligntop'), 1)`);
+      ok(await seen(`document.querySelector('#tmAlign')?.value === 'left' && document.querySelector('#tmValign').value === 'top' && document.querySelector('#tmTextY').value === '8'`), '모양 고치기 창에 저장된 정렬이 안 보임');
+      noErr();
+    } finally { await api('POST', '/api/live', { itemId: null }); await api('DELETE', '/api/items/' + it.id); await api('DELETE', '/api/themes/my_aligntop'); }
+  });
+  await check('↕ 슬라이드마다 위·가운데·아래와 세로 미세 조정 (목사님 요청): 그 슬라이드만 · 저장 · 빠른 수정 칸 · 이상한 값은 버림', async () => {
+    const it = await api('POST', '/api/items', { type: 'text', title: '세로 정렬 점검', slides: [{ text: '위로', valign: 'top', ny: 10 }, { text: '그대로' }] });
+    const bad = await api('POST', '/api/items', { type: 'text', title: '이상한 세로값', slides: [{ text: 'x', valign: '"><b>', ny: 999 }, { text: 'y', ny: '1;x' }] });
+    ok(bad.slides[0].valign === undefined && bad.slides[0].ny === 30 && bad.slides[1].ny === undefined, '이상한 값을 받아들임: ' + JSON.stringify(bad.slides));
+    await api('DELETE', '/api/items/' + bad.id);
+    const m = `(() => { const s = document.querySelector('#screen'), w = s && s.querySelector('.wc-textwrap'); if (!w) return 'null';
+      return JSON.stringify({ jc: w.style.justifyContent, move: +((new DOMMatrix(getComputedStyle(w).transform === 'none' ? undefined : getComputedStyle(w).transform)).m42 / w.parentElement.clientHeight * 100).toFixed(1) }); })()`;
+    try {
+      await api('POST', '/api/live', { itemId: it.id, index: 1 });
+      await c.go(BASE + '/output?nohint', 1000);
+      const plain = JSON.parse(await c.eval(m));
+      await api('POST', '/api/live', { itemId: it.id, index: 0 }); await sleep(700);
+      const own = JSON.parse(await c.eval(m));
+      ok(own.jc === 'flex-start' && Math.abs(own.move - 10) < 0.5, '위 정렬·10% 내림이 안 됨: ' + JSON.stringify(own));
+      ok(plain.move === 0 && plain.jc !== 'flex-start', '정하지 않은 슬라이드까지 바뀜: ' + JSON.stringify(plain));
+      await openControl();
+      ok(await seen(`S.items.some(i => i.id === ${JSON.stringify(it.id)})`), '자료가 운영 화면에 안 들어옴');
+      await c.eval(`(quickEdit(item(${JSON.stringify(it.id)}), item(${JSON.stringify(it.id)}).slides[1]), 1)`);
+      ok(await seen(`!!document.querySelector('#qeFmt [data-f=valign]') && !!document.querySelector('#qeFmt [data-f=ny]')`), '빠른 수정 창에 세로 정렬 칸이 없음');
+      const start = await c.eval(`(() => { const e = document.querySelector('#qeFmt [data-f=ny]'); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); const v = e.value; e.value = '-5'; document.querySelector('#qeFmt [data-f=valign]').value = 'bottom'; document.querySelector('#qeSave').click(); return v; })()`);
+      ok(start === '0', '빈 미세 칸이 0에서 시작하지 않음: ' + start);
+      const g = await until(async () => { const x = (await api('GET', '/api/state')).items.find(i => i.id === it.id); return x.slides[1].valign === 'bottom' && x; });
+      ok(g && g.slides[1].ny === -5 && g.slides[0].ny === 10, '저장이 안 됨: ' + JSON.stringify(g && g.slides));
+      noErr();
+    } finally { await api('POST', '/api/live', { itemId: null }); await api('DELETE', '/api/items/' + it.id); }
+  });
   await check('🔠 슬라이드마다 정렬·글자 크기·첫 줄/나머지 줄 크기 (사용자 의견: 대표기도 / 김민지 권사) · 정하지 않은 슬라이드는 그대로 · 빠른 수정 창에서 고치고 빈칸이면 지움', async () => {
     const it = await api('POST', '/api/items', { type: 'text', title: '슬라이드 모양 점검', slides: [{ text: '대표기도\n김민지 권사', align: 'left', tsize: 150, h1: 120, h2: 70 }, { text: '그대로\n둘째 줄' }] });
     // 웹 편집기에서 온 이상한 값은 버림 (따옴표로 운영 화면 HTML을 깨뜨리지 못하게)

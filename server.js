@@ -122,6 +122,10 @@ function cleanTheme(t) {
   n('size', 1, 30); n('lineHeight', 0.8, 3);
   n('headSize', 0.6, 3); n('subSize', 0.3, 1.5);   // 첫 줄 제목 크기·나머지 줄 크기 (글자 크기의 몇 배, 없으면 예전 1.2 · 0.8)
   if (THEME_MOTIONS.includes(t.motion)) out.motion = t.motion;
+  // 정렬 (정했을 때만 — 없으면 🎨 자막 스타일대로): 모양 하나로 자료의 모든 슬라이드를 한 번에
+  if (['left', 'center', 'right'].includes(t.align)) out.align = t.align;
+  if (['top', 'middle', 'bottom'].includes(t.valign)) out.valign = t.valign;
+  n('textY', -30, 30);
   if (LOGO_RE.test(String(t.bgImg ?? ''))) out.bgImg = String(t.bgImg);   // 배경 사진·영상 (미디어)
   for (const k of ['headline', 'bold', 'shadow']) if (t[k] !== undefined && t[k] !== null && t[k] !== '') out[k] = !!t[k];
   return out;
@@ -164,10 +168,11 @@ function arrangeFields(b, it) {
   // 하나도 없으면 undefined → 저장(JSON)할 때 칸이 빠짐 (마지막 순서를 지운 경우도 지워짐)
   return arrs.length ? { arrs, arrName } : { arrs: undefined, arrName: undefined };
 }
-const SLIDE_FMT = { tsize: [30, 300], h1: [30, 300], h2: [20, 300] };
+const SLIDE_FMT = { tsize: [30, 300], h1: [30, 300], h2: [20, 300], ny: [-30, 30] };
 function cleanSlideFmt(x) {
   const y = { ...x };
   if (!['left', 'center', 'right'].includes(y.align)) delete y.align;
+  if (!['top', 'middle', 'bottom'].includes(y.valign)) delete y.valign;
   for (const [k, [lo, hi]] of Object.entries(SLIDE_FMT)) {
     const n = typeof y[k] === 'number' ? y[k] : NaN;
     if (Number.isFinite(n)) y[k] = Math.min(hi, Math.max(lo, Math.round(n))); else delete y[k];
