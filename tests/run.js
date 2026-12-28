@@ -3068,13 +3068,19 @@ async function main() {
       await api('POST', '/api/live', { itemId: it.id, index: 0 });
       const m0 = await look('/output?nohint', '.wc-ref', '.wc-text-main'), o0 = await look('/overlay', '.wc-ov-title', '.wc-ov-text');
       ok(Math.abs(m0.k - 0.6) < 0.03 && Math.abs(o0.k - 0.55) < 0.03, '기본 장절 크기가 예전과 다름: ' + JSON.stringify({ m0, o0 }));
-      await api('PUT', '/api/style', { main: {}, overlay: {}, byType: { ...(st0.byType || {}), bible: { main: { refColor: '#00ff00', refSize: 100 }, overlay: { refColor: '#ff0000', refSize: 80 } } } });
+      await api('PUT', '/api/style', { main: {}, overlay: {}, byType: { ...(st0.byType || {}), bible: { main: { refColor: '#00ff00', refSize: 100, refFont: 'serif' }, overlay: { refColor: '#ff0000', refSize: 80, refFont: 'monospace' } } } });
       const m1 = await look('/output?nohint', '.wc-ref', '.wc-text-main'), o1 = await look('/overlay', '.wc-ov-title', '.wc-ov-text');
       ok(m1.c === 'rgb(0, 255, 0)' && Math.abs(m1.k - 1) < 0.03, '예배당 장절 색·크기가 안 바뀜: ' + JSON.stringify(m1));
       ok(o1.c === 'rgb(255, 0, 0)' && Math.abs(o1.k - 0.8) < 0.03, '방송 장절 색·크기가 안 바뀜: ' + JSON.stringify(o1));
+      // 장절 글꼴: 고르면 장절만 바뀜, '기본'('')으로 되돌리면 저장에서 빠짐
+      const fam = async (url, sel) => { await c.go(BASE + url, 800); await sleep(400); return c.eval(`document.querySelector('#screen ${sel}').style.fontFamily`); };
+      const f1 = await fam('/output?nohint', '.wc-ref'), f2 = await fam('/overlay', '.wc-ov-title');   // 뒤에 다국어 예비 글꼴이 붙음
+      ok(f1.startsWith('serif,') && f2.startsWith('monospace,'), '장절 글꼴이 안 바뀜: ' + JSON.stringify([f1, f2]));
+      const back = await api('PUT', '/api/style', { main: { refFont: 'serif' }, overlay: {}, byType: (await api('GET', '/api/state')).style.byType });
+      ok(back.main.refFont === 'serif' && (await api('PUT', '/api/style', { main: { refFont: '' }, overlay: {}, byType: back.byType })).main.refFont === undefined, '기본으로 되돌리기가 안 됨');
       await openControl();
       await c.eval(`(openStyle(undefined, 'bible'), 1)`);
-      ok(await seen(`document.querySelector('#m_refColor')?.value === '#00ff00' && document.querySelector('#m_refSize').value === '100' && document.querySelector('#o_refSize').value === '80'`), '말씀 탭에 장절 칸·저장한 값이 안 보임');
+      ok(await seen(`document.querySelector('#m_refColor')?.value === '#00ff00' && document.querySelector('#m_refSize').value === '100' && document.querySelector('#o_refSize').value === '80' && !!document.querySelector('#m_refFont') && !!document.querySelector('#o_refFont')`), '말씀 탭에 장절 칸·저장한 값이 안 보임');
       noErr();
     } finally { await api('POST', '/api/live', { itemId: null }); await api('PUT', '/api/style', { main: {}, overlay: {}, byType: st0.byType || {} }); await api('DELETE', '/api/items/' + it.id); }
   });
@@ -4317,7 +4323,8 @@ async function main() {
     ok(await seen(`!!document.querySelector('#stRemote')`, 5000), '설정 창이 안 열림');
     const q = JSON.parse(await until(() => c.eval(`(() => { const im = [...document.querySelectorAll('.rm-qr img')]; return im.length && im.every(i => i.complete && i.naturalWidth > 0) ? JSON.stringify(im.map(i => i.dataset.qr)) : ''; })()`), 6000) || '[]');
     const st = await api('GET', '/api/state');
-    const want = [st.lan[0], st.host].filter(Boolean).map(h => `http://${h}:${st.port}/remote`);
+    const want = [st.lan[0]].filter(Boolean).map(   // 아이폰 이름 주소(.local) QR 은 안 열려 뺌 (목사님 요청) — 글자 주소는 남음
+      h => `http://${h}:${st.port}/remote`);
     ok(want.length && JSON.stringify(q) === JSON.stringify(want), 'QR이 리모컨 주소와 다르거나 그림이 안 나옴: ' + JSON.stringify({ q, want }));
     ok(await c.eval(`document.body.innerText.includes('휴대폰·태블릿에서 자막 넘기기 허용')`), '메뉴 이름이 휴대폰·태블릿으로 안 바뀜');
     // QR 그림 = 그 주소를 담은 QR (같은 부품으로 다시 만들어 견줌)

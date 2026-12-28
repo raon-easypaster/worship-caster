@@ -2244,6 +2244,8 @@ function openStyle(pre, tab) {
   const changedN = k => { const o = st.byType[k]; return o ? Object.keys(o.main || {}).length + Object.keys(o.overlay || {}).length : 0; };
   const fonts = allFonts().some(([v]) => v === V.main.font) ? allFonts() : [...allFonts(), [V.main.font, '지금 쓰는 글꼴']];
   const fontSel = (cur, id) => `<select id="${id}">${fonts.map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''} style="font-family:${esc(v)}">${n}</option>`).join('')}</select>`;
+  // 장절 글꼴: '' = 지금 그대로 (예배당은 기본 글꼴, 방송은 본문 글꼴)
+  const refFontSel = (cur, id) => `<select id="${id}" title="성경 장절의 글꼴"><option value="">기본</option>${allFonts().map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''} style="font-family:${esc(v)}">${n}</option>`).join('')}</select>`;
   const vidName = V.main.motionVideo ? decodeURIComponent(V.main.motionVideo.split('/').pop()) : '고르지 않음';
   const body = openDlg(`
     <div class="dlg-head"><h3>자막 스타일</h3><button class="icon" data-x>✕</button></div>
@@ -2272,7 +2274,8 @@ function openStyle(pre, tab) {
         <label>움직이는 배경</label><select id="m_motion">${Object.entries(WC.MOTIONS).map(([k, n]) => `<option value="${k}" ${k === (V.main.motion || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <label>배경 동영상</label><div class="row" style="margin:0"><span class="muted small grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(vidName)}</span><button class="btn sm" id="mvPick">동영상 고르기</button></div>
         ${T0 === 'bible' ? `<label>📜 두루마리 배경</label><input type="checkbox" id="m_scroll" ${V.main.scroll === true ? 'checked' : ''} title="말씀을 펼친 두루마리 위에 (먹색 글자)">` : ''}
-        ${T0 === 'bible' ? `<label>장절 색</label><input type="color" id="m_refColor" value="${esc(V.main.refColor || '#ffe9a8')}" title="성경 장절(예: 시편 23:1)의 색">
+        ${T0 === 'bible' ? `<label>장절 글꼴</label>${refFontSel(V.main.refFont || '', 'm_refFont')}
+        <label>장절 색</label><input type="color" id="m_refColor" value="${esc(V.main.refColor || '#ffe9a8')}" title="성경 장절(예: 시편 23:1)의 색">
         <label>장절 크기</label><input type="range" id="m_refSize" min="30" max="150" step="5" value="${esc(V.main.refSize ?? 60)}" title="본문 글자 크기의 %">` : ''}
         <label>움직이는 배경 켜기</label><input type="checkbox" id="m_motionOn" ${T0 ? 'disabled title="전체 탭에서 정합니다"' : ''} ${V.main.motionOn !== false ? 'checked' : ''}>
       </div><div id="sPvMain" class="wc-screen pv" style="margin-top:10px"></div>
@@ -2291,7 +2294,8 @@ function openStyle(pre, tab) {
         <label>위치</label><select id="o_position"><option value="bottom" ${V.overlay.position === 'bottom' ? 'selected' : ''}>아래</option><option value="middle" ${V.overlay.position === 'middle' ? 'selected' : ''}>가운데</option><option value="top" ${V.overlay.position === 'top' ? 'selected' : ''}>위</option></select>
         ${T0 === 'bible' ? `<label>📜 두루마리 자막 바</label><input type="checkbox" id="o_scroll" ${V.overlay.scroll === true ? 'checked' : ''} title="자막 바를 펼친 두루마리 모양으로 (먹색 글자)">` : ''}
         <label>곡명·구절 표시</label><input type="checkbox" id="o_showTitle" ${V.overlay.showTitle ? 'checked' : ''}>
-        ${T0 === 'bible' ? `<label>장절 색</label><input type="color" id="o_refColor" value="${esc(V.overlay.refColor || V.overlay.accent || '#ffd76a')}" title="방송 자막의 성경 장절 색 (바꾸지 않으면 강조 색)">
+        ${T0 === 'bible' ? `<label>장절 글꼴</label>${refFontSel(V.overlay.refFont || '', 'o_refFont')}
+        <label>장절 색</label><input type="color" id="o_refColor" value="${esc(V.overlay.refColor || V.overlay.accent || '#ffd76a')}" title="방송 자막의 성경 장절 색 (바꾸지 않으면 강조 색)">
         <label>장절 크기</label><input type="range" id="o_refSize" min="30" max="150" step="5" value="${esc(V.overlay.refSize ?? 55)}" title="방송 자막 글자 크기의 %">` : ''}
         <div class="form-sec">🖼 그림 보내기 (악보·사진·PPT)</div>
         <label>보내는 방식</label><select id="o_imgMode" title="악보·사진·PPT 그림 슬라이드를 방송에 어떻게 보낼지">
@@ -2858,7 +2862,7 @@ function openSettings() {
       </ol>
       ${S.lan[0] ? `<div class="muted" style="margin-top:6px">모든 휴대폰·태블릿</div><div class="copy row"><input readonly value="http://${esc(S.lan[0])}:${S.port}/remote"><button class="btn sm" data-copy="http://${esc(S.lan[0])}:${S.port}/remote">복사</button></div>` : ''}
       ${S.host ? `<div class="muted" style="margin-top:6px">아이폰·아이패드 — 공유기가 다시 켜져도 그대로</div><div class="copy row"><input readonly value="http://${esc(S.host)}:${S.port}/remote"><button class="btn sm" data-copy="http://${esc(S.host)}:${S.port}/remote">복사</button></div>` : ''}
-      <div class="row wrap rm-qrs" style="margin-top:8px;gap:16px;align-items:flex-start">${[[S.lan[0], '모든 휴대폰·태블릿'], [S.host, '아이폰·아이패드']].filter(([h]) => h).map(([h, t]) => { const u = `http://${h}:${S.port}/remote`; return `<figure class="rm-qr" style="margin:0;text-align:center"><img src="/api/qr.svg?u=${encodeURIComponent(u)}" alt="${esc(u)}" data-qr="${esc(u)}" width="150" height="150" style="background:#fff;border-radius:8px;display:block"><figcaption class="muted small" style="margin-top:4px">${t}<br>카메라로 비추세요</figcaption></figure>`; }).join('')}</div>
+      <div class="row wrap rm-qrs" style="margin-top:8px;gap:16px;align-items:flex-start">${[[S.lan[0], '모든 휴대폰·태블릿']].filter(([h]) => h).map(([h, t]) => { const u = `http://${h}:${S.port}/remote`; return `<figure class="rm-qr" style="margin:0;text-align:center"><img src="/api/qr.svg?u=${encodeURIComponent(u)}" alt="${esc(u)}" data-qr="${esc(u)}" width="150" height="150" style="background:#fff;border-radius:8px;display:block"><figcaption class="muted small" style="margin-top:4px">${t}<br>카메라로 비추세요</figcaption></figure>`; }).join('')}</div>
       <div class="muted" style="margin-top:6px">안 열리면: 같은 와이파이인지, 허용이 켜져 있는지 보세요. 공유기가 다시 켜지면 숫자 주소가 바뀌니 여기서 새 주소를 확인하세요.</div>
     </div>
     <h4 style="margin:18px 0 8px">🎨 모양 (테마)</h4>
@@ -2913,7 +2917,7 @@ function openSettings() {
     </div>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
       <a class="btn sm" href="https://raon-easypaster.github.io/worship-caster/" target="_blank" rel="noopener">받는 곳 열기</a></div>
-    <p class="muted small" style="margin-top:8px">라온예배송출 v0.30.2 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
+    <p class="muted small" style="margin-top:8px">라온예배송출 v0.30.3 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
     <div class="dlg-foot"><button class="btn" data-x>닫기</button></div>`);
   const folders = [...(S.settings.bibleFolders || [])];
   const saveFolders = async list => { const r = await api('PUT', '/api/bible/folders', { folders: list }); toast(`번역본 ${r.versions.length}개를 읽었습니다`); await reload(); openSettings(); };

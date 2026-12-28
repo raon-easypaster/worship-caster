@@ -757,7 +757,7 @@ const STYLE_RULES = {
   motion: ['none', 'galaxy', 'water', 'rays', 'bokeh', 'aurora', 'dawn', 'embers', 'curtain', 'mist', 'silk', 'glow', 'clouds', 'advent', 'xmas', 'lent', 'easter', 'pentecost', 'harvest', 'video'], motionVideo: 'media',
   imgMode: ['full', 'part', 'circle', 'none'], partSize: [15, 70], partPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
   circSize: [12, 60], circPos: ['tr', 'mr', 'br', 'tl', 'ml', 'bl'],
-  refColor: 'color', refSize: [30, 150],   // 📖 성경 장절(예: 시편 23:1) 색 · 크기(본문 글자의 %) — 예배당·방송 따로
+  refColor: 'color', refSize: [30, 150], refFont: 'font',   // 📖 성경 장절(예: 시편 23:1) 색 · 크기(본문 글자의 %) — 예배당·방송 따로
   rdTag: 'bool', rdColor: 'bool', rdCong: 'color', rdAll: 'color',
   bar: ['box', 'capsule', 'slant', 'badge', 'light', 'line', 'frame', 'classic', 'fade'], accent: 'color',   // 🎨 자막 바 모양 · 강조 색
   textW: [40, 100], textM: [0, 30], textML: [0, 30], textMR: [0, 30], textX: [-30, 30], textY: [-30, 30],   // 글자 영역 — 좌우 여백(%)·가로 위치·세로 위치 미세 조정 (textW 는 예전 이름: 너비 %) — 예배당 화면   // 교독문 인도자·회중 구분 (예배당·방송·프롬프터 모두)
@@ -767,6 +767,7 @@ function cleanStyle(src, base) {
   for (const [k, v] of Object.entries(src || {})) {
     const r = STYLE_RULES[k];
     if (!r) continue;
+    if (k === 'refFont' && v === '') { delete out[k]; continue; }   // 장절 글꼴 '기본'으로 되돌림
     if (v === null && (k === 'textML' || k === 'textMR')) { delete out[k]; continue; }   // 왼쪽·오른쪽 따로 끄기: null 이면 지움 (좌우 여백 하나로)
     if (r === 'color') { if (/^#[0-9a-f]{3,8}$/i.test(String(v))) out[k] = v; }
     else if (r === 'bool') out[k] = !!v;
