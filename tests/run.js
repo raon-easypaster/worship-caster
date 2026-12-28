@@ -3050,6 +3050,15 @@ async function main() {
     } finally { await api('DELETE', '/api/items/' + it.id).catch(() => {}); }
     ok((await api('GET', '/api/media?bg=1')).some(m => m.url === u), '영상 자료를 지웠는데 미디어 배경 목록에 다시 안 나옴');
   });
+  await check('📱 QR 주소: 윈도우의 가상 어댑터(WSL·VirtualBox·VPN)·169.254 보다 와이파이·랜 주소가 먼저 (의견: 윈도우 QR 접속 안 됨)', async () => {
+    const { lanAddresses } = require(path.join(ROOT, 'lib', 'lan'));
+    const v4 = (address, mac = 'aa:bb:cc:dd:ee:ff', internal = false) => [{ family: 'IPv4', address, mac, internal }];
+    const got = lanAddresses({ 'Loopback Pseudo-Interface 1': v4('127.0.0.1', '00:00:00:00:00:00', true),
+      '이더넷 2': v4('192.168.56.1', '0a:00:27:00:00:05'), 'vEthernet (WSL)': v4('172.29.80.1', '00:15:5d:01:02:03'),
+      '이더넷 3': v4('169.254.10.7'), 'VPN': v4('10.8.0.2'), 'Wi-Fi': v4('192.168.0.23') });
+    ok(got[0] === '192.168.0.23' && got.length === 5 && got[4] === '169.254.10.7', '주소 순서가 틀림: ' + JSON.stringify(got));
+    ok(lanAddresses({ '이더넷': v4('10.0.0.5') })[0] === '10.0.0.5', '10.x 하나뿐인 교회에서 주소가 빠짐');
+  });
   await check('📖 말씀 탭의 장절 색·크기 (목사님 요청): 예배당·방송 따로 · 말씀에만 · 정하지 않으면 예전 그대로 · 창에 칸', async () => {
     const it = await api('POST', '/api/items', { type: 'bible', title: '장절 점검', slides: [{ text: '여호와는 나의 목자시니', ref: '시편 23:1' }] });
     const st0 = (await api('GET', '/api/state')).style;

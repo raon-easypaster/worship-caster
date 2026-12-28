@@ -291,12 +291,7 @@ function hostName() {
   const hn = os.hostname().replace(/\.local$/i, '');
   return /^[A-Za-z0-9-]{1,63}$/.test(hn) && hn.toLowerCase() !== 'localhost' ? hn + '.local' : '';
 }
-function lanAddresses() {
-  const out = [];
-  for (const list of Object.values(os.networkInterfaces()))
-    for (const n of list || []) if (n.family === 'IPv4' && !n.internal) out.push(n.address);
-  return out;
-}
+const { lanAddresses } = require('./lib/lan');   // 진짜 와이파이·랜 주소가 먼저 (QR 코드는 맨 앞 주소)
 
 // 전체 이어 보기: 예배 순서에서 이 자료의 앞·뒤 자료 (슬라이드가 없는 자료는 건너뜀)
 function neighborItem(id, dir) {
