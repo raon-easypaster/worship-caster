@@ -1157,7 +1157,7 @@ function connectWS() {
     if (m.type === 'toast' && m.msg) toast(String(m.msg));   // 서버가 알려 주는 짧은 알림 (⏺ 녹화 켬·끔 등)
     if (m.type === 'obsws') { if (S?.settings) S.settings.obsWs = m; const el = document.getElementById('owState'); if (el) el.innerHTML = obsWsText(m); }
     if (m.type === 'camErr') { toast('📹 ' + m.msg); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }
-    if (m.type === 'soBlocked') toast('🔊 프롬프터 창이 소리를 막았습니다 — 프롬프터 창을 한 번 클릭(또는 F 키)한 뒤 다시 보내세요');
+    if (m.type === 'soBlocked') toast('🔊 프롬프터 창이 소리를 막았습니다 — 프롬프터 창을 한 번 클릭(또는 F 키)하면 소리가 납니다');
     if (m.type === 'audioBlocked') toast('🔊 예배당 화면 창이 소리를 막았습니다 — TV 창을 한 번 클릭(또는 F 키)한 뒤 다시 띄우세요');
     if (m.type === 'dup' || m.type === 'replaced') showWindowNotice(m.type);
     if (m.type === 'raiseHint') { toast('독 아이콘으로 이 창을 앞으로 가져오려면: 맥 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용 → 라온예배송출 켜기'); clearTimeout($('#toast')._h); $('#toast')._h = setTimeout(() => $('#toast').classList.remove('show'), 9000); }

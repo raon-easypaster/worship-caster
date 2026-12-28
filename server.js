@@ -314,11 +314,11 @@ function stageCommand(c) {
     const src = String(c.src);
     if (!SO_RE.test(src) || !fs.existsSync(path.join(MEDIA_DIR, path.basename(soName(src))))) return false;
     stageOnly = { src, kind: VIDEO_FILE_RE.test(src) ? 'video' : 'image', title: soName(src).replace(/_[0-9a-f]{4}(\.\w+)$/i, '$1'),
-      playing: VIDEO_FILE_RE.test(src), pos: 0, at: Date.now(), dur: 0, sound: false, ended: false };
+      playing: VIDEO_FILE_RE.test(src), pos: 0, at: Date.now(), dur: 0, sound: !!db.settings.soSound, ended: false };
   }
   const v = stageOnly;
   if (!v) return false;
-  if (c.sound !== undefined) v.sound = !!c.sound;
+  if (c.sound !== undefined) { v.sound = !!c.sound; db.settings.soSound = v.sound; changed(); }   // 다음에 보낼 때도 같게
   const seek = x => { v.pos = Math.max(0, v.dur ? Math.min(x, v.dur - 0.5) : x); v.at = Date.now(); v.ended = false; };
   if (c.seek !== undefined && Number.isFinite(+c.seek)) seek(+c.seek);
   if (c.stop) Object.assign(v, { playing: false, pos: 0, at: Date.now(), ended: false });   // ⏹ 처음으로 되감고 멈춤

@@ -88,7 +88,7 @@
     '예배당 화면과 방송(OBS)은 바뀌지 않습니다. 새 파일은 아래 🎞 미디어 배경의 ＋ 올리기로 넣으세요.': 'The main screen and stream (OBS) do not change. Add new files with + Upload in 🎞 Media backgrounds below.',
     '올려 둔 영상·그림이 없습니다': 'No videos or pictures uploaded',
     '프롬프터에 보낼 파일을 찾지 못했습니다': 'Could not find the file to send to the prompter',
-    '🔊 프롬프터 창이 소리를 막았습니다 — 프롬프터 창을 한 번 클릭(또는 F 키)한 뒤 다시 보내세요': '🔊 The prompter window blocked sound — click it once (or press F), then send again',
+    '🔊 프롬프터 창이 소리를 막았습니다 — 프롬프터 창을 한 번 클릭(또는 F 키)하면 소리가 납니다': '🔊 The prompter window blocked sound — click it once (or press F), then send again',
     '이 예배 순서만 파일로 내보내기': 'Export only this service order to a file',
     '예배 순서 파일 가져오기 (지금 자료는 그대로 두고 순서를 더합니다)': 'Import a service order file (keeps your items and adds the order)',
     '내보낼 예배 순서가 없습니다': 'No service order to export',

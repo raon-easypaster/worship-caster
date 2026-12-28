@@ -989,7 +989,8 @@
     const p = el._player, snap = el._snap, y = snap?.live?.yt;
     if (!y || !p?.getPlayerState) return;
     const want = ytTarget(snap), cur = p.getCurrentTime?.() || 0, st = p.getPlayerState();
-    const m = el._mode, sound = m === 'main' ? (y.sound === 'tv' || y.sound === 'both') : m === 'overlay' ? (y.sound === 'obs' || y.sound === 'both') : false;
+    const m = el._mode, sound = m === 'main' ? (y.sound === 'tv' || y.sound === 'both') : m === 'overlay' ? (y.sound === 'obs' || y.sound === 'both')
+      : m === 'stage' ? (!!y.stage && !y.tv && !y.obs && y.sound !== 'none') : false;   // 🎤 프롬프터에만 띄운 영상은 프롬프터에서 소리
     if (sound && !el._blocked) { if (p.isMuted()) { p.unMute(); p.setVolume(100); } } else if (!p.isMuted()) p.mute();
     if (y.playing) {
       if (y.dur > 0 && Math.abs(cur - want) > 2) p.seekTo(want, true);   // 생방송(길이 없음)은 건드리지 않음
@@ -1065,6 +1066,14 @@
     if (mode === 'stage' && snap.stageMain) return extras(container, { ...snap, _mirror: true }, 'main');
     extras(container, snap, mode);
   }
+
+  // 브라우저가 소리를 막았던 프롬프터 창: 한 번 누르면(F 키) 바로 소리가 다시 남 (다시 보내지 않아도 됨)
+  function soUnblock() {
+    if (location.pathname !== '/stage') return;
+    document.querySelectorAll('.wc-so video').forEach(v => { if (v._blocked) { v._blocked = false; soApply(v); } });
+    document.querySelectorAll('.wc-yt').forEach(el => { if (el._blocked) { el._blocked = false; ytApply(el); } });
+  }
+  addEventListener('pointerdown', soUnblock); addEventListener('keydown', soUnblock);
 
   window.WC = { BARS, tboxOf, boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
 })();

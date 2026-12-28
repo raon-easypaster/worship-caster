@@ -3080,6 +3080,21 @@ async function main() {
     ok(await seen(`document.querySelector('#stSizeVal').textContent === '100%'`), '숫자를 눌러도 100%로 안 돌아옴');
     await api('DELETE', '/api/items/' + it.id); noErr();
   });
+  await check('🔊 프롬프터에만 띄운 영상의 소리: 영상 자료(프롬프터만 체크)는 프롬프터에서 남 · 예배당 것은 그대로 · 🎬 소리 선택 기억 (목사님 요청)', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'public', 'render.js'), 'utf8');
+    ok(/m === 'stage' \? \(!!y\.stage && !y\.tv && !y\.obs && y\.sound !== 'none'\)/.test(src), '프롬프터에만 띄운 영상의 소리 조건이 없음');
+    ok(/function soUnblock/.test(src) && /addEventListener\('pointerdown', soUnblock\)/.test(src), '눌러서 소리 되살리기가 없음');
+    const f = (await api('GET', '/api/media?all=1')).find(x => /\.(mp4|webm|mov)$/i.test(x.name));
+    ok(f, '시험용 영상이 없음');
+    const send = b => api('POST', '/api/stage', b).then(s => s.stageOnly);
+    ok((await send({ src: f.url })).sound === false, '처음 값이 끔이 아님');
+    await send({ sound: true });
+    await send({ off: true });
+    ok((await send({ src: f.url })).sound === true, '켠 소리를 기억하지 않음');
+    await send({ sound: false });
+    ok((await send({ src: f.url })).sound === false, '끈 것을 기억하지 않음');
+    await send({ off: true });
+  });
   await check('📖 말씀 탭의 장절 색·크기 (목사님 요청): 예배당·방송 따로 · 말씀에만 · 정하지 않으면 예전 그대로 · 창에 칸', async () => {
     const it = await api('POST', '/api/items', { type: 'bible', title: '장절 점검', slides: [{ text: '여호와는 나의 목자시니', ref: '시편 23:1' }] });
     const st0 = (await api('GET', '/api/state')).style;
