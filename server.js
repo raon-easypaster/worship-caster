@@ -343,6 +343,7 @@ function snapshot() {
     item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, scroll: item.scroll || '', theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
     slide, next,
     stageMain: !!db.settings.stageMain,   // 🎤 프롬프터도 예배당처럼
+    stageSize: db.settings.stageSize || 100,
     hold: held ? heldView() : null,
     stageOnly: stageOnly ? { ...stageOnly } : null,
   };
@@ -828,6 +829,7 @@ app.put('/api/settings', needLocal, (req, res) => {
   if (req.body.remote !== undefined) db.settings.remote = !!req.body.remote;   // 휴대폰 리모컨 허용
   if (req.body.continuous !== undefined) { db.settings.continuous = !!req.body.continuous; pushLive(); }   // 전체 이어 보기 (자료 끝에서 다음 자료로 이어 넘김)
   if (req.body.stageMain !== undefined) { db.settings.stageMain = !!req.body.stageMain; pushLive(); }   // 🎤 프롬프터도 예배당 화면과 똑같이
+  if (req.body.stageSize !== undefined) { db.settings.stageSize = Math.min(160, Math.max(50, Math.round(+req.body.stageSize) || 100)); pushLive(); }   // 🎤 프롬프터 글자 크기(%)
   if (req.body.updateCheck !== undefined) db.settings.updateCheck = !!req.body.updateCheck;   // 새 버전 알림
   if (req.body.bibleNoVer !== undefined) db.settings.bibleNoVer = !!req.body.bibleNoVer;   // 성경 구절 아래에 번역본 이름(개역개정 등) 안 보이기
   if (req.body.lang !== undefined) {   // 메뉴 언어 — 바뀌면 열린 화면·리모컨도 새로고침

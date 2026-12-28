@@ -3059,6 +3059,27 @@ async function main() {
     ok(got[0] === '192.168.0.23' && got.length === 5 && got[4] === '169.254.10.7', '주소 순서가 틀림: ' + JSON.stringify(got));
     ok(lanAddresses({ '이더넷': v4('10.0.0.5') })[0] === '10.0.0.5', '10.x 하나뿐인 교회에서 주소가 빠짐');
   });
+  await check('🎤 프롬프터 글자 크기 조절 (목사님 요청): 키우고 줄이면 지금 가사·다음 가사가 같이 · 범위 밖은 자름 · 100이면 예전 그대로', async () => {
+    await openControl();
+    const it = await api('POST', '/api/items', { type: 'notice', title: '크기', slides: [{ text: '아멘' }, { text: '할렐루야' }] });
+    await api('POST', '/api/live', { itemId: it.id, index: 0 });
+    const px = async () => { await c.go(BASE + '/stage?nohint', 900); await sleep(500); return c.eval(`['.wc-st-cur', '.wc-st-next'].map(q => parseFloat(getComputedStyle(document.querySelector(q)).fontSize))`); };
+    const base = await px();
+    await api('PUT', '/api/settings', { stageSize: 150 });
+    const big = await px();
+    ok(base.every((v, i) => Math.abs(big[i] / v - 1.5) < 0.02), '150%가 적용 안 됨: ' + JSON.stringify({ base, big }));
+    await api('PUT', '/api/settings', { stageSize: 10 });
+    const small = await px();
+    ok(Math.abs(small[0] / base[0] - 0.5) < 0.02, '아래 끝(50%)이 아님: ' + JSON.stringify({ base, small }));
+    await api('PUT', '/api/settings', { stageSize: 100 });
+    await openControl();
+    ok(await seen(`document.querySelector('#stSizeVal')?.textContent === '100%'`), '조작 화면에 크기 표시가 없음');
+    await c.eval(`(document.querySelector('#stBigger').click(), 1)`);
+    ok(await seen(`document.querySelector('#stSizeVal').textContent === '110%'`), '＋ 단추가 안 됨');
+    await c.eval(`(document.querySelector('#stSizeVal').click(), 1)`);
+    ok(await seen(`document.querySelector('#stSizeVal').textContent === '100%'`), '숫자를 눌러도 100%로 안 돌아옴');
+    await api('DELETE', '/api/items/' + it.id); noErr();
+  });
   await check('📖 말씀 탭의 장절 색·크기 (목사님 요청): 예배당·방송 따로 · 말씀에만 · 정하지 않으면 예전 그대로 · 창에 칸', async () => {
     const it = await api('POST', '/api/items', { type: 'bible', title: '장절 점검', slides: [{ text: '여호와는 나의 목자시니', ref: '시편 23:1' }] });
     const st0 = (await api('GET', '/api/state')).style;

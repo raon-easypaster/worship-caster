@@ -571,7 +571,7 @@
     // 🖼 그림·악보·PPT 장은 [그림] 글자 대신 실제 모습을 보여 줌 (사용자 의견)
     const hasPic = x => !!x && !x.html && !x.htmlFile && !!(x.img || (x.elements || []).some(e => e.type === 'image') || (x.bg && !x.bgOnly && !String(x.text || '').trim()));
     const pic = x => `<div class="wc-st-pic">${mainHTML({ ...snap, slide: x, live: {} }, { still: true })}</div>`;
-    return `<div class="wc-layer wc-stage">
+    return `<div class="wc-layer wc-stage" style="--st:${(snap.stageSize || 100) / 100}">
       <div class="wc-st-top"><span>${esc(snap.item?.title || T('대기'))}</span><span>${snap.item ? `${L.index + 1} / ${snap.item.count}` : ''}</span><span class="wc-st-status">${status}</span><span class="wc-clock">${now}</span></div>
       ${hasPic(s) ? `<div class="wc-st-cur has-pic">${pic(s)}</div>` : `<div class="wc-st-cur" dir="auto" style="line-height:${lhFor(txt(s), 1.35)}">${(s && !s.html && !s.htmlFile && readingBody(snap, s)) || esc(txt(s)).replace(/\n/g, '<br>')}${s?.ref ? `<div class="wc-st-ref">${esc(s.ref)}</div>` : ''}</div>`}
       <div class="wc-st-next${hasPic(n) ? ' has-pic' : ''}"><b>${T('다음')}</b> ${hasPic(n) ? pic(n) : esc(n ? txt(n) : T('— 끝 —')).replace(/\n/g, ' / ')}</div>

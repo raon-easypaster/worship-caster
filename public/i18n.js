@@ -115,7 +115,7 @@
     '예배 순서 파일이 깨졌습니다': 'The service order file is damaged',
     '더 새 버전에서 만든 파일입니다 — 프로그램을 업데이트하세요': 'Made by a newer version — please update the program',
     '예배 순서 파일(zip)을 고르세요': 'Choose a service order file (zip)',
-    '🎤 프롬프터도 예배당처럼': '🎤 Prompter mirrors main screen', '켜면 프롬프터에도 예배당 화면과 똑같이(그림·PPT·배경까지) 나갑니다. 끄면 지금처럼 큰 글자·다음 가사·시계': 'Shows exactly the main screen on the prompter. Off: large text, next lyrics and clock',
+    '🎤 프롬프터도 예배당처럼': '🎤 Prompter mirrors main screen', '🎤 프롬프터 글자': '🎤 Prompter text', '프롬프터(설교자 화면) 글자 크기. 가사가 길어 화면을 넘치는 슬라이드는 저절로 줄여 맞춥니다': 'Prompter text size. Slides too long to fit are shrunk automatically', '켜면 프롬프터에도 예배당 화면과 똑같이(그림·PPT·배경까지) 나갑니다. 끄면 지금처럼 큰 글자·다음 가사·시계': 'Shows exactly the main screen on the prompter. Off: large text, next lyrics and clock',
     '프롬프터에도 예배당 화면과 똑같이 나갑니다': 'Prompter now mirrors the main screen', '프롬프터는 글자·다음 가사·시계로 나옵니다': 'Prompter shows text, next lyrics and clock',
     '🎞 미디어 배경': '🎞 Media Background', '미디어 배경': 'Media background', '방송에도 내보내기': 'Also send to stream', '· 대기': '· Standby', '전체': 'All', '영상': 'Video', '사진': 'Photo', '배경 없음': 'No background', '미리보기 크기': 'Thumbnail size',
     '＋ 올리기': '＋ Upload', '배경 크기 맞춤 (파일마다 기억)': 'Background fit (remembered per file)', '맞춤: 자동': 'Fit: Auto', '꽉 채우기': 'Fill',
