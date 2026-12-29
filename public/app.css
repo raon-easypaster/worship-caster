@@ -473,7 +473,8 @@ table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 10px;
 body:has(#holdBar:not(.hidden))::after { content: ''; position: fixed; inset: 0; border: 4px solid #f5a524; pointer-events: none; z-index: 60; }
 
 /* 🎬 프롬프터에만 보내기 */
-.sobar, #stMode { grid-column: 1 / -1; }
+.sobar, #stMode, #stSizeRow { grid-column: 1 / -1; }
+#stSizeRow { margin: 0; }
 .sobar { border: 2px solid #7c5cff; border-radius: 8px; padding: 6px 8px; }
 .sobar .row { margin: 4px 0 0; gap: 6px; }
 .sobar label.row { margin: 0; gap: 4px; }

@@ -3074,6 +3074,8 @@ async function main() {
     await api('PUT', '/api/settings', { stageSize: 100 });
     await openControl();
     ok(await seen(`document.querySelector('#stSizeVal')?.textContent === '100%'`), '조작 화면에 크기 표시가 없음');
+    const row = await c.eval(`(() => { const r = document.querySelector('#stSizeRow'), t = r.querySelector('.grow'), b = document.querySelector('#stageMain'); return { row: r.offsetWidth, full: b.offsetWidth, label: t.offsetHeight }; })()`);
+    ok(Math.abs(row.row - row.full) <= 2 && row.label < 30, '글자 크기 줄이 반 칸에 끼어 이름이 꺾임: ' + JSON.stringify(row));
     await c.eval(`(document.querySelector('#stBigger').click(), 1)`);
     ok(await seen(`document.querySelector('#stSizeVal').textContent === '110%'`), '＋ 단추가 안 됨');
     await c.eval(`(document.querySelector('#stSizeVal').click(), 1)`);
