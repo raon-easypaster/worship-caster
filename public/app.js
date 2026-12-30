@@ -1152,7 +1152,9 @@ async function ipStartMic() {
     wsNow.send(JSON.stringify({ type: 'interpAudio', data: btoa(bin) }));
   };
   ctx.createMediaStreamSource(stream).connect(node); node.connect(ctx.destination);
+  ctx.resume().catch(() => {});
   ipCap = { stream, ctx };
+  stream.getTracks().forEach(t => (t.onended = () => { ipStopMic(); renderInterpret(); }));   // 마이크가 빠지면 알림
 }
 async function ipMics() {
   const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
@@ -1167,7 +1169,8 @@ function renderInterpret() {
   $('#ipBtn').textContent = I18N.t(ip.on ? '⏹ 통역 멈춤' : '▶ 통역 시작');
   $('#ipSizeVal').textContent = (ip.size || 100) + '%';
   if (document.activeElement !== $('#ipPos')) $('#ipPos').value = ip.pos || 'bottom';
-  $('#ipState').textContent = ip.error ? '⚠ ' + I18N.t(ip.error) : !ip.on ? I18N.t('꺼짐') : ip.status === 'listening' ? (ip.text || I18N.t('듣는 중 — 중국어로 말하면 자막이 나옵니다')) : I18N.t('Google 에 연결하는 중…');
+  const lost = ip.on && !ipCap && !ipStarting && !IS_EDITOR;   // 창을 새로 고침·마이크가 빠짐: 켜져 있어도 소리가 안 감
+  $('#ipState').textContent = lost ? '⚠ ' + I18N.t('마이크가 끊겼습니다 — 멈췄다가 다시 시작하세요') : ip.error ? '⚠ ' + I18N.t(ip.error) : !ip.on ? I18N.t('꺼짐') : ip.status === 'listening' ? (ip.text || I18N.t('듣는 중 — 중국어로 말하면 자막이 나옵니다')) : I18N.t('Google 에 연결하는 중…');
   if (!ip.on && !ipStarting) ipStopMic();   // 서버가 멈췄거나 다른 창에서 끔 → 마이크도 놓음
 }
 function initInterpret() {

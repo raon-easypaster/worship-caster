@@ -3957,6 +3957,28 @@ async function main() {
       await api('POST', '/api/live', { black: false });
       await api('POST', '/api/interpret', { on: false });
       ok(await seen(`!document.querySelector('.wc-interp')`), '멈춰도 자막이 남음');
+      // 실제 길: 운영 화면의 [▶ 통역 시작] → (가짜) 마이크 → Google · 새로 고치면 끊김 알림 · 다시 누르면 멈춤
+      await api('PUT', '/api/settings', { interpUse: true });
+      const mc = await launch(fs.mkdtempSync(path.join(os.tmpdir(), 'wc-mic-')), 0, ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required']);
+      try {
+        const sent = () => seenMsg.filter(m => m.realtimeInput).length;
+        const press = () => mc.eval(`(document.querySelector('#ipBtn').click(), 1)`);
+        const flows = async () => { const n = sent(); return until(() => sent() > n + 3, 8000); };
+        const quiet = async () => { await sleep(600); const n = sent(); await sleep(800); return sent() === n; };
+        await takeControl(mc);
+        await press();
+        ok(await flows(), '[통역 시작]을 눌러도 마이크 소리가 안 감');
+        await api('POST', '/api/live', { clear: true }); await api('POST', '/api/live', { clear: false });
+        ok(await flows() && await mc.eval(`!!ipCap`), '다른 화면 조작 뒤에 마이크가 끊김');
+        await takeControl(mc);   // 새로 고침
+        ok(await seenOn(mc, `document.querySelector('#ipState').textContent.includes('마이크가 끊겼습니다')`), '새로 고친 뒤 끊김 알림이 없음');
+        await press();   // 멈춤
+        ok(await seenOn(mc, `!document.querySelector('#ipBtn').classList.contains('on')`), '멈춤이 안 됨');
+        await press();
+        ok(await flows(), '다시 시작해도 소리가 안 감');
+        await press();
+        ok(await seenOn(mc, `ipCap === null && !document.querySelector('#ipBtn').classList.contains('on')`) && await quiet(), '멈춰도 마이크를 놓지 않음');
+      } finally { await mc.close?.(); }
     } finally {
       await api('POST', '/api/interpret', { on: false });
       await api('PUT', '/api/interpret/key', { key: '' });
