@@ -70,7 +70,7 @@ async function main() {
   console.log(`\n라온예배송출 자동 점검 — 시험 서버 ${BASE}, 시험 자료 ${DATA}\n`);
   fs.writeFileSync(TEST_PDF, makePdf(2));   // 실제 리브레오피스·키노트·파워포인트는 켜지 않음
   srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF, WC_FAKE_LAUNCH: FAKE_LAUNCH,
-    WC_CHECK_URL: BASE + '/api/me', WC_CHECK_RTMP: `127.0.0.1:${PORT}`, WC_REC_POLL: '300', WC_GEMINI_URL: `ws://127.0.0.1:${GEMINI_PORT}` }, stdio: ['ignore', 'pipe', 'pipe'] });   // 🚦 방송 전 점검: 진짜 인터넷·유튜브 대신 시험 서버로
+    WC_CHECK_URL: BASE + '/api/me', WC_CHECK_RTMP: `127.0.0.1:${PORT}`, WC_REC_POLL: '300', WC_GEMINI_URL: `ws://127.0.0.1:${GEMINI_PORT}`, WC_UPDATE_API: BASE + '/api/me' }, stdio: ['ignore', 'pipe', 'pipe'] });   // 🚦 방송 전 점검: 진짜 인터넷·유튜브 대신 시험 서버로
   let log = ''; srv.stdout.on('data', d => (log += d)); srv.stderr.on('data', d => (log += d));
   // 시험 서버가 점검 도중에 스스로 꺼지면 이유와 마지막 기록을 보여 줌 (뒤 점검이 모두 'fetch failed' 로만 나오지 않게)
   srv.on('exit', (code, sig) => { if (!global.__wcDone) console.log(`\n  ⚠ 시험 서버가 점검 도중 꺼졌습니다 (끝 코드 ${code}, 신호 ${sig}) — 마지막 기록:\n${log.slice(-3000)}\n`); });
@@ -3996,6 +3996,44 @@ async function main() {
       } finally { await mc.close?.(); }
     } finally {
       await api('POST', '/api/interpret', { on: false });
+      await api('PUT', '/api/interpret/key', { key: '' });
+      await api('PUT', '/api/settings', { interpUse: false });
+      for (const x of fake.clients) x.terminate();
+      fake.close();
+    }
+  });
+  await check('📱 휴대폰으로 통역 음성 듣기: 켜야만 음성이 감 · 듣기 화면이 음성을 받아 틂 · 끄면 안 감', async () => {
+    const WS = require(path.join(ROOT, 'node_modules/ws'));
+    const fake = new WS.WebSocketServer({ port: GEMINI_PORT });
+    fake.on('connection', ws => ws.on('message', raw => {
+      const m = JSON.parse(raw);
+      if (m.setup) ws.send(JSON.stringify({ setupComplete: {} }));
+      if (m.realtimeInput) ws.send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAAA'.repeat(400) } }] }, outputTranscription: { text: '사랑합니다.' } } }));
+    }));
+    let mic;
+    try {
+      await api('PUT', '/api/interpret/key', { key: 'test-key-0123456789abcdefghij' });
+      await api('PUT', '/api/settings', { interpUse: true });
+      await api('POST', '/api/interpret', { listen: false, on: true });
+      mic = new WS(`ws://localhost:${PORT}/ws`);
+      await new Promise((res, rej) => { mic.on('open', res); mic.on('error', rej); });
+      mic.send(JSON.stringify({ type: 'hello', role: 'control' }));
+      const speak = () => mic.send(JSON.stringify({ type: 'interpAudio', data: 'AAAA' }));
+      await c.go(BASE + '/listen', 1500);
+      await c.eval(`(document.querySelector('#go').click(), 1)`);
+      ok(await seen(`document.querySelector('#state').textContent.includes('꺼져')`), '듣기가 꺼졌다는 안내가 없음');
+      await until(async () => (await api('GET', '/api/interpret')).status === 'listening', 4000);
+      speak(); await sleep(800);
+      ok(await c.eval(`played === 0`), '켜지 않았는데 음성이 옴');
+      ok((await api('POST', '/api/interpret', { listen: true })).listeners === 1, '듣는 휴대폰 수가 틀림');
+      await seen(`listenOn === true`, 4000);
+      speak();
+      ok(await seen(`played > 0`, 4000), '음성이 듣기 화면에 오지 않음');
+      ok(await seen(`document.querySelector('#text').textContent.includes('사랑합니다')`), '듣기 화면에 글이 없음');
+      noErr();
+    } finally {
+      mic?.close();
+      await api('POST', '/api/interpret', { on: false, listen: false });
       await api('PUT', '/api/interpret/key', { key: '' });
       await api('PUT', '/api/settings', { interpUse: false });
       for (const x of fake.clients) x.terminate();

@@ -1182,6 +1182,11 @@ function renderInterpret() {
   if (document.activeElement !== $('#ipPos')) $('#ipPos').value = ip.pos || 'bottom';
   const lost = ip.on && !ipCap && !ipStarting && !IS_EDITOR;   // 창을 새로 고침·마이크가 빠짐: 켜져 있어도 소리가 안 감
   $('#ipState').textContent = lost ? '⚠ ' + I18N.t('마이크가 끊겼습니다 — 멈췄다가 다시 시작하세요') : ip.error ? '⚠ ' + I18N.t(ip.error) : !ip.on ? I18N.t('꺼짐') : ip.status === 'listening' ? (ip.text || I18N.t('듣는 중 — 말하면 자막이 나옵니다')) : I18N.t('Google 에 연결하는 중…');
+  $('#ipListen').checked = !!ip.listen;
+  $('#ipListenInfo').classList.toggle('hidden', !ip.listen);
+  $('#ipCount').textContent = ip.listeners || 0;
+  const host = S?.lan?.[0] || S?.host, url = host ? `http://${host}:${S.port}/listen` : '';
+  if (ip.listen && url && $('#ipUrl').textContent !== url) { $('#ipUrl').textContent = url; $('#ipQr').src = '/api/qr.svg?u=' + encodeURIComponent(url); }
   if (!ip.on && !ipStarting) ipStopMic();   // 서버가 멈췄거나 다른 창에서 끔 → 마이크도 놓음
 }
 function initInterpret() {
@@ -1191,6 +1196,7 @@ function initInterpret() {
   $('#ipKeyDel').onclick = async () => { if (!confirm(I18N.t('저장한 API 키를 지울까요?'))) return; ipKeyShow((await api('PUT', '/api/interpret/key', { key: '' })).hasKey); };
   $('#ipMic').onchange = e => { localStorage.setItem('wcInterpMic', e.target.value); if (ipCap) ipStartMic().catch(() => toast('마이크를 열 수 없습니다')); };
   $('#ipLang').onchange = e => api('POST', '/api/interpret', { lang: e.target.value }).catch(() => {});
+  $('#ipListen').onchange = e => api('POST', '/api/interpret', { listen: e.target.checked }).catch(() => {});
   $('#ipPos').onchange = e => api('POST', '/api/interpret', { pos: e.target.value }).catch(() => {});
   const size = v => api('POST', '/api/interpret', { size: v }).catch(() => {});
   $('#ipSmaller').onclick = () => size((snap?.interp?.size || 100) - 10);
