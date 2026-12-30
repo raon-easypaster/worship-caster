@@ -271,8 +271,14 @@ function heldView() {
 const INTERP_KEY_FILE = path.join(store.DATA_DIR, 'gemini.key');
 const interpKey = () => { try { return fs.readFileSync(INTERP_KEY_FILE, 'utf8').trim(); } catch { return ''; } };
 const interpLang = () => (interpretLib.LANGS.includes(db.settings.interpLang) ? db.settings.interpLang : 'ko');
-const interp = interpretLib.create({ getKey: interpKey, getLang: interpLang, url: process.env.WC_GEMINI_URL || undefined, onChange: () => broadcast({ type: 'interp', interp: snapshotInterp() }) });   // 글자만 보냄 (화면 전체를 다시 그리지 않게) · 주소 바꾸기는 점검에서만
-const snapshotInterp = () => ({ ...interp.state, use: !!db.settings.interpUse, pos: db.settings.interpPos === 'top' ? 'top' : 'bottom', size: db.settings.interpSize || 100, lang: interpLang() });   // size: 글자 크기 %
+const listeners = new Set();   // 📱 통역 음성을 듣는 휴대폰 (실시간 연결)
+function sendVoice(data, rate) {
+  if (!db.settings.interpListen) return;
+  const s = JSON.stringify({ type: 'interpVoice', data, rate });
+  for (const c of listeners) if (c.readyState === 1 && c.bufferedAmount < 1e6) c.send(s);   // 느린 휴대폰은 건너뜀 (밀려 쌓이지 않게)
+}
+const interp = interpretLib.create({ getKey: interpKey, getLang: interpLang, url: process.env.WC_GEMINI_URL || undefined, onChange: () => broadcast({ type: 'interp', interp: snapshotInterp() }), onAudio: sendVoice });
+const snapshotInterp = () => ({ ...interp.state, use: !!db.settings.interpUse, pos: db.settings.interpPos === 'top' ? 'top' : 'bottom', size: db.settings.interpSize || 100, lang: interpLang(), listen: !!db.settings.interpListen, listeners: listeners.size });   // size: 글자 크기 %
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
 
@@ -504,6 +510,7 @@ app.get('/api/qr.svg', (req, res) => {
   qr.addData(u); qr.make();
   res.type('image/svg+xml').set('Cache-Control', 'no-cache').send(qr.createSvgTag({ cellSize: 8, margin: 32 }));
 });
+app.get('/listen', (req, res) => res.sendFile(path.join(__dirname, 'public', 'listen.html'), { cacheControl: false, headers: { 'Cache-Control': 'no-store' } }));   // 📱 통역 음성 듣기
 app.get('/help', (req, res) => res.sendFile(path.join(__dirname, 'public', 'help.html'), NO_STORE));   // 🖼 연결이 안 될 때 (그림 안내)
 // 화면 페이지·코드는 캐시에 남기지 않음: OBS 브라우저 소스가 옛 화면을 붙잡아 멈춰 보이지 않게 (no-store)
 const NO_STORE = { cacheControl: false, headers: { 'Cache-Control': 'no-store' } };
@@ -1857,6 +1864,7 @@ app.put('/api/interpret/key', needLocal, (req, res) => {
 app.post('/api/interpret', needLocal, (req, res) => {
   const b = req.body || {};
   if (b.pos !== undefined) { db.settings.interpPos = b.pos === 'top' ? 'top' : 'bottom'; store.save(); }
+  if (b.listen !== undefined) { db.settings.interpListen = b.listen === true; store.save(); }
   if (b.size !== undefined) { db.settings.interpSize = Math.min(200, Math.max(50, Math.round(+b.size) || 100)); store.save(); }
   if (b.lang !== undefined) {
     if (!interpretLib.LANGS.includes(b.lang)) return res.status(400).json({ error: '지원하지 않는 언어입니다' });
@@ -1895,6 +1903,7 @@ wss.on('connection', (ws, req) => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     // 화면이 자기가 무엇인지 알려 줌 (🚦 방송 전 점검: 예배당 화면·OBS 자막 화면이 열려 있는지)
     if (m.type === 'hello' && ['main', 'overlay', 'stage'].includes(m.role)) { ws.role = m.role; return; }
+    if (m.type === 'hello' && m.role === 'listen') { ws.role = 'listen'; listeners.add(ws); return broadcast({ type: 'interp', interp: snapshotInterp() }); }   // 📱 듣기만 (조작은 못 함)
     if (m.type === 'interpAudio') { if (ws.isLocal && controls.has(ws)) interp.audio(m.data); return; }   // 🌏 운영 창의 마이크 소리
     // OBS 브라우저 소스(방송 PC)가 알려 주는 상태: 장면 전환 권한, 장면 이름 목록
     if (m.type === 'obsStatus') {
@@ -1936,7 +1945,7 @@ wss.on('connection', (ws, req) => {
       controls.add(ws);
     }
   });
-  ws.on('close', () => controls.delete(ws));
+  ws.on('close', () => { controls.delete(ws); if (listeners.delete(ws)) broadcast({ type: 'interp', interp: snapshotInterp() }); });
 });
 wss.on('error', () => {}); // 포트 문제는 아래 server.on('error') 에서 처리
 
