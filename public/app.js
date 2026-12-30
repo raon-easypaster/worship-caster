@@ -1161,24 +1161,36 @@ async function ipMics() {
   const cur = localStorage.getItem('wcInterpMic') || '';
   $('#ipMic').innerHTML = `<option value="">${I18N.t('기본 마이크')}</option>` + list.filter(d => d.deviceId && d.deviceId !== 'default').map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || I18N.t('마이크') + ' ' + (i + 1))}</option>`).join('');
 }
+// 자막 언어 목록: 이름은 브라우저가 지금 화면 언어로 알려 줌 (자주 쓰는 8개는 맨 위)
+function ipLangs(j) {
+  const ui = I18N.lang === 'en' ? 'en' : 'ko';
+  const dn = new Intl.DisplayNames([ui], { type: 'language' });
+  const name = c => dn.of(c) || c;
+  const opt = c => `<option value="${c}">${esc(name(c))}</option>`;
+  const rest = j.langs.slice(j.common).sort((a, b) => name(a).localeCompare(name(b), ui));
+  $('#ipLang').innerHTML = j.langs.slice(0, j.common).map(opt).join('') + '<option disabled>──────────</option>' + rest.map(opt).join('');
+  $('#ipLang').value = j.lang;
+}
 function ipKeyShow(has) { $('#ipKeyRow').classList.toggle('hidden', has); $('#ipKeyDone').classList.toggle('hidden', !has); }
 function renderInterpret() {
   const ip = snap?.interp; if (!ip || !$('#ipBtn')) return;
   $('#ipBox').classList.toggle('hidden', !ip.use);   // 설정에서 켠 교회만 보임
   $('#ipBtn').classList.toggle('on', !!ip.on);
   $('#ipBtn').textContent = I18N.t(ip.on ? '⏹ 통역 멈춤' : '▶ 통역 시작');
+  if (document.activeElement !== $('#ipLang') && ip.lang && $('#ipLang').options.length) $('#ipLang').value = ip.lang;
   $('#ipSizeVal').textContent = (ip.size || 100) + '%';
   if (document.activeElement !== $('#ipPos')) $('#ipPos').value = ip.pos || 'bottom';
   const lost = ip.on && !ipCap && !ipStarting && !IS_EDITOR;   // 창을 새로 고침·마이크가 빠짐: 켜져 있어도 소리가 안 감
-  $('#ipState').textContent = lost ? '⚠ ' + I18N.t('마이크가 끊겼습니다 — 멈췄다가 다시 시작하세요') : ip.error ? '⚠ ' + I18N.t(ip.error) : !ip.on ? I18N.t('꺼짐') : ip.status === 'listening' ? (ip.text || I18N.t('듣는 중 — 중국어로 말하면 자막이 나옵니다')) : I18N.t('Google 에 연결하는 중…');
+  $('#ipState').textContent = lost ? '⚠ ' + I18N.t('마이크가 끊겼습니다 — 멈췄다가 다시 시작하세요') : ip.error ? '⚠ ' + I18N.t(ip.error) : !ip.on ? I18N.t('꺼짐') : ip.status === 'listening' ? (ip.text || I18N.t('듣는 중 — 말하면 자막이 나옵니다')) : I18N.t('Google 에 연결하는 중…');
   if (!ip.on && !ipStarting) ipStopMic();   // 서버가 멈췄거나 다른 창에서 끔 → 마이크도 놓음
 }
 function initInterpret() {
   if (IS_EDITOR || !$('#ipBtn')) return;
-  $('#ipBox').addEventListener('toggle', () => { if (!$('#ipBox').open) return; api('GET', '/api/interpret').then(j => ipKeyShow(j.hasKey)).catch(() => {}); ipMics().catch(() => {}); });
+  $('#ipBox').addEventListener('toggle', () => { if (!$('#ipBox').open) return; api('GET', '/api/interpret').then(j => { ipKeyShow(j.hasKey); ipLangs(j); }).catch(() => {}); ipMics().catch(() => {}); });
   $('#ipKeySave').onclick = async () => { const key = $('#ipKey').value.trim(); if (!key) return; const r = await api('PUT', '/api/interpret/key', { key }); $('#ipKey').value = ''; ipKeyShow(r.hasKey); toast('API 키를 저장했습니다'); };
   $('#ipKeyDel').onclick = async () => { if (!confirm(I18N.t('저장한 API 키를 지울까요?'))) return; ipKeyShow((await api('PUT', '/api/interpret/key', { key: '' })).hasKey); };
   $('#ipMic').onchange = e => { localStorage.setItem('wcInterpMic', e.target.value); if (ipCap) ipStartMic().catch(() => toast('마이크를 열 수 없습니다')); };
+  $('#ipLang').onchange = e => api('POST', '/api/interpret', { lang: e.target.value }).catch(() => {});
   $('#ipPos').onchange = e => api('POST', '/api/interpret', { pos: e.target.value }).catch(() => {});
   const size = v => api('POST', '/api/interpret', { size: v }).catch(() => {});
   $('#ipSmaller').onclick = () => size((snap?.interp?.size || 100) - 10);
@@ -2987,7 +2999,7 @@ function openSettings() {
         JSON(.json): {"창1:1": "본문"}, 책 → 장 → 절 묶음, 구절마다 {"book", "chapter", "verse", "text"} 같은 흔한 모양을 저절로 알아봅니다.
         현재 번역본: ${S.bibleVersions.map(esc).join(', ')}</p></div>
     </div>
-    <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stInterp" ${S.settings.interpUse ? 'checked' : ''}> 🌏 통역 자막 사용 (중국어 → 한국어)</label></div>
+    <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stInterp" ${S.settings.interpUse ? 'checked' : ''}> 🌏 통역 자막 사용 (원하는 언어 자막)</label></div>
     <p class="muted small">켜면 오른쪽 도구에 '통역 자막'이 나옵니다. 통역을 시작하면 설교 소리가 Google 로 전송되고, 교회의 API 키로 사용료가 나올 수 있습니다.</p>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
       <a class="btn sm" href="https://raon-easypaster.github.io/worship-caster/" target="_blank" rel="noopener">받는 곳 열기</a></div>

@@ -3873,7 +3873,7 @@ async function main() {
     await api('POST', '/api/live', { yt: null });
     noErr();
   });
-  await check('🌏 통역 자막 (중국어→한국어): 처음에는 꺼짐·설정에서 켠 교회만 · 키는 화면·백업에 안 나감 · 가짜 Google 로 소리 전달과 번역 자막(예배당·방송) · 검은 화면이면 숨김 · 멈추면 사라짐', async () => {
+  await check('🌏 통역 자막 (언어 선택): 처음에는 꺼짐·설정에서 켠 교회만 · 키는 화면·백업에 안 나감 · 가짜 Google 로 소리 전달과 번역 자막(예배당·방송) · 검은 화면이면 숨김 · 멈추면 사라짐', async () => {
     const { WebSocketServer } = require(path.join(ROOT, 'node_modules/ws'));
     const tail = require(path.join(ROOT, 'lib/interpret')).tail;
     ok(tail('첫 문장입니다. ' + '가'.repeat(60) + ' 끝 문장은 여기에 이렇게 길게 남습니다.', 60).length <= 60, '자막이 너무 길게 남음');
@@ -3924,6 +3924,21 @@ async function main() {
       ok((await px()) > before * 1.05, '＋ 를 눌러도 글자가 커지지 않음');
       ok((await api('POST', '/api/interpret', { size: 999 })).size === 200, '크기 한도가 없음');
       await api('POST', '/api/interpret', { size: 100 });
+      // 자막 언어: 전체 목록에서 고르면 새 언어로 다시 연결, 없는 언어는 거절
+      await c.eval(`(document.querySelector('#ipBox').open = true, 1)`);
+      await seen(`document.querySelectorAll('#ipLang option').length > 70`, 4000);
+      ok(await c.eval(`document.querySelectorAll('#ipLang option').length > 70 && document.querySelector('#ipLang').value === 'ko'`), '언어 목록이 없거나 기본이 한국어가 아님');
+      ok((await api('POST', '/api/interpret', { lang: 'xx' }, { allowFail: true })).status === 400, '없는 언어를 받음');
+      await c.eval(`(() => { const s = document.querySelector('#ipLang'); s.value = 'vi'; s.dispatchEvent(new Event('change')); return 1; })()`);
+      await until(() => seenMsg.some(m => m.setup?.generationConfig.translationConfig.targetLanguageCode === 'vi'), 4000);
+      ok(seenMsg.some(m => m.setup?.generationConfig.translationConfig.targetLanguageCode === 'vi'), '바꾼 언어로 다시 연결하지 않음');
+      await seen(`snap.interp.lang === 'vi' && snap.interp.status === 'listening'`, 4000);
+      await c.eval(`(wsNow.send(JSON.stringify({ type: 'interpAudio', data: 'AAAA' })), 1)`);
+      await seen(`!!document.querySelector('#pvMain .wc-interp')`, 4000);
+      await api('POST', '/api/interpret', { lang: 'ko' });
+      await seen(`snap.interp.lang === 'ko' && snap.interp.status === 'listening'`, 4000);
+      await c.eval(`(wsNow.send(JSON.stringify({ type: 'interpAudio', data: 'AAAA' })), 1)`);
+      ok(await seen(`!!document.querySelector('#pvMain .wc-interp')`, 4000), '언어를 되돌린 뒤 자막이 없음');
       noErr();
       for (const p of ['output', 'overlay']) {
         await c.go(BASE + '/' + p + '?nohint', 1500);

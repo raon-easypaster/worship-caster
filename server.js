@@ -270,8 +270,9 @@ function heldView() {
 // 🌏 통역 자막: API 키는 자료 폴더의 따로 된 파일에 (백업·예배 순서 파일·화면에 담기지 않음)
 const INTERP_KEY_FILE = path.join(store.DATA_DIR, 'gemini.key');
 const interpKey = () => { try { return fs.readFileSync(INTERP_KEY_FILE, 'utf8').trim(); } catch { return ''; } };
-const interp = interpretLib.create({ getKey: interpKey, url: process.env.WC_GEMINI_URL || undefined, onChange: () => broadcast({ type: 'interp', interp: snapshotInterp() }) });   // 글자만 보냄 (화면 전체를 다시 그리지 않게) · 주소 바꾸기는 점검에서만
-const snapshotInterp = () => ({ ...interp.state, use: !!db.settings.interpUse, pos: db.settings.interpPos === 'top' ? 'top' : 'bottom', size: db.settings.interpSize || 100 });   // size: 글자 크기 %
+const interpLang = () => (interpretLib.LANGS.includes(db.settings.interpLang) ? db.settings.interpLang : 'ko');
+const interp = interpretLib.create({ getKey: interpKey, getLang: interpLang, url: process.env.WC_GEMINI_URL || undefined, onChange: () => broadcast({ type: 'interp', interp: snapshotInterp() }) });   // 글자만 보냄 (화면 전체를 다시 그리지 않게) · 주소 바꾸기는 점검에서만
+const snapshotInterp = () => ({ ...interp.state, use: !!db.settings.interpUse, pos: db.settings.interpPos === 'top' ? 'top' : 'bottom', size: db.settings.interpSize || 100, lang: interpLang() });   // size: 글자 크기 %
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
 
@@ -1845,7 +1846,7 @@ app.post('/api/live', needControl, (req, res) => {
   pushLive(); res.json(snapshot());
 });
 // 🌏 통역 자막 (운영 컴퓨터에서만)
-app.get('/api/interpret', needLocal, (req, res) => res.json({ ...snapshotInterp(), hasKey: !!interpKey() }));
+app.get('/api/interpret', needLocal, (req, res) => res.json({ ...snapshotInterp(), hasKey: !!interpKey(), langs: interpretLib.LANGS, common: interpretLib.COMMON.length }));
 app.put('/api/interpret/key', needLocal, (req, res) => {
   const key = String(req.body?.key ?? '').trim();
   if (!key) { interp.stop(); fs.rmSync(INTERP_KEY_FILE, { force: true }); return res.json({ hasKey: false }); }
@@ -1857,6 +1858,10 @@ app.post('/api/interpret', needLocal, (req, res) => {
   const b = req.body || {};
   if (b.pos !== undefined) { db.settings.interpPos = b.pos === 'top' ? 'top' : 'bottom'; store.save(); }
   if (b.size !== undefined) { db.settings.interpSize = Math.min(200, Math.max(50, Math.round(+b.size) || 100)); store.save(); }
+  if (b.lang !== undefined) {
+    if (!interpretLib.LANGS.includes(b.lang)) return res.status(400).json({ error: '지원하지 않는 언어입니다' });
+    if (b.lang !== interpLang()) { db.settings.interpLang = b.lang; store.save(); interp.relang(); }
+  }
   if (b.on === true) {
     if (!db.settings.interpUse) return res.status(400).json({ error: '설정에서 통역 자막 사용을 먼저 켜세요' });
     if (!interpKey()) return res.status(400).json({ error: '먼저 Google API 키를 넣으세요' });

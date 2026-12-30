@@ -259,8 +259,9 @@
             <button class="btn sm" id="tmStop">정지</button></div>
           <div class="row" style="grid-column:1/-1"><button class="btn sm" id="tmPause" title="남은 시간을 멈춰 둡니다. ▶ 계속을 누르면 그 시간부터 다시">⏸ 멈춤</button><button class="btn sm" id="tmHide" title="예배당 화면·유튜브에서만 안 보이게 합니다. 시간은 계속 흐르고 프롬프터에는 보입니다">숨기기</button></div>
         </div></details>
-      <details id="ipBox" class="hidden"><summary>🌏 통역 자막 <span class="muted small">(중국어 → 한국어)</span></summary>
-        <p class="muted small" style="margin:6px 0 4px">켜면 고른 마이크 소리가 Google 로 전송되고 사용료가 나올 수 있습니다. 한국어 자막이 예배당 화면과 방송에 나옵니다.</p>
+      <details id="ipBox" class="hidden"><summary>🌏 통역 자막 <span class="muted small">(원하는 언어 자막)</span></summary>
+        <p class="muted small" style="margin:6px 0 4px">켜면 고른 마이크 소리가 Google 로 전송되고 사용료가 나올 수 있습니다. 고른 언어의 자막이 예배당 화면과 방송에 나옵니다. 말하는 언어는 자동으로 알아듣습니다.</p>
+        <label class="row small" style="margin:4px 0"><span>자막 언어</span><select id="ipLang" class="grow"></select></label>
         <div class="row" id="ipKeyRow"><input id="ipKey" type="password" autocomplete="off" placeholder="Google API 키 붙여넣기" class="grow"><button class="btn sm" id="ipKeySave">저장</button></div>
         <div class="row hidden small" id="ipKeyDone"><span class="grow">API 키 저장됨</span><button class="btn sm" id="ipKeyDel">키 지우기</button></div>
         <div class="row" style="margin-top:6px"><select id="ipMic" class="grow" title="설교 소리가 들어오는 입력 (콘솔 USB 등)"></select></div>
