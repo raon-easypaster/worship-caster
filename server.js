@@ -38,6 +38,7 @@ const readings = require('./lib/readings');
 const { importPptx } = require('./lib/pptx');
 const { pptToPdf } = require('./lib/ppt-convert');
 const templates = require('./lib/templates');
+const interpretLib = require('./lib/interpret');   // 🌏 통역 자막
 const bundle = require('./lib/bundle');   // 📦 예배 순서 하나만 내보내기·가져오기
 const winStart = require('./lib/win-start');   // 다시 켤 때 씀 — 그때 가서 읽지 않고 미리 읽어 둠 (그 사이 폴더가 없어져도 다시 켜지게)
 
@@ -264,8 +265,13 @@ const live = { itemId: null, index: 0, black: false, clear: false, logo: false, 
 let held = null, heldYt = null;   // heldYt: 고정할 때 나가고 있던 영상(live.yt 그 자체) — 다른 자료를 골라 live.yt 가 바뀌어도 송출은 이 영상 그대로
 function heldView() {
   if (heldYt && live.yt === heldYt) held.live.yt = { ...heldYt };   // 지금 나가는 영상의 재생·멈춤·끝남은 따라감
-  return { ...held, stageMain: !!db.settings.stageMain, stageOnly: stageOnly ? { ...stageOnly } : null, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm } };
+  return { ...held, interp: snapshotInterp(), stageMain: !!db.settings.stageMain, stageOnly: stageOnly ? { ...stageOnly } : null, now: Date.now(), live: { ...held.live, rev: live.rev, bgm: live.bgm } };
 }
+// 🌏 통역 자막: API 키는 자료 폴더의 따로 된 파일에 (백업·예배 순서 파일·화면에 담기지 않음)
+const INTERP_KEY_FILE = path.join(store.DATA_DIR, 'gemini.key');
+const interpKey = () => { try { return fs.readFileSync(INTERP_KEY_FILE, 'utf8').trim(); } catch { return ''; } };
+const interp = interpretLib.create({ getKey: interpKey, url: process.env.WC_GEMINI_URL || undefined, onChange: () => broadcast({ type: 'interp', interp: snapshotInterp() }) });   // 글자만 보냄 (화면 전체를 다시 그리지 않게) · 주소 바꾸기는 점검에서만
+const snapshotInterp = () => ({ ...interp.state, use: !!db.settings.interpUse, pos: db.settings.interpPos === 'top' ? 'top' : 'bottom', size: db.settings.interpSize || 100 });   // size: 글자 크기 %
 let micMutedByUs = new Set(), micWant = false, micBusy = Promise.resolve();   // 🎤 음악 나갈 때 마이크 끄기 (아래 micSync) — 켜질 때 바로 쓰일 수 있어 맨 위에
 let obsStatus = null;  // OBS 브라우저 소스가 알려 준 상태 (권한·장면 목록)
 
@@ -342,6 +348,7 @@ function snapshot() {
     camLast: db.settings.camLast ? { mode: db.settings.camLast.mode, label: db.settings.camLast.label, bar: !!db.settings.camLast.bar } : null,   // 📹 리모컨 단추: 마지막에 쓴 OBS 화면
     item: item ? { id: item.id, title: item.title, type: item.type, count: sl.length, noBroadcast: !!item.noBroadcast, bcFull: !!item.bcFull, scroll: item.scroll || '', theme: item.theme || '', motionVideo: item.motionVideo || '' } : null,
     slide, next,
+    interp: snapshotInterp(),   // 🌏 통역 자막
     stageMain: !!db.settings.stageMain,   // 🎤 프롬프터도 예배당처럼
     stageSize: db.settings.stageSize || 100,
     hold: held ? heldView() : null,
@@ -830,6 +837,7 @@ app.put('/api/settings', needLocal, (req, res) => {
   if (req.body.continuous !== undefined) { db.settings.continuous = !!req.body.continuous; pushLive(); }   // 전체 이어 보기 (자료 끝에서 다음 자료로 이어 넘김)
   if (req.body.stageMain !== undefined) { db.settings.stageMain = !!req.body.stageMain; pushLive(); }   // 🎤 프롬프터도 예배당 화면과 똑같이
   if (req.body.stageSize !== undefined) { db.settings.stageSize = Math.min(160, Math.max(50, Math.round(+req.body.stageSize) || 100)); pushLive(); }   // 🎤 프롬프터 글자 크기(%)
+  if (req.body.interpUse !== undefined) { db.settings.interpUse = !!req.body.interpUse; if (!db.settings.interpUse) interp.stop(); pushLive(); }   // 🌏 통역 자막 사용 (기본 끔)
   if (req.body.updateCheck !== undefined) db.settings.updateCheck = !!req.body.updateCheck;   // 새 버전 알림
   if (req.body.bibleNoVer !== undefined) db.settings.bibleNoVer = !!req.body.bibleNoVer;   // 성경 구절 아래에 번역본 이름(개역개정 등) 안 보이기
   if (req.body.lang !== undefined) {   // 메뉴 언어 — 바뀌면 열린 화면·리모컨도 새로고침
@@ -1836,6 +1844,26 @@ app.post('/api/live', needControl, (req, res) => {
   if (b.reset) { Object.assign(live, { black: false, clear: true, logo: false, mediaBg: null, mediaTop: null, prop: null, yt: null, cam: null }); stageOnly = null; setAuto(null); }
   pushLive(); res.json(snapshot());
 });
+// 🌏 통역 자막 (운영 컴퓨터에서만)
+app.get('/api/interpret', needLocal, (req, res) => res.json({ ...snapshotInterp(), hasKey: !!interpKey() }));
+app.put('/api/interpret/key', needLocal, (req, res) => {
+  const key = String(req.body?.key ?? '').trim();
+  if (!key) { interp.stop(); fs.rmSync(INTERP_KEY_FILE, { force: true }); return res.json({ hasKey: false }); }
+  if (!/^[\w\-.]{20,200}$/.test(key)) return res.status(400).json({ error: 'API 키 모양이 아닙니다 — 그대로 복사해 넣으세요' });
+  fs.writeFileSync(INTERP_KEY_FILE, key, { mode: 0o600 }); fs.chmodSync(INTERP_KEY_FILE, 0o600);
+  res.json({ hasKey: true });
+});
+app.post('/api/interpret', needLocal, (req, res) => {
+  const b = req.body || {};
+  if (b.pos !== undefined) { db.settings.interpPos = b.pos === 'top' ? 'top' : 'bottom'; store.save(); }
+  if (b.size !== undefined) { db.settings.interpSize = Math.min(200, Math.max(50, Math.round(+b.size) || 100)); store.save(); }
+  if (b.on === true) {
+    if (!db.settings.interpUse) return res.status(400).json({ error: '설정에서 통역 자막 사용을 먼저 켜세요' });
+    if (!interpKey()) return res.status(400).json({ error: '먼저 Google API 키를 넣으세요' });
+    interp.start();
+  } else if (b.on === false) interp.stop();
+  pushLive(); res.json({ ...snapshotInterp(), hasKey: !!interpKey() });
+});
 
 // ── WebSocket ──────────────────────────────────────
 const server = http.createServer(app);
@@ -1862,6 +1890,7 @@ wss.on('connection', (ws, req) => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     // 화면이 자기가 무엇인지 알려 줌 (🚦 방송 전 점검: 예배당 화면·OBS 자막 화면이 열려 있는지)
     if (m.type === 'hello' && ['main', 'overlay', 'stage'].includes(m.role)) { ws.role = m.role; return; }
+    if (m.type === 'interpAudio') { if (ws.isLocal && controls.has(ws)) interp.audio(m.data); return; }   // 🌏 운영 창의 마이크 소리
     // OBS 브라우저 소스(방송 PC)가 알려 주는 상태: 장면 전환 권한, 장면 이름 목록
     if (m.type === 'obsStatus') {
       obsStatus = { level: Math.max(-1, Math.min(9, parseInt(m.level) || 0)), scenes: (Array.isArray(m.scenes) ? m.scenes : []).slice(0, 60).map(x => String(x).slice(0, 100)), at: Date.now() };

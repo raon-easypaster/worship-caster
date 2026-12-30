@@ -1127,6 +1127,70 @@ function showWindowNotice(kind) {
   };
 }
 
+// ── 🌏 통역 자막: 이 창이 마이크 소리를 받아 서버로 보냄 (서버가 Google 에 전달) ──
+let ipCap = null;   // { stream, ctx } 마이크를 잡고 있는 동안
+let ipStarting = false;   // 시작하는 사이에 온 '꺼짐' 신호로 마이크를 놓지 않게
+function ipStopMic() {
+  if (!ipCap) return;
+  ipCap.stream.getTracks().forEach(t => t.stop()); ipCap.ctx.close().catch(() => {}); ipCap = null;
+  if ($('#ipLevel')) $('#ipLevel').value = 0;
+}
+async function ipStartMic() {
+  ipStopMic();
+  const dev = $('#ipMic').value;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(dev ? { deviceId: { exact: dev } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const node = ctx.createScriptProcessor(2048, 1, 1);   // 0.13초씩
+  node.onaudioprocess = e => {
+    const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
+    let peak = 0;
+    for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i])); peak = Math.max(peak, Math.abs(v)); pcm[i] = v * 32767; }
+    $('#ipLevel').value = peak;
+    if (wsNow?.readyState !== 1) return;
+    let bin = ''; const b = new Uint8Array(pcm.buffer);
+    for (let i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+    wsNow.send(JSON.stringify({ type: 'interpAudio', data: btoa(bin) }));
+  };
+  ctx.createMediaStreamSource(stream).connect(node); node.connect(ctx.destination);
+  ipCap = { stream, ctx };
+}
+async function ipMics() {
+  const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const cur = localStorage.getItem('wcInterpMic') || '';
+  $('#ipMic').innerHTML = `<option value="">${I18N.t('기본 마이크')}</option>` + list.filter(d => d.deviceId && d.deviceId !== 'default').map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || I18N.t('마이크') + ' ' + (i + 1))}</option>`).join('');
+}
+function ipKeyShow(has) { $('#ipKeyRow').classList.toggle('hidden', has); $('#ipKeyDone').classList.toggle('hidden', !has); }
+function renderInterpret() {
+  const ip = snap?.interp; if (!ip || !$('#ipBtn')) return;
+  $('#ipBox').classList.toggle('hidden', !ip.use);   // 설정에서 켠 교회만 보임
+  $('#ipBtn').classList.toggle('on', !!ip.on);
+  $('#ipBtn').textContent = I18N.t(ip.on ? '⏹ 통역 멈춤' : '▶ 통역 시작');
+  $('#ipSizeVal').textContent = (ip.size || 100) + '%';
+  if (document.activeElement !== $('#ipPos')) $('#ipPos').value = ip.pos || 'bottom';
+  $('#ipState').textContent = ip.error ? '⚠ ' + I18N.t(ip.error) : !ip.on ? I18N.t('꺼짐') : ip.status === 'listening' ? (ip.text || I18N.t('듣는 중 — 중국어로 말하면 자막이 나옵니다')) : I18N.t('Google 에 연결하는 중…');
+  if (!ip.on && !ipStarting) ipStopMic();   // 서버가 멈췄거나 다른 창에서 끔 → 마이크도 놓음
+}
+function initInterpret() {
+  if (IS_EDITOR || !$('#ipBtn')) return;
+  $('#ipBox').addEventListener('toggle', () => { if (!$('#ipBox').open) return; api('GET', '/api/interpret').then(j => ipKeyShow(j.hasKey)).catch(() => {}); ipMics().catch(() => {}); });
+  $('#ipKeySave').onclick = async () => { const key = $('#ipKey').value.trim(); if (!key) return; const r = await api('PUT', '/api/interpret/key', { key }); $('#ipKey').value = ''; ipKeyShow(r.hasKey); toast('API 키를 저장했습니다'); };
+  $('#ipKeyDel').onclick = async () => { if (!confirm(I18N.t('저장한 API 키를 지울까요?'))) return; ipKeyShow((await api('PUT', '/api/interpret/key', { key: '' })).hasKey); };
+  $('#ipMic').onchange = e => { localStorage.setItem('wcInterpMic', e.target.value); if (ipCap) ipStartMic().catch(() => toast('마이크를 열 수 없습니다')); };
+  $('#ipPos').onchange = e => api('POST', '/api/interpret', { pos: e.target.value }).catch(() => {});
+  const size = v => api('POST', '/api/interpret', { size: v }).catch(() => {});
+  $('#ipSmaller').onclick = () => size((snap?.interp?.size || 100) - 10);
+  $('#ipBigger').onclick = () => size((snap?.interp?.size || 100) + 10);
+  $('#ipSizeVal').onclick = () => size(100);
+  $('#ipBtn').onclick = async () => {
+    if (snap?.interp?.on) { ipStopMic(); return api('POST', '/api/interpret', { on: false }); }
+    ipStarting = true;
+    try { await ipStartMic(); } catch { ipStarting = false; return toast('마이크를 열 수 없습니다 — 마이크 권한을 허용해 주세요'); }
+    ipMics().catch(() => {});   // 권한을 받은 뒤에는 장치 이름이 보임
+    await api('POST', '/api/interpret', { on: true }).catch(() => ipStopMic());
+    ipStarting = false;
+  };
+}
+
 function connectWS() {
   const ws = new WebSocket('ws://' + location.host + '/ws');
   wsNow = ws;
@@ -1151,6 +1215,10 @@ function connectWS() {
       }
     }
     if (m.type === 'data') reload().catch(() => {});
+    if (m.type === 'interp' && snap) {   // 🌏 통역 글자만: 슬라이드 목록·도구 칸은 그대로 둠
+      snap.interp = m.interp; if (snap.hold) snap.hold.interp = m.interp;
+      renderInterpret(); WC.interpret($('#pvMain'), m.interp); WC.interpret($('#pvOverlay'), m.interp);
+    }
     if (m.type === 'focus') { window.focus(); toast('라온예배송출 운영 화면입니다'); }
     if (m.type === 'obs') { obsInfo = m; document.dispatchEvent(new Event('obsinfo')); }
     if (m.type === 'undo') api('GET', '/api/undo').then(showUndo).catch(() => {});
@@ -2916,6 +2984,8 @@ function openSettings() {
         JSON(.json): {"창1:1": "본문"}, 책 → 장 → 절 묶음, 구절마다 {"book", "chapter", "verse", "text"} 같은 흔한 모양을 저절로 알아봅니다.
         현재 번역본: ${S.bibleVersions.map(esc).join(', ')}</p></div>
     </div>
+    <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stInterp" ${S.settings.interpUse ? 'checked' : ''}> 🌏 통역 자막 사용 (중국어 → 한국어)</label></div>
+    <p class="muted small">켜면 오른쪽 도구에 '통역 자막'이 나옵니다. 통역을 시작하면 설교 소리가 Google 로 전송되고, 교회의 API 키로 사용료가 나올 수 있습니다.</p>
     <div class="row wrap" style="margin-top:16px"><label class="row" style="margin:0;gap:6px"><input type="checkbox" id="stUpd" ${S.settings.updateCheck !== false ? 'checked' : ''}> 새 버전이 나오면 알려 주기</label>
       <a class="btn sm" href="https://raon-easypaster.github.io/worship-caster/" target="_blank" rel="noopener">받는 곳 열기</a></div>
     <p class="muted small" style="margin-top:8px">라온예배송출 v0.30.4 · 만든 사람: <b>쉬운목사 이광복</b> · 무료로 나눕니다</p>
@@ -2998,6 +3068,7 @@ function openSettings() {
   });
   body.querySelector('#stThemeNew').onclick = () => openThemeEditor(null);
   body.querySelector('#stHymnDel')?.addEventListener('click', async () => { if (!confirm('가져온 찬송가 가사를 모두 지울까요?\n(자료실에 이미 넣은 찬송가는 남습니다)')) return; await api('DELETE', '/api/hymns'); await reload(); openSettings(); });
+  body.querySelector('#stInterp').onchange = async e => { await api('PUT', '/api/settings', { interpUse: e.target.checked }); S.settings.interpUse = e.target.checked; toast(e.target.checked ? '통역 자막을 쓸 수 있게 켰습니다' : '통역 자막을 껐습니다'); };
   body.querySelector('#stUpd').onchange = async e => { await api('PUT', '/api/settings', { updateCheck: e.target.checked }); checkUpdate(); };
   body.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('복사했습니다'); });
   body.querySelector('#stRemote').onchange = async e => { await api('PUT', '/api/settings', { remote: e.target.checked }); toast(e.target.checked ? '휴대폰 리모컨을 켰습니다' : '휴대폰 리모컨을 껐습니다'); };
@@ -3507,6 +3578,7 @@ function renderTools() {
   $('#propList').innerHTML = props.map(p => `<button class="btn sm toggle ${L.prop === p.id ? 'on' : ''}" data-prop="${p.id}" title="${esc(p.sub || '')}">${esc(p.text)}</button>`).join('')
     || '<span class="muted small">✎ 로 이름 자막을 만드세요</span>';
   $('#propList').querySelectorAll('[data-prop]').forEach(b => (b.onclick = () => goLive({ prop: L.prop === b.dataset.prop ? null : b.dataset.prop })));
+  renderInterpret();
   // 자동 넘김
   const a = L.auto;
   $('#autoBtn').classList.toggle('on', !!a);
@@ -3657,6 +3729,7 @@ function initTools() {
   $('#msgSend').onclick = send;
   $('#msgIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
   $('#msgClear').onclick = () => goLive({ msg: '' });
+  initInterpret();
   document.querySelectorAll('[data-msg]').forEach(b => (b.onclick = () => { goLive({ msg: b.dataset.msg }); toast('프롬프터에 메시지를 보냈습니다'); }));
   // 유튜브 영상
   const ytOpen = () => {

@@ -742,7 +742,7 @@
       const html = show ? logoImg(lg.url, lg.markPos || 'tr', lg.markSize || 10, lg.markOpacity ?? 0.85) : '';
       persist(container, 'wc-mark', html, () => html, true, false);
     }
-    if (!opts.still) extras(container, snap, xm);
+    if (!opts.still) { extras(container, snap, xm); container._wcIp = { snap, mode: xm }; interpLayer(container); }
     if (mode === 'stage' && !opts.still) soLayer(container, snap);
     fillStills(container);
     const html = toVp(RENDER[mode](snap, opts));
@@ -871,6 +871,24 @@
     }
     if ((mode === 'stage' || snap._mirror) && L.msg) parts.push(`<div class="wc-msg">${esc(L.msg)}</div>`);
     return parts.join('');
+  }
+  // 🌏 통역 자막: 예배당 화면과 방송 (검은 화면·방송 자막 끄기면 안 나감)
+  //   글자가 자주 바뀌므로 따로 된 칸 하나를 두고 글자만 고침 — 이름 자막·타이머가 깜박이지 않게
+  function interpLayer(container) {
+    const { snap, mode } = container._wcIp || {};
+    if (!snap) return;
+    const ip = snap.interp, L = snap.live || {};
+    let el = container.querySelector(':scope > .wc-interp');
+    if (!(ip?.on && ip.text && !L.black && (mode === 'main' || (mode === 'overlay' && !L.overlayOff)))) { el?.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.dir = 'auto'; el.appendChild(document.createElement('span')); container.appendChild(el); }
+    el.className = 'wc-interp wc-interp-' + (ip.pos === 'top' ? 'top' : 'bottom');
+    el.style.setProperty('--ips', (+ip.size || 100) / 100);
+    if (el.firstChild.textContent !== ip.text) el.firstChild.textContent = ip.text;
+  }
+  // 통역 글자만 새로 왔을 때 (화면은 다시 그리지 않음)
+  function interpret(container, ip) {
+    if (!container?._wcIp) return;
+    container._wcIp.snap.interp = ip; interpLayer(container);
   }
   function extras(container, snap, mode) {
     const html = toVp(extrasHTML(snap, mode));
@@ -1075,5 +1093,5 @@
   }
   addEventListener('pointerdown', soUnblock); addEventListener('keydown', soUnblock);
 
-  window.WC = { BARS, tboxOf, boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, fmt, ytShown, setThemes, themeOf };
+  window.WC = { BARS, tboxOf, boxOf, render, thumb, vposter, esc, bcMode, obsAsMain, FONTS, reloadMyFonts: () => myFontsLink(true), MOTIONS, THEMES, POS, FITS, seq, tick, interpret, fmt, ytShown, setThemes, themeOf };
 })();

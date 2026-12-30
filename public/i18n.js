@@ -3,6 +3,9 @@
 // 가사·말씀 같은 자막 내용(.wc-screen 안)과 입력칸은 번역하지 않음
 (function () {
   const EN = {
+    // ── 통역 자막 ──
+    '🌏 통역 자막 사용 (중국어 → 한국어)': '🌏 Use live interpretation (Chinese → Korean)', '켜면 오른쪽 도구에 \'통역 자막\'이 나옵니다. 통역을 시작하면 설교 소리가 Google 로 전송되고, 교회의 API 키로 사용료가 나올 수 있습니다.': 'When on, "Live interpretation" appears in the tools panel. While interpreting, sermon audio is sent to Google and may be billed to your API key.', '통역 자막을 쓸 수 있게 켰습니다': 'Live interpretation enabled', '통역 자막을 껐습니다': 'Live interpretation disabled', '설정에서 통역 자막 사용을 먼저 켜세요': 'Turn on live interpretation in Settings first',
+    '🌏 통역 자막': '🌏 Live interpretation', '(중국어 → 한국어)': '(Chinese → Korean)', '켜면 고른 마이크 소리가 Google 로 전송되고 사용료가 나올 수 있습니다. 한국어 자막이 예배당 화면과 방송에 나옵니다.': 'When on, sound from the chosen mic is sent to Google and may be billed. Korean captions appear on the main screen and broadcast.', 'Google API 키 붙여넣기': 'Paste Google API key', 'API 키 저장됨': 'API key saved', '키 지우기': 'Delete key', '설교 소리가 들어오는 입력 (콘솔 USB 등)': 'Input carrying the sermon (console USB etc.)', '▶ 통역 시작': '▶ Start interpreting', '⏹ 통역 멈춤': '⏹ Stop interpreting', '자막 아래': 'Caption bottom', '자막 위': 'Caption top', '자막 글자 크기': 'Caption text size', '누르면 100%로': 'Click for 100%', '듣는 중 — 중국어로 말하면 자막이 나옵니다': 'Listening — speak Chinese to see captions', 'Google 에 연결하는 중…': 'Connecting to Google…', '기본 마이크': 'Default mic', 'API 키를 저장했습니다': 'API key saved', '저장한 API 키를 지울까요?': 'Delete the saved API key?', '마이크를 열 수 없습니다': 'Cannot open the mic', '마이크를 열 수 없습니다 — 마이크 권한을 허용해 주세요': 'Cannot open the mic — allow microphone access', '먼저 Google API 키를 넣으세요': 'Enter the Google API key first', 'API 키 모양이 아닙니다 — 그대로 복사해 넣으세요': 'That is not an API key — copy and paste it as is',
     // ── 맨 위 · 공통 ──
     '라온예배송출': 'Raon Worship Caster', '운영 · 송출': 'Operator', '웹 편집기 · 준비 전용': 'Web editor · prep only',
     '📺 예배당 화면 열기': '📺 Open Main Screen', '🎤 프롬프터 열기': '🎤 Open Prompter', '🎥 OBS 자막 주소': '🎥 OBS Caption URL',

@@ -11,7 +11,7 @@ const { launch, sleep, findChrome } = require('./cdp');
 const ROOT = path.join(__dirname, '..');
 // 시험 서버 번호: 실제 앱(5300)과 다르고, 지금 아무도 쓰지 않는 번호를 main() 이 골라 줌
 //   (예전에는 아무 번호나 골라서, 남아 있던 시험 서버와 겹치면 새 서버가 '이미 실행 중'으로 꺼지고 옛 서버와 점검하던 문제)
-let PORT = 0, BASE = '';
+let PORT = 0, BASE = '', GEMINI_PORT = 0;
 const portFree = p => new Promise(res => { const s = require('net').createServer(); s.once('error', () => res(false)); s.listen(p, () => s.close(() => res(true))); });
 async function pickPort() {
   const tries = Array.from({ length: 60 }, (_, i) => 5390 + i).sort(() => Math.random() - 0.5);
@@ -65,12 +65,12 @@ function makePdf(n = 2) {
 const TEST_PDF = path.join(DATA, '..', path.basename(DATA) + '-ppt.pdf');
 
 async function main() {
-  PORT = await pickPort(); BASE = `http://localhost:${PORT}`;
+  PORT = await pickPort(); BASE = `http://localhost:${PORT}`; GEMINI_PORT = PORT + 211;   // 🌏 가짜 Google
   process.on('exit', () => { try { srv?.kill('SIGKILL'); } catch {} });   // 점검이 어떻게 끝나든(중간에 멈춰도) 시험 서버도 끔
   console.log(`\n라온예배송출 자동 점검 — 시험 서버 ${BASE}, 시험 자료 ${DATA}\n`);
   fs.writeFileSync(TEST_PDF, makePdf(2));   // 실제 리브레오피스·키노트·파워포인트는 켜지 않음
   srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WC_DATA_DIR: DATA, NO_OPEN: '1', WC_TEST_PPT_PDF: TEST_PDF, WC_FAKE_LAUNCH: FAKE_LAUNCH,
-    WC_CHECK_URL: BASE + '/api/me', WC_CHECK_RTMP: `127.0.0.1:${PORT}`, WC_REC_POLL: '300' }, stdio: ['ignore', 'pipe', 'pipe'] });   // 🚦 방송 전 점검: 진짜 인터넷·유튜브 대신 시험 서버로
+    WC_CHECK_URL: BASE + '/api/me', WC_CHECK_RTMP: `127.0.0.1:${PORT}`, WC_REC_POLL: '300', WC_GEMINI_URL: `ws://127.0.0.1:${GEMINI_PORT}` }, stdio: ['ignore', 'pipe', 'pipe'] });   // 🚦 방송 전 점검: 진짜 인터넷·유튜브 대신 시험 서버로
   let log = ''; srv.stdout.on('data', d => (log += d)); srv.stderr.on('data', d => (log += d));
   // 시험 서버가 점검 도중에 스스로 꺼지면 이유와 마지막 기록을 보여 줌 (뒤 점검이 모두 'fetch failed' 로만 나오지 않게)
   srv.on('exit', (code, sig) => { if (!global.__wcDone) console.log(`\n  ⚠ 시험 서버가 점검 도중 꺼졌습니다 (끝 코드 ${code}, 신호 ${sig}) — 마지막 기록:\n${log.slice(-3000)}\n`); });
@@ -3872,6 +3872,98 @@ async function main() {
     ok((await api('GET', '/api/state')).live.live.yt?.ended, '끝났는데 빠지지 않음');
     await api('POST', '/api/live', { yt: null });
     noErr();
+  });
+  await check('🌏 통역 자막 (중국어→한국어): 처음에는 꺼짐·설정에서 켠 교회만 · 키는 화면·백업에 안 나감 · 가짜 Google 로 소리 전달과 번역 자막(예배당·방송) · 검은 화면이면 숨김 · 멈추면 사라짐', async () => {
+    const { WebSocketServer } = require(path.join(ROOT, 'node_modules/ws'));
+    const tail = require(path.join(ROOT, 'lib/interpret')).tail;
+    ok(tail('첫 문장입니다. ' + '가'.repeat(60) + ' 끝 문장은 여기에 이렇게 길게 남습니다.', 60).length <= 60, '자막이 너무 길게 남음');
+    const seenMsg = [];
+    const fake = new WebSocketServer({ port: GEMINI_PORT });
+    fake.on('connection', ws => ws.on('message', raw => {
+      const m = JSON.parse(raw); seenMsg.push(m);
+      if (m.setup) ws.send(JSON.stringify({ setupComplete: {} }));
+      if (m.realtimeInput) ws.send(JSON.stringify({ serverContent: { outputTranscription: { text: '하나님은 우리를 사랑하십니다.' } } }));
+    }));
+    try {
+      const KEY = 'test-key-0123456789abcdefghij';
+      await api('PUT', '/api/interpret/key', { key: '' });
+      ok((await api('GET', '/api/interpret')).use === false, '처음부터 켜져 있음');
+      await openControl();
+      ok(await c.eval(`getComputedStyle(document.querySelector('#ipBox')).display === 'none'`), '꺼 두었는데 도구 칸에 통역 메뉴가 보임');
+      await api('PUT', '/api/interpret/key', { key: KEY });
+      const off = await api('POST', '/api/interpret', { on: true }, { allowFail: true });
+      ok(off.status === 400 && !seenMsg.length, '설정이 꺼져 있는데 통역이 시작됨');
+      await api('PUT', '/api/interpret/key', { key: '' });
+      await c.eval(`(document.querySelector('#settingsBtn').click(), 1)`);   // 설정 창의 체크칸으로 켬
+      ok(await seen(`!!document.querySelector('#stInterp')`, 5000), '설정에 통역 자막 사용 칸이 없음');
+      await c.eval(`(document.querySelector('#stInterp').click(), 1)`);
+      ok(await seen(`getComputedStyle(document.querySelector('#ipBox')).display !== 'none'`), '설정을 켜도 통역 메뉴가 안 보임');
+      ok((await api('POST', '/api/interpret', { on: true }, { allowFail: true })).status === 400, '키 없이 켜짐');
+      ok((await api('PUT', '/api/interpret/key', { key: 'a b<c>' }, { allowFail: true })).status === 400, '이상한 키를 받음');
+      await api('PUT', '/api/interpret/key', { key: KEY });
+      const st = JSON.stringify(await api('GET', '/api/state')) + JSON.stringify(await api('GET', '/api/interpret'));
+      ok(!st.includes(KEY), '키가 화면으로 나감');
+      const JSZip = require(path.join(ROOT, 'node_modules/jszip'));
+      const zip = await JSZip.loadAsync(Buffer.from(await (await fetch(BASE + '/api/backup')).arrayBuffer()));
+      ok(!Object.keys(zip.files).some(n => /gemini/.test(n)) && !(await zip.file('db.json').async('string')).includes(KEY), '키가 백업에 담김');
+      await openControl(); c.errors.splice(0);
+      await api('POST', '/api/interpret', { on: true });
+      await until(() => seenMsg.some(m => m.setup), 4000);
+      const setup = seenMsg.find(m => m.setup)?.setup;
+      ok(setup?.generationConfig?.translationConfig?.targetLanguageCode === 'ko' && setup.outputAudioTranscription, '설정이 이상함: ' + JSON.stringify(setup));
+      // 운영 창이 마이크 소리를 보내는 것과 같은 길
+      await seen(`snap.interp.status === 'listening'`, 4000);
+      await c.eval(`(wsNow.send(JSON.stringify({ type: 'interpAudio', data: 'AAAA' })), 1)`);
+      ok(await seen(`!!document.querySelector('#pvMain .wc-interp')?.textContent.includes('사랑하십니다')`), '예배당 미리보기에 자막이 없음');
+      ok(seenMsg.some(m => m.realtimeInput?.audio?.mimeType === 'audio/pcm;rate=16000'), '소리가 전달되지 않음');
+      // 글자 크기: ＋ 단추로 커지고, 너무 큰 값은 200% 까지만
+      const px = () => c.eval(`parseFloat(getComputedStyle(document.querySelector('#pvMain .wc-interp')).fontSize)`);
+      const before = await px();
+      await c.eval(`(document.querySelector('#ipBigger').click(), 1)`);
+      await seen(`snap.interp.size === 110 && parseFloat(getComputedStyle(document.querySelector('#pvMain .wc-interp')).fontSize) > ${before}`, 4000);
+      ok((await px()) > before * 1.05, '＋ 를 눌러도 글자가 커지지 않음');
+      ok((await api('POST', '/api/interpret', { size: 999 })).size === 200, '크기 한도가 없음');
+      await api('POST', '/api/interpret', { size: 100 });
+      noErr();
+      for (const p of ['output', 'overlay']) {
+        await c.go(BASE + '/' + p + '?nohint', 1500);
+        ok(await seen(`!!document.querySelector('.wc-interp')?.textContent.includes('사랑하십니다')`), p + ' 화면에 자막이 없음');
+      }
+      // 통역 글자가 바뀌어도 화면의 다른 칸(이름 자막 등)은 다시 그리지 않음
+      const item = await api('POST', '/api/items', { type: 'text', title: '통역 점검', slides: [{ text: '가' }], place: true });
+      const oldProps = (await api('GET', '/api/state')).props || [];
+      const nameProp = (await api('PUT', '/api/props', { props: [{ text: '설교 · 통역 점검' }] }))[0];
+      await api('POST', '/api/live', { itemId: item.id, index: 0, prop: nameProp.id });
+      for (const p of ['output', 'overlay']) {
+        await c.go(BASE + '/' + p + '?nohint', 1500);
+        ok(await seen(`!!document.querySelector('.wc-prop')`), p + ' 화면에 이름 자막이 없음');
+        const say = text => fake.clients.forEach(x => x.send(JSON.stringify({ serverContent: { outputTranscription: { text } } })));
+        say(' 새 문장입니다.');
+        ok(await seen(`!!document.querySelector('.wc-interp')`), p + ' 화면에 새 자막이 안 옴');
+        await c.eval(`(document.querySelector('.wc-prop').dataset.mark = '1', document.querySelector('.wc-interp').dataset.mark = '1', 1)`);
+        for (const size of [120, 90, 100]) { await api('POST', '/api/interpret', { size }); await sleep(100); }
+        say(` ${p} 끝말.`);
+        ok(await seen(`document.querySelector('.wc-interp')?.textContent.includes('${p} 끝말')`), p + ' 화면의 글자가 바뀌지 않음');
+        ok(await c.eval(`document.querySelector('.wc-prop')?.dataset.mark === '1' && document.querySelector('.wc-interp')?.dataset.mark === '1'`), p + ' 화면: 통역 글자가 바뀔 때 이름 자막이 다시 그려짐(깜박임)');
+      }
+      await api('POST', '/api/live', { prop: null });
+      await api('PUT', '/api/props', { props: oldProps });
+      await api('DELETE', '/api/items/' + item.id);
+      // 통역 중에 설정을 끄면 멈춤
+      await api('PUT', '/api/settings', { interpUse: false });
+      ok(await seen(`!document.querySelector('.wc-interp')`) && (await api('GET', '/api/interpret')).on === false, '설정을 꺼도 통역이 계속됨');
+      await api('POST', '/api/live', { black: true });
+      ok(await seen(`!document.querySelector('.wc-interp')`), '검은 화면에도 자막이 남음');
+      await api('POST', '/api/live', { black: false });
+      await api('POST', '/api/interpret', { on: false });
+      ok(await seen(`!document.querySelector('.wc-interp')`), '멈춰도 자막이 남음');
+    } finally {
+      await api('POST', '/api/interpret', { on: false });
+      await api('PUT', '/api/interpret/key', { key: '' });
+      await api('PUT', '/api/settings', { interpUse: false });
+      for (const x of fake.clients) x.terminate();
+      fake.close();
+    }
   });
   await check('휴대폰 리모컨: 허용·PIN 화면', async () => {
     await api('PUT', '/api/settings', { remote: true });
